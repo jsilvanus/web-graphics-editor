@@ -34,8 +34,12 @@ export function snap(value: number) {
 }
 export function layerStyle(layer: Layer, selected: boolean): CSSProperties {
   const css: CSSProperties = {};
-  for (const [key, value] of Object.entries(layer.style ?? {}))
+  const imageContentKeys =
+    layer.type === "image" ? new Set(["object-fit", "object-position", "filter", "clip-path"]) : undefined;
+  for (const [key, value] of Object.entries(layer.style ?? {})) {
+    if (imageContentKeys?.has(key)) continue;
     (css as Record<string, unknown>)[key.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
+  }
   const gradient = gradientToCss(layer.gradient);
   if (gradient !== "none") css.backgroundImage = gradient;
   return {

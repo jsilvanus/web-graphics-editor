@@ -69,7 +69,7 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
   - Depends on: nothing.
   - Done when: a unit test calls the callback with a fake host and the layer gets the returned asset. The demo has a stub host.
 
-- [ ] **4. Blur and shape masks.** Add a blur and a mask shape (ellipse, rounded rectangle) to image layers. Both in the editor and in the export.
+- [x] **4. Blur and shape masks.** Add a blur and a mask shape (ellipse, rounded rectangle) to image layers. Both in the editor and in the export.
   - Files: `packages/graphics-editor/src/components/canvas/renderers/ImageLayerRenderer.tsx`, `apps/render-service/src/html.mjs`, tests in both packages.
   - Depends on: 1 (the filter path).
   - Done when: an editor test and an export test show the blur and the mask.
