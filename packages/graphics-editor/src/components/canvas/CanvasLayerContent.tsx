@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
+import { FillInPreviewContext, previewLayer } from "../../fill-in-preview";
 import type {
   EvaluatedVideo,
   Graphics3DView,
@@ -65,6 +66,7 @@ export function CanvasLayerContent({
   currentTime = 0,
   editRequest = 0,
 }: CanvasLayerContentProps): ReactNode {
+  const fillInPreview = useContext(FillInPreviewContext);
   if (layer.type === "composition" && renderNode)
     return (
       <CompositionLayerRenderer
@@ -116,16 +118,20 @@ export function CanvasLayerContent({
         onNodes={onNodes}
       />
     );
-  if (layer.type === "text")
+  if (layer.type === "text") {
+    // While previewing fill-in values, edits to bound text are shown but not saved: the value is not the layer's text.
+    const previewing = Boolean(fillInPreview?.enabled && layer.binding !== undefined);
+    const shown = previewing && fillInPreview ? previewLayer(layer, fillInPreview) : layer;
     return (
       <TextLayerRenderer
-        layer={layer}
+        layer={shown}
         layers={layers}
         editRequest={editRequest}
-        onTextCommit={text => onTextCommit?.(layer.id, text)}
-        onTextRunsCommit={runs => onTextRunsCommit?.(layer.id, runs)}
+        onTextCommit={previewing ? undefined : text => onTextCommit?.(layer.id, text)}
+        onTextRunsCommit={previewing ? undefined : runs => onTextRunsCommit?.(layer.id, runs)}
       />
     );
+  }
   if (layer.type === "image") return <ImageLayerRenderer layer={layer} />;
   if (layer.type === "rectangle" || layer.type === "ellipse") return <ShapeLayerRenderer layer={layer} />;
   return null;

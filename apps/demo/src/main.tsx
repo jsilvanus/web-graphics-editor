@@ -1,4 +1,5 @@
 import { Component, StrictMode, useState, type ErrorInfo, type ReactNode } from "react";
+import { FillInPreviewContext } from "@jsilvanus/graphics-editor";
 import { createRoot } from "react-dom/client";
 import {
   GraphicsEditor,
@@ -80,6 +81,8 @@ function App() {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [document, setDocument] = useState<GraphicsDocument>(defaultGraphicsDocument);
   const [world, setWorld] = useState<Graphics3DWorld>(initialWorld);
+  const [fillInValues, setFillInValues] = useState<Record<string, string>>({});
+  const [previewValues, setPreviewValues] = useState(false);
 
   const selectTab = (next: Tab) => {
     setTab(next);
@@ -106,8 +109,13 @@ function App() {
           <button type="button" className="demo-sample-button" onClick={() => setDocument(fillInSample)}>
             Load fill-in sample
           </button>
-          <GraphicsEditor document={document} onChange={setDocument} />
-          <ExportPng document={document} />
+          <button type="button" aria-pressed={previewValues} onClick={() => setPreviewValues(on => !on)}>
+            {previewValues ? "Show placeholders" : "Show fill-in values"}
+          </button>
+          <FillInPreviewContext.Provider value={{ enabled: previewValues, values: fillInValues }}>
+            <GraphicsEditor document={document} onChange={setDocument} />
+          </FillInPreviewContext.Provider>
+          <ExportPng document={document} values={fillInValues} onValuesChange={setFillInValues} />
           <details>
             <summary>Document JSON</summary>
             <pre>{JSON.stringify(document, null, 2)}</pre>

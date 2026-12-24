@@ -70,7 +70,8 @@
             "src/template-fields.test.ts",
             "src/png-export.test.ts",
             "src/video-export.test.ts",
-            "src/wegra-to-pigraphics.test.ts"
+            "src/wegra-to-pigraphics.test.ts",
+            "src/fill-in-preview.test.ts"
           ]
         },
         {
