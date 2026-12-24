@@ -54,7 +54,7 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
 
 ### Images
 
-- [ ] **1. Export test for image filters.** Brightness, contrast and saturation are set in the editor and passed to the export as a CSS filter. Make a test that proves the export shows them.
+- [x] **1. Export test for image filters.** Brightness, contrast and saturation are set in the editor and passed to the export as a CSS filter. Make a test that proves the export shows them.
   - Files: `apps/render-service/src/html.mjs`, `apps/render-service/test/` (new test file). Reference: `packages/graphics-editor/src/components/properties/ImageProperties.tsx`.
   - Depends on: nothing.
   - Done when: a test renders an image layer with a filter and with none, and the two PNGs differ in the expected direction. The test is in CI.
