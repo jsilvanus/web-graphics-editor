@@ -158,3 +158,14 @@ export { isOutputCommand, outputStateEvent } from "./output-protocol";
 export { compositionTime, mapMediaTime, mapWorldTime, map3DViewTime } from "./time";
 export { requestPngExport, parseServiceUrl } from "./png-export";
 export type { PngExportRequest, PngExportOptions } from "./png-export";
+export {
+  bindPlaceholders,
+  deriveFields,
+  fieldsOf,
+  normaliseFields,
+  placeholderKey,
+  unboundFieldKeys,
+  validateFields,
+} from "./template-fields";
+export type { FieldIssue } from "./template-fields";
+export type { TemplateField, TemplateFieldKind } from "./types";

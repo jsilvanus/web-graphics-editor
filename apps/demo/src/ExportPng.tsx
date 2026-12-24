@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { requestPngExport, type GraphicsDocument } from "@jsilvanus/graphics-editor";
+import { FieldsPanel } from "./FieldsPanel";
 
 /** Where the render service runs for this demo. Empty means export is off. */
 const RENDER_URL: string = import.meta.env.VITE_RENDER_URL ?? "";
@@ -9,6 +10,7 @@ export function ExportPng({ document }: { document: GraphicsDocument }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
+  const [values, setValues] = useState<Record<string, string>>({});
 
   useEffect(
     () => () => {
@@ -25,7 +27,7 @@ export function ExportPng({ document }: { document: GraphicsDocument }) {
     setBusy(true);
     setError(null);
     try {
-      const blob = await requestPngExport(RENDER_URL, { document });
+      const blob = await requestPngExport(RENDER_URL, { document, values });
       setUrl(URL.createObjectURL(blob));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Export failed.");
@@ -36,6 +38,7 @@ export function ExportPng({ document }: { document: GraphicsDocument }) {
 
   return (
     <section className="export-png" aria-label="PNG export">
+      <FieldsPanel document={document} values={values} onChange={setValues} />
       <button type="button" onClick={exportPng} disabled={busy}>
         {busy ? "Rendering…" : "Export PNG"}
       </button>

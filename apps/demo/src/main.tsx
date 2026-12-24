@@ -11,6 +11,7 @@ import {
 } from "@jsilvanus/graphics-editor";
 import "./style.css";
 import { ExportPng } from "./ExportPng";
+import { fillInSample } from "./fillInSample";
 
 const initialWorld: Graphics3DWorld = {
   id: "demo-world",
@@ -102,6 +103,9 @@ function App() {
       </header>
       {tab === "2d" ? (
         <ErrorBoundary key="2d">
+          <button type="button" onClick={() => setDocument(fillInSample)}>
+            Load fill-in sample
+          </button>
           <GraphicsEditor document={document} onChange={setDocument} />
           <ExportPng document={document} />
           <details>
