@@ -81,7 +81,7 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
 
 ### Text
 
-- [ ] **6. Underline and strikethrough.** Add the controls in the text panel. The export already reads the decoration from text runs; add a test that proves it.
+- [x] **6. Underline and strikethrough.** Add the controls in the text panel. The export already reads the decoration from text runs; add a test that proves it.
   - Files: `packages/graphics-editor/src/components/properties/TextProperties.tsx`, `apps/render-service/test/html.test.mjs`.
   - Depends on: nothing.
   - Done when: the controls toggle the decoration on a run, and a render test shows the line.
