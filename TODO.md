@@ -4,7 +4,7 @@ Build plan for the editor's next features and the media-library link. Each bite 
 
 **Keep the checkboxes up to date while building.** See [AGENTS.md](AGENTS.md).
 
-Nothing in the "Building" section starts until the maintainer gives the go. Open choices are listed first, because some bites depend on them.
+A bite is built when the maintainer asks for it. A request from the maintainer to build a bite counts as the go for that bite. Open choices are listed first, because some bites depend on them.
 
 ## Done
 
@@ -108,12 +108,12 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
 
 ### Background removal
 
-- [ ] **11. Background removal.** D1 is decided: the render-service host. The model runs on the render service, so the editor sends the image and gets back a cut-out.
-  - Files: `apps/render-service/` (new module and route), `packages/graphics-editor/` (button and request), tests in both.
-  - Depends on: D1.
-  - Done when: an image with a plain background comes out with a transparent background, in the editor and in the export.
-
-### Media library
+- [ ] **11. Background removal.** The render service removes the background of an image and returns a PNG with transparent pixels where the background was. The editor calls it from the image panel and shows the result.
+  - Decision D1 is made: the render-service host.
+  - Files: `apps/render-service/src/` (new module and route `POST /cutout`), `apps/render-service/test/` (new test file), `packages/graphics-editor/src/background-removal.ts` (client, new file), and one line in `packages/graphics-editor/src/components/properties/ImageProperties.tsx`, added last in the file. Bite 11 does not share files with Lane L, so it can run alongside it.
+  - Model: pick one whose licence allows use in a church's own tools. Read the licence text before adding it, and write the model name, version and licence in this bite in the same commit that adds it. The model file is not stored in git. The service loads it from a path set in configuration.
+  - Depends on: a licence-checked model (see Files and Model above).
+  - Done when: a test posts a PNG with a plain background to `POST /cutout` and gets a PNG whose background pixels are transparent. A test with the service's model path unset returns a clear error. The editor button works in the demo, and the export shows the same result.
 
 - [ ] **12. Client for the media library.** Types for the brand kit, the assets and the collections, and a client that takes its base URL from configuration. No base URL in the code.
   - Files: a new `packages/graphics-editor/src/media-library.ts` with tests that mock `fetch`.
