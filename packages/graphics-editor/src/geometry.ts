@@ -81,12 +81,9 @@ export function styleValue(layer: Layer, key: string, fallback: string | number 
 export function nodesToD(nodes: PathNode[], closed = false): string {
   if (!nodes.length) return "";
   const parts = [`M ${nodes[0].x} ${nodes[0].y}`];
-  const end = closed ? nodes.length : nodes.length - 1;
-  for (let i = 1; i < end; i++) parts.push(segmentD(nodes[i - 1], nodes[i]));
-  if (closed && nodes.length > 1) {
-    parts.push(segmentD(nodes[nodes.length - 1], nodes[0]));
-    parts.push("Z");
-  }
+  const count = closed ? nodes.length : nodes.length - 1;
+  for (let i = 0; i < count; i++) parts.push(segmentD(nodes[i], nodes[(i + 1) % nodes.length]));
+  if (closed && nodes.length > 1) parts.push("Z");
   return parts.join(" ");
 }
 function segmentD(a: PathNode, b: PathNode): string {
