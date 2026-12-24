@@ -7,7 +7,7 @@ import { VideoProperties } from "./VideoProperties";
 import { ImageProperties } from "./ImageProperties";
 import { PathProperties } from "./PathProperties";
 import { ShapeProperties } from "./ShapeProperties";
-import { TextProperties } from "./TextProperties";
+import { replaceTextRunContent, TextProperties } from "./TextProperties";
 import { TransformProperties } from "./TransformProperties";
 
 export const LayerProperties: FC<{
@@ -74,10 +74,14 @@ export const LayerProperties: FC<{
       </div>
       {layer.type === "text" && (
         <TextProperties
+          key={layer.id}
           layer={layer}
           assets={assets}
           onStyle={style}
-          onText={text => patch({ text })}
+          onText={text => patch({ text, textRuns: replaceTextRunContent(layer, text) })}
+          onRuns={textRuns =>
+            patch({ textRuns, style: { ...(layer.style ?? {}), "text-decoration": "none" } })
+          }
           onFont={onFont}
         />
       )}{" "}

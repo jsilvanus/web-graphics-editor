@@ -1,6 +1,41 @@
-import type { FC } from "react";
+import { useState, type FC } from "react";
 import { styleValue } from "../../geometry";
-import type { GraphicsAsset, Layer, TextAlign, VerticalAlign } from "../../types";
+import type { GraphicsAsset, Layer, TextAlign, TextRun, VerticalAlign } from "../../types";
+
+export function toggleTextRunDecoration(
+  layer: Layer,
+  runIndex: number,
+  decoration: "underline" | "line-through",
+): TextRun[] {
+  const inheritedValue = String(styleValue(layer, "text-decoration", "none"));
+  const inherited: TextRun["textDecoration"] =
+    inheritedValue === "underline" || inheritedValue === "line-through" ? inheritedValue : undefined;
+  const runs: TextRun[] = layer.textRuns?.length
+    ? layer.textRuns.map(run => ({
+        ...run,
+        textDecoration: run.textDecoration ?? inherited,
+      }))
+    : [
+        {
+          text: layer.text ?? "",
+          textDecoration: inherited,
+        },
+      ];
+  const selected = Math.max(0, Math.min(runIndex, runs.length - 1));
+  runs[selected] = {
+    ...runs[selected],
+    textDecoration: runs[selected]?.textDecoration === decoration ? "none" : decoration,
+  };
+  return runs;
+}
+
+export function replaceTextRunContent(layer: Layer, text: string): TextRun[] | undefined {
+  return layer.textRuns?.length ? [{ ...layer.textRuns[0], text }] : undefined;
+}
+
+export function textPropertyValue(layer: Layer): string {
+  return layer.textRuns?.length ? layer.textRuns.map(run => run.text).join("") : (layer.text ?? "");
+}
 
 export const TextProperties: FC<{
   layer: Layer;
@@ -8,7 +43,9 @@ export const TextProperties: FC<{
   onStyle: (key: string, value: string) => void;
   onText: (text: string) => void;
   onFont: (asset: GraphicsAsset) => void;
-}> = ({ layer, assets, onStyle, onText, onFont }) => {
+  onRuns: (runs: TextRun[]) => void;
+}> = ({ layer, assets, onStyle, onText, onFont, onRuns }) => {
+  const [selectedRun, setSelectedRun] = useState(0);
   const ts = layer.textStyle ?? {};
   const fonts = assets.filter(a => a.type === "font");
   const setTextStyle = (key: string, value: string) => onStyle(key, value);
@@ -39,12 +76,15 @@ export const TextProperties: FC<{
   const fontStyle = ts.fontStyle ?? "normal";
   const align = (ts.textAlign ?? styleValue(layer, "text-align", "left")) as TextAlign;
   const pathDirection = styleValue(layer, "text-path-direction", "forward");
+  const runIndex = Math.max(0, Math.min(selectedRun, (layer.textRuns?.length ?? 1) - 1));
+  const decoration =
+    layer.textRuns?.[runIndex]?.textDecoration ?? styleValue(layer, "text-decoration", "none");
   return (
     <div className="ge-section">
       <b>Text</b>
       <label>
         Content
-        <textarea value={layer.text ?? ""} rows={5} onChange={e => onText(e.target.value)} />
+        <textarea value={textPropertyValue(layer)} rows={5} onChange={e => onText(e.target.value)} />
       </label>
       <div
         className="ge-text-toolbar"
@@ -75,27 +115,17 @@ export const TextProperties: FC<{
         </button>
         <button
           type="button"
-          aria-pressed={styleValue(layer, "text-decoration", "none") === "underline"}
+          aria-pressed={decoration === "underline"}
           title="Underline"
-          onClick={() =>
-            setTextStyle(
-              "text-decoration",
-              styleValue(layer, "text-decoration", "none") === "underline" ? "none" : "underline",
-            )
-          }
+          onClick={() => onRuns(toggleTextRunDecoration(layer, runIndex, "underline"))}
         >
           U
         </button>
         <button
           type="button"
-          aria-pressed={styleValue(layer, "text-decoration", "none") === "line-through"}
+          aria-pressed={decoration === "line-through"}
           title="Strikethrough"
-          onClick={() =>
-            setTextStyle(
-              "text-decoration",
-              styleValue(layer, "text-decoration", "none") === "line-through" ? "none" : "line-through",
-            )
-          }
+          onClick={() => onRuns(toggleTextRunDecoration(layer, runIndex, "line-through"))}
         >
           S
         </button>
@@ -136,6 +166,18 @@ export const TextProperties: FC<{
           />
         </label>
       </div>
+      {layer.textRuns && layer.textRuns.length > 1 && (
+        <label>
+          Text run
+          <select value={runIndex} onChange={e => setSelectedRun(Number(e.target.value))}>
+            {layer.textRuns.map((run, index) => (
+              <option key={index} value={index}>
+                {index + 1}: {run.text || "(empty)"}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         Font family
         <select

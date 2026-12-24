@@ -124,14 +124,16 @@ test("each run keeps its own settings in its own span", () => {
         height: 50,
         text: "ignored",
         textRuns: [
-          { text: "Bold ", fontWeight: 700, color: "#ff0000" },
-          { text: "plain", color: "#00ff00" },
+          { text: "Bold ", fontWeight: 700, color: "#ff0000", textDecoration: "underline" },
+          { text: "plain", color: "#00ff00", textDecoration: "line-through" },
         ],
       },
     ],
   });
-  assert.ok(html.includes('<span style="font-weight:700;color:#ff0000">Bold </span>'));
-  assert.ok(html.includes('<span style="color:#00ff00">plain</span>'));
+  assert.ok(
+    html.includes('<span style="font-weight:700;text-decoration:underline;color:#ff0000">Bold </span>'),
+  );
+  assert.ok(html.includes('<span style="text-decoration:line-through;color:#00ff00">plain</span>'));
 });
 
 test("fontFamiliesOf lists named families and skips generic ones", () => {
