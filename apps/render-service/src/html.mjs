@@ -8,6 +8,9 @@
 
 const CSS_PROPERTY = /^[a-z-]{1,40}$/;
 const SAFE_CSS_VALUE = /^[^;{}<>"'\\]{0,200}$/;
+// The render browser loads nothing from the network. Images are data URLs only, and CSS may not name a URL or an at-rule.
+const DATA_IMAGE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const REMOTE_CSS = /url\s*\(|@|image-set|image\s*\(/i;
 
 export function escapeHtml(value) {
   return String(value)
@@ -26,7 +29,7 @@ export function styleDeclarations(style) {
     if (!CSS_PROPERTY.test(property)) continue;
     if (typeof value !== "string" && typeof value !== "number") continue;
     const text = String(value);
-    if (!SAFE_CSS_VALUE.test(text)) continue;
+    if (!SAFE_CSS_VALUE.test(text) || REMOTE_CSS.test(text)) continue;
     out.push(`${property}:${text}`);
   }
   return out;
@@ -150,7 +153,7 @@ function layerHtml(layer, values) {
     case "ellipse":
       return `<div class="layer" data-id="${escapeHtml(layer.id)}" style="${[...base, "border-radius:50%", ...extra].join(";")}"></div>`;
     case "image":
-      if (!/^(data:image\/(png|jpeg|webp);base64,|https:\/\/)/.test(layer.src ?? "")) return "";
+      if (!DATA_IMAGE.test(layer.src ?? "")) return "";
       return `<img class="layer" data-id="${escapeHtml(layer.id)}" alt="" src="${escapeHtml(layer.src)}" style="${[...base, "object-fit:cover", ...extra].join(";")}">`;
     default:
       return "";
@@ -185,4 +188,19 @@ html,body{margin:0;padding:0;overflow:hidden;}
 .layer{box-sizing:border-box;}
 </style></head>
 <body><div id="stage">${layers}</div></body></html>`;
+}
+
+/**
+ * The image layers whose data is larger than `maxImageBytes`, as a message for the caller, or null.
+ * The size is the decoded size of the base64 data, not its text length.
+ */
+export function oversizedImage(doc, maxImageBytes) {
+  for (const layer of doc.layers ?? []) {
+    if (layer?.type !== "image" || !DATA_IMAGE.test(layer.src ?? "")) continue;
+    const base64 = layer.src.slice(layer.src.indexOf(",") + 1);
+    const bytes = Math.floor((base64.length * 3) / 4);
+    if (bytes > maxImageBytes)
+      return `image layer ${layer.id} is ${bytes} bytes; the limit is ${maxImageBytes}`;
+  }
+  return null;
 }

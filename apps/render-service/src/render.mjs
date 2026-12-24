@@ -18,6 +18,18 @@ export async function launchBrowser({ chromiumPath } = {}) {
   });
 }
 
+/**
+ * Blocks every request the render browser makes except data: URLs. A document cannot make the
+ * service fetch anything: images, fonts and styles must be embedded.
+ */
+export async function blockNetwork(context) {
+  await context.route("**/*", route => {
+    const url = route.request().url();
+    if (url.startsWith("data:") || url === "about:blank") return route.continue();
+    return route.abort("blockedbyclient");
+  });
+}
+
 /** Raised when a font the document asks for is not available to the renderer. Mapped to HTTP 422. */
 export class MissingFontError extends Error {
   constructor(families) {
@@ -41,6 +53,7 @@ export async function renderPng(browser, html, { width, height, timeoutMs = 1500
     javaScriptEnabled: false,
   });
   try {
+    await blockNetwork(context);
     const page = await context.newPage();
     page.setDefaultTimeout(timeoutMs);
     await page.setContent(html, { waitUntil: "load", timeout: timeoutMs });
