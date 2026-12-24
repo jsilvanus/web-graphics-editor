@@ -86,7 +86,7 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
   - Depends on: nothing.
   - Done when: the controls toggle the decoration on a run, and a render test shows the line.
 
-- [ ] **7. Line height and letter spacing.** Controls for both in the text panel. The export already honours them; add a test.
+- [x] **7. Line height and letter spacing.** Controls for both in the text panel. The export already honours them; add a test.
   - Files: `packages/graphics-editor/src/components/properties/TextProperties.tsx`, `apps/render-service/test/html.test.mjs`.
   - Depends on: nothing.
   - Done when: changing the values changes the rendered text height and width as expected.

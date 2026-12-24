@@ -42,9 +42,10 @@ export const TextProperties: FC<{
   assets: GraphicsAsset[];
   onStyle: (key: string, value: string) => void;
   onText: (text: string) => void;
+  onTextStyle: (patch: Partial<NonNullable<Layer["textStyle"]>>) => void;
   onFont: (asset: GraphicsAsset) => void;
   onRuns: (runs: TextRun[]) => void;
-}> = ({ layer, assets, onStyle, onText, onFont, onRuns }) => {
+}> = ({ layer, assets, onStyle, onText, onTextStyle, onFont, onRuns }) => {
   const [selectedRun, setSelectedRun] = useState(0);
   const ts = layer.textStyle ?? {};
   const fonts = assets.filter(a => a.type === "font");
@@ -73,7 +74,8 @@ export const TextProperties: FC<{
   };
   const selectedFont = fonts.find(a => a.id === ts.fontAssetId);
   const weight = String(ts.fontWeight ?? styleValue(layer, "font-weight", "400"));
-  const fontStyle = ts.fontStyle ?? "normal";
+  const fontStyle =
+    ts.fontStyle ?? (styleValue(layer, "font-style", "normal") === "italic" ? "italic" : "normal");
   const align = (ts.textAlign ?? styleValue(layer, "text-align", "left")) as TextAlign;
   const pathDirection = styleValue(layer, "text-path-direction", "forward");
   const runIndex = Math.max(0, Math.min(selectedRun, (layer.textRuns?.length ?? 1) - 1));
@@ -109,7 +111,7 @@ export const TextProperties: FC<{
           type="button"
           aria-pressed={fontStyle === "italic"}
           title="Italic"
-          onClick={() => setTextStyle("font-style", fontStyle === "italic" ? "normal" : "italic")}
+          onClick={() => onTextStyle({ fontStyle: fontStyle === "italic" ? "normal" : "italic" })}
         >
           I
         </button>
@@ -227,7 +229,10 @@ export const TextProperties: FC<{
         </label>
         <label>
           Style
-          <select value={fontStyle} onChange={e => setTextStyle("font-style", e.target.value)}>
+          <select
+            value={fontStyle}
+            onChange={e => onTextStyle({ fontStyle: e.target.value as "normal" | "italic" })}
+          >
             <option value="normal">Normal</option>
             <option value="italic">Italic</option>
           </select>
@@ -257,13 +262,16 @@ export const TextProperties: FC<{
       <div className="ge-two">
         <label>
           Line height
-          <input value={ts.lineHeight ?? "1.2"} onChange={e => setTextStyle("line-height", e.target.value)} />
+          <input
+            value={ts.lineHeight ?? styleValue(layer, "line-height", "1.2")}
+            onChange={e => onTextStyle({ lineHeight: e.target.value })}
+          />
         </label>
         <label>
           Letter spacing
           <input
-            value={ts.letterSpacing ?? "0px"}
-            onChange={e => setTextStyle("letter-spacing", e.target.value)}
+            value={ts.letterSpacing ?? styleValue(layer, "letter-spacing", "0px")}
+            onChange={e => onTextStyle({ letterSpacing: e.target.value })}
           />
         </label>
       </div>

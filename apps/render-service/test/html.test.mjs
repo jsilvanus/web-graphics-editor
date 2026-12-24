@@ -1,6 +1,57 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { documentToHtml, escapeHtml, fontFamiliesOf, styleDeclarations } from "../src/html.mjs";
+import { launchBrowser, renderPng } from "../src/render.mjs";
+
+let browser;
+let browserError;
+try {
+  browser = await launchBrowser({ chromiumPath: process.env.CHROMIUM_PATH });
+} catch (error) {
+  browserError = error;
+}
+const skip = browser ? false : `no browser: ${browserError?.message ?? "unknown"}`;
+
+after(async () => {
+  if (browser) await browser.close();
+});
+
+async function textBounds(png) {
+  const page = await browser.newPage();
+  try {
+    return await page.evaluate(
+      async dataUrl => {
+        const image = new Image();
+        image.src = dataUrl;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext("2d");
+        context.drawImage(image, 0, 0);
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        let minX = canvas.width;
+        let minY = canvas.height;
+        let maxX = -1;
+        let maxY = -1;
+        for (let index = 0; index < pixels.length; index += 4) {
+          if (pixels[index] < 100 && pixels[index + 1] < 100 && pixels[index + 2] < 100) continue;
+          const pixel = index / 4;
+          const x = pixel % canvas.width;
+          const y = Math.floor(pixel / canvas.width);
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+          maxX = Math.max(maxX, x);
+          maxY = Math.max(maxY, y);
+        }
+        return { width: maxX - minX + 1, height: maxY - minY + 1 };
+      },
+      `data:image/png;base64,${png.toString("base64")}`,
+    );
+  } finally {
+    await page.close();
+  }
+}
 
 const doc = {
   width: 1920,
@@ -110,6 +161,124 @@ test("text defaults match the editor: font stack, size, weight, line height, col
   assert.ok(html.includes("overflow:hidden"));
 });
 
+test("line height and letter spacing change rendered text dimensions", { skip }, async () => {
+  const render = async (text, lineHeight, letterSpacing) =>
+    renderPng(
+      browser,
+      documentToHtml({
+        width: 320,
+        height: 180,
+        background: "#000000",
+        layers: [
+          {
+            id: "text",
+            type: "text",
+            x: 10,
+            y: 10,
+            width: 300,
+            height: 160,
+            text,
+            textStyle: { fontSize: 30, lineHeight, letterSpacing, wrap: "none" },
+            style: { color: "#ffffff" },
+          },
+        ],
+      }),
+      { width: 320, height: 180 },
+    );
+
+  const tightLines = await textBounds(await render("A\nA", "1", "0px"));
+  const tallLines = await textBounds(await render("A\nA", "2", "0px"));
+  assert.ok(tallLines.height > tightLines.height + 20);
+
+  const tightLetters = await textBounds(await render("WWW", "1", "0px"));
+  const spacedLetters = await textBounds(await render("WWW", "1", "8"));
+  assert.ok(spacedLetters.width > tightLetters.width + 12);
+  assert.ok(
+    documentToHtml({
+      width: 10,
+      height: 10,
+      layers: [
+        {
+          id: "text",
+          type: "text",
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          text: "X",
+          textStyle: { letterSpacing: 8 },
+        },
+      ],
+    }).includes("letter-spacing:8px"),
+  );
+  assert.ok(
+    documentToHtml({
+      width: 10,
+      height: 10,
+      layers: [
+        {
+          id: "text",
+          type: "text",
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          text: "X",
+          style: { "letter-spacing": "8" },
+        },
+      ],
+    }).includes("letter-spacing:8px"),
+  );
+  const precedence = documentToHtml({
+    width: 10,
+    height: 10,
+    layers: [
+      {
+        id: "text",
+        type: "text",
+        x: 0,
+        y: 0,
+        width: 10,
+        height: 10,
+        text: "X",
+        textStyle: { lineHeight: 1, letterSpacing: 8 },
+        style: { "line-height": "2", "letter-spacing": "1px" },
+      },
+    ],
+  });
+  assert.ok(precedence.includes("line-height:1;letter-spacing:8px"));
+  assert.doesNotMatch(precedence, /line-height:2|letter-spacing:1px/);
+
+  const plainRuns = await render("WW", "1", "0px");
+  const splitRuns = await renderPng(
+    browser,
+    documentToHtml({
+      width: 320,
+      height: 180,
+      background: "#000000",
+      layers: [
+        {
+          id: "runs",
+          type: "text",
+          x: 10,
+          y: 10,
+          width: 300,
+          height: 160,
+          text: "ignored",
+          textStyle: { fontSize: 30, lineHeight: "1", letterSpacing: "0px", wrap: "none" },
+          textRuns: [{ text: "W" }, { text: "W" }],
+          style: { color: "#ffffff" },
+        },
+      ],
+    }),
+    { width: 320, height: 180 },
+  );
+  const plainBounds = await textBounds(plainRuns);
+  const splitBounds = await textBounds(splitRuns);
+  assert.ok(Math.abs(splitBounds.width - plainBounds.width) <= 1);
+  assert.ok(Math.abs(splitBounds.height - plainBounds.height) <= 1);
+});
+
 test("each run keeps its own settings in its own span", () => {
   const html = documentToHtml({
     width: 100,
@@ -124,16 +293,31 @@ test("each run keeps its own settings in its own span", () => {
         height: 50,
         text: "ignored",
         textRuns: [
-          { text: "Bold ", fontWeight: 700, color: "#ff0000", textDecoration: "underline" },
-          { text: "plain", color: "#00ff00", textDecoration: "line-through" },
+          {
+            text: "Bold ",
+            fontWeight: 700,
+            color: "#ff0000",
+            textDecoration: "underline",
+            letterSpacing: 0,
+          },
+          {
+            text: "plain",
+            color: "#00ff00",
+            textDecoration: "line-through",
+            letterSpacing: 8,
+          },
         ],
       },
     ],
   });
   assert.ok(
-    html.includes('<span style="font-weight:700;text-decoration:underline;color:#ff0000">Bold </span>'),
+    html.includes(
+      '<span style="font-weight:700;text-decoration:underline;color:#ff0000;letter-spacing:0px">Bold </span>',
+    ),
   );
-  assert.ok(html.includes('<span style="text-decoration:line-through;color:#00ff00">plain</span>'));
+  assert.ok(
+    html.includes('<span style="text-decoration:line-through;color:#00ff00;letter-spacing:8px">plain</span>'),
+  );
 });
 
 test("fontFamiliesOf lists named families and skips generic ones", () => {

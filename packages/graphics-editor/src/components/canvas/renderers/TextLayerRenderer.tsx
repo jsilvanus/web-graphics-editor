@@ -6,11 +6,16 @@ import { linePath } from "../../../geometry/path";
 function escapeHtml(value: string) {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;");
 }
+function cssLength(value: number | string) {
+  if (typeof value === "number") return `${value}px`;
+  const text = String(value).trim();
+  return /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(text) ? `${text}px` : text;
+}
 function runsToHtml(runs: TextRun[]) {
   return runs
     .map(
       run =>
-        `<span style="${run.fontWeight ? `font-weight:${run.fontWeight};` : ""}${run.fontStyle ? `font-style:${run.fontStyle};` : ""}${run.textDecoration ? `text-decoration:${run.textDecoration};` : ""}${run.fontFamily ? `font-family:${escapeHtml(run.fontFamily)};` : ""}${run.fontSize ? `font-size:${run.fontSize}px;` : ""}${run.color ? `color:${escapeHtml(run.color)};` : ""}${run.letterSpacing ? `letter-spacing:${escapeHtml(String(run.letterSpacing))};` : ""}">${escapeHtml(run.text).replace(/\n/g, "<br>")}</span>`,
+        `<span style="${run.fontWeight ? `font-weight:${run.fontWeight};` : ""}${run.fontStyle ? `font-style:${run.fontStyle};` : ""}${run.textDecoration ? `text-decoration:${run.textDecoration};` : ""}${run.fontFamily ? `font-family:${escapeHtml(run.fontFamily)};` : ""}${run.fontSize !== undefined ? `font-size:${run.fontSize}px;` : ""}${run.color ? `color:${escapeHtml(run.color)};` : ""}${run.letterSpacing !== undefined ? `letter-spacing:${escapeHtml(cssLength(run.letterSpacing))};` : ""}">${escapeHtml(run.text).replace(/\n/g, "<br>")}</span>`,
     )
     .join("");
 }
@@ -31,8 +36,8 @@ function domToRuns(root: HTMLElement): TextRun[] {
     const style = node.style;
     if (node.tagName === "B" || node.tagName === "STRONG" || style.fontWeight)
       next.fontWeight = style.fontWeight || "700";
-    if (node.tagName === "I" || node.tagName === "EM" || style.fontStyle)
-      next.fontStyle = style.fontStyle === "italic" ? "italic" : "italic";
+    if (node.tagName === "I" || node.tagName === "EM") next.fontStyle = "italic";
+    else if (style.fontStyle === "normal" || style.fontStyle === "italic") next.fontStyle = style.fontStyle;
     if (style.fontFamily) next.fontFamily = style.fontFamily;
     if (style.textDecoration || node.tagName === "U" || node.tagName === "S" || node.tagName === "STRIKE")
       next.textDecoration = (style.textDecoration ||
@@ -109,10 +114,11 @@ export function TextLayerRenderer({
     fontFamily: text.fontFamily ?? styleValue(layer, "font-family", "Arial, sans-serif"),
     fontSize: text.fontSize ?? Number.parseFloat(styleValue(layer, "font-size", "72")),
     fontWeight: text.fontWeight ?? styleValue(layer, "font-weight", "400"),
-    fontStyle: text.fontStyle ?? "normal",
+    fontStyle:
+      text.fontStyle ?? (styleValue(layer, "font-style", "normal") === "italic" ? "italic" : "normal"),
     textDecoration: styleValue(layer, "text-decoration", "none"),
-    lineHeight: text.lineHeight ?? 1.2,
-    letterSpacing: text.letterSpacing ?? "0px",
+    lineHeight: text.lineHeight ?? styleValue(layer, "line-height", "1.2"),
+    letterSpacing: cssLength(text.letterSpacing ?? styleValue(layer, "letter-spacing", "0px")),
     whiteSpace: text.wrap === "none" ? "pre" : "pre-wrap",
     overflowWrap: text.wrap === "character" ? "anywhere" : "break-word",
     color: styleValue(layer, "color", "#fff"),
@@ -174,8 +180,9 @@ export function TextLayerRenderer({
     if (!editing)
       return (
         <div style={style} onDoubleClick={beginEdit}>
-          {layer.textRuns?.length
-            ? layer.textRuns.map((run, index) => (
+          {layer.textRuns?.length ? (
+            <span>
+              {layer.textRuns.map((run, index) => (
                 <span
                   key={index}
                   style={{
@@ -190,8 +197,11 @@ export function TextLayerRenderer({
                 >
                   {run.text}
                 </span>
-              ))
-            : layer.text}
+              ))}
+            </span>
+          ) : (
+            layer.text
+          )}
         </div>
       );
     return (
@@ -253,7 +263,7 @@ export function TextLayerRenderer({
         </div>
         <div
           ref={editorRef}
-          style={{ ...style, outline: "1px dashed currentColor", paddingTop: 28 }}
+          style={{ ...style, display: "block", outline: "1px dashed currentColor", paddingTop: 28 }}
           contentEditable
           role="textbox"
           aria-label="Edit rich text"
