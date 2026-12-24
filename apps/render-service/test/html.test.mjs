@@ -1,14 +1,32 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { documentToHtml, escapeHtml, styleDeclarations } from "../src/html.mjs";
+import { documentToHtml, escapeHtml, fontFamiliesOf, styleDeclarations } from "../src/html.mjs";
 
 const doc = {
   width: 1920,
   height: 1080,
   background: "#102030",
   layers: [
-    { id: "t", type: "text", binding: "Title", x: 10, y: 20, width: 500, height: 80, text: "{Title}", textStyle: { fontSize: 64, textAlign: "center" } },
-    { id: "r", type: "rectangle", x: 0, y: 0, width: 100, height: 100, style: { "background-color": "#ff0000" } },
+    {
+      id: "t",
+      type: "text",
+      binding: "Title",
+      x: 10,
+      y: 20,
+      width: 500,
+      height: 80,
+      text: "{Title}",
+      textStyle: { fontSize: 64, textAlign: "center" },
+    },
+    {
+      id: "r",
+      type: "rectangle",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      style: { "background-color": "#ff0000" },
+    },
     { id: "h", type: "text", visible: false, x: 0, y: 0, width: 10, height: 10, text: "hidden" },
   ],
 };
@@ -20,7 +38,11 @@ test("text layers show the bound value and escape it", () => {
 });
 
 test("unbound text keeps its own text", () => {
-  const html = documentToHtml({ width: 10, height: 10, layers: [{ id: "x", type: "text", x: 0, y: 0, width: 5, height: 5, text: "Fixed" }] });
+  const html = documentToHtml({
+    width: 10,
+    height: 10,
+    layers: [{ id: "x", type: "text", x: 0, y: 0, width: 5, height: 5, text: "Fixed" }],
+  });
   assert.ok(html.includes(">Fixed<"));
 });
 
@@ -40,14 +62,16 @@ test("a bad background falls back to black", () => {
 });
 
 test("style properties must be plain names and safe values", () => {
-  assert.deepEqual(styleDeclarations({ "background-color": "#fff", "x;y": "1", color: "red}</style>", "border-radius": 4 }), [
-    "background-color:#fff",
-    "border-radius:4",
-  ]);
+  assert.deepEqual(
+    styleDeclarations({ "background-color": "#fff", "x;y": "1", color: "red}</style>", "border-radius": 4 }),
+    ["background-color:#fff", "border-radius:4"],
+  );
 });
 
 test("font faces are embedded", () => {
-  const html = documentToHtml(doc, { fontFaces: [{ family: "Church", dataUrl: "data:font/woff2;base64,AAAA" }] });
+  const html = documentToHtml(doc, {
+    fontFaces: [{ family: "Church", dataUrl: "data:font/woff2;base64,AAAA" }],
+  });
   assert.ok(html.includes('@font-face{font-family:"Church";src:url(data:font/woff2;base64,AAAA);}'));
 });
 
@@ -70,4 +94,83 @@ test("a document without a size is refused", () => {
 
 test("escapeHtml covers the five characters", () => {
   assert.equal(escapeHtml(`<&>"'`), "&lt;&amp;&gt;&quot;&#39;");
+});
+
+test("text defaults match the editor: font stack, size, weight, line height, colour", () => {
+  const html = documentToHtml({
+    width: 100,
+    height: 100,
+    layers: [{ id: "t", type: "text", x: 0, y: 0, width: 100, height: 50, text: "Hi" }],
+  });
+  assert.ok(html.includes("font-family:Arial, sans-serif"));
+  assert.ok(html.includes("font-size:72px"));
+  assert.ok(html.includes("line-height:1.2"));
+  assert.ok(html.includes("color:#fff"));
+  assert.ok(html.includes("display:flex"));
+  assert.ok(html.includes("overflow:hidden"));
+});
+
+test("each run keeps its own settings in its own span", () => {
+  const html = documentToHtml({
+    width: 100,
+    height: 100,
+    layers: [
+      {
+        id: "t",
+        type: "text",
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 50,
+        text: "ignored",
+        textRuns: [
+          { text: "Bold ", fontWeight: 700, color: "#ff0000" },
+          { text: "plain", color: "#00ff00" },
+        ],
+      },
+    ],
+  });
+  assert.ok(html.includes('<span style="font-weight:700;color:#ff0000">Bold </span>'));
+  assert.ok(html.includes('<span style="color:#00ff00">plain</span>'));
+});
+
+test("fontFamiliesOf lists named families and skips generic ones", () => {
+  assert.deepEqual(
+    fontFamiliesOf({
+      layers: [
+        {
+          type: "text",
+          textStyle: { fontFamily: '"Church Sans", sans-serif' },
+          textRuns: [{ text: "a", fontFamily: "Georgia" }],
+        },
+        { type: "text", textStyle: { fontFamily: "serif" } },
+        { type: "rectangle" },
+      ],
+    }),
+    ["Church Sans", "Georgia"],
+  );
+});
+
+test("a bound value keeps the first run's colour", () => {
+  const html = documentToHtml(
+    {
+      width: 100,
+      height: 100,
+      layers: [
+        {
+          id: "d",
+          type: "text",
+          binding: "Description",
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 50,
+          text: "{Description}",
+          textRuns: [{ text: "{Description}", color: "#a8dadc" }],
+        },
+      ],
+    },
+    { values: { Description: "Role" } },
+  );
+  assert.ok(html.includes('<span style="color:#a8dadc">Role</span>'));
 });

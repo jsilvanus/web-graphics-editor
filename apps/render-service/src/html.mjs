@@ -39,30 +39,97 @@ function geometry(layer) {
     `width:${Number(layer.width) || 0}px`,
     `height:${Number(layer.height) || 0}px`,
   ];
-  if (typeof layer.rotation === "number" && layer.rotation !== 0) parts.push(`transform:rotate(${layer.rotation}deg)`);
+  if (typeof layer.rotation === "number" && layer.rotation !== 0)
+    parts.push(`transform:rotate(${layer.rotation}deg)`);
   if (typeof layer.opacity === "number") parts.push(`opacity:${Math.min(1, Math.max(0, layer.opacity))}`);
   return parts;
 }
 
-function textOf(layer, values) {
-  if (layer.binding && values[layer.binding] !== undefined) return String(values[layer.binding]);
-  if (layer.textRuns?.length) return layer.textRuns.map(run => run.text).join("");
-  return layer.text ?? "";
+/**
+ * Text defaults. These match the editor's text layer (TextLayerRenderer.tsx):
+ * a flex column with the editor's font stack, size, weight, line height and colour.
+ * Change them there and here together.
+ */
+export const TEXT_DEFAULTS = Object.freeze({
+  fontFamily: "Arial, sans-serif",
+  fontSize: 72,
+  fontWeight: 400,
+  lineHeight: 1.2,
+  letterSpacing: "0px",
+  color: "#fff",
+});
+
+const GENERIC_FAMILIES = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"]);
+
+/** The first named family of each text layer's font stack, plus its runs. Generic names are skipped. */
+export function fontFamiliesOf(doc) {
+  const names = new Set();
+  for (const layer of doc.layers ?? []) {
+    if (!layer || layer.type !== "text") continue;
+    const stack = [layer.textStyle?.fontFamily, ...(layer.textRuns ?? []).map(run => run.fontFamily)];
+    for (const entry of stack) {
+      if (typeof entry !== "string" || !entry.trim()) continue;
+      const first = entry
+        .split(",")[0]
+        .trim()
+        .replace(/^["']|["']$/g, "");
+      if (first && !GENERIC_FAMILIES.has(first.toLowerCase())) names.add(first);
+    }
+  }
+  return [...names];
 }
 
 function textDeclarations(layer) {
   const ts = layer.textStyle ?? {};
-  const first = layer.textRuns?.[0] ?? {};
-  const parts = [];
-  if (ts.fontFamily || first.fontFamily) parts.push(`font-family:${escapeHtml(ts.fontFamily ?? first.fontFamily)}`);
-  if (ts.fontSize || first.fontSize) parts.push(`font-size:${Number(ts.fontSize ?? first.fontSize)}px`);
-  if (ts.fontWeight || first.fontWeight) parts.push(`font-weight:${escapeHtml(ts.fontWeight ?? first.fontWeight)}`);
-  if (first.color) parts.push(`color:${escapeHtml(first.color)}`);
-  if (ts.textAlign) parts.push(`text-align:${escapeHtml(ts.textAlign)}`);
-  if (ts.lineHeight) parts.push(`line-height:${escapeHtml(ts.lineHeight)}`);
-  if (ts.whiteSpace === "pre-wrap") parts.push("white-space:pre-wrap");
-  else parts.push("white-space:nowrap");
+  const wrapNone = ts.wrap === "none";
+  const verticalAlign = ts.verticalAlign ?? "top";
+  const justify =
+    verticalAlign === "middle" ? "center" : verticalAlign === "bottom" ? "flex-end" : "flex-start";
+  const parts = [
+    "display:flex",
+    "flex-direction:column",
+    `justify-content:${justify}`,
+    `text-align:${escapeHtml(ts.textAlign ?? "left")}`,
+    `font-family:${escapeHtml(ts.fontFamily ?? TEXT_DEFAULTS.fontFamily)}`,
+    `font-size:${Number(ts.fontSize ?? TEXT_DEFAULTS.fontSize)}px`,
+    `font-weight:${escapeHtml(ts.fontWeight ?? TEXT_DEFAULTS.fontWeight)}`,
+    `font-style:${escapeHtml(ts.fontStyle ?? "normal")}`,
+    `line-height:${escapeHtml(ts.lineHeight ?? TEXT_DEFAULTS.lineHeight)}`,
+    `letter-spacing:${escapeHtml(ts.letterSpacing ?? TEXT_DEFAULTS.letterSpacing)}`,
+    `color:${escapeHtml(layer.style?.color ?? TEXT_DEFAULTS.color)}`,
+    `overflow:${ts.overflow ?? (wrapNone ? "visible" : "hidden")}`,
+    `white-space:${wrapNone ? "pre" : "pre-wrap"}`,
+    `overflow-wrap:${ts.wrap === "character" ? "anywhere" : "break-word"}`,
+  ];
   return parts;
+}
+
+/** The text of a text layer as spans, one per run, each with its own settings. Plain text when there are no runs. */
+function textRunsHtml(layer, values) {
+  const bound =
+    layer.binding && values[layer.binding] !== undefined ? String(values[layer.binding]) : undefined;
+  const firstRun = layer.textRuns?.[0];
+  // A bound value takes the first run's formatting, as the editor shows it.
+  const runs =
+    bound !== undefined
+      ? [{ ...(firstRun ?? {}), text: bound }]
+      : layer.textRuns?.length
+        ? layer.textRuns
+        : [{ text: layer.text ?? "" }];
+  return runs
+    .map(run => {
+      const css = [];
+      if (run.fontFamily) css.push(`font-family:${escapeHtml(run.fontFamily)}`);
+      if (run.fontSize) css.push(`font-size:${Number(run.fontSize)}px`);
+      if (run.fontWeight) css.push(`font-weight:${escapeHtml(run.fontWeight)}`);
+      if (run.fontStyle) css.push(`font-style:${escapeHtml(run.fontStyle)}`);
+      if (run.textDecoration) css.push(`text-decoration:${escapeHtml(run.textDecoration)}`);
+      if (run.color) css.push(`color:${escapeHtml(run.color)}`);
+      if (run.letterSpacing) css.push(`letter-spacing:${escapeHtml(run.letterSpacing)}`);
+      const body = escapeHtml(run.text).replace(/\n/g, "<br>");
+      return css.length ? `<span style="${css.join(";")}">${body}</span>` : body;
+    })
+    .join("");
 }
 
 function layerHtml(layer, values) {
@@ -70,7 +137,7 @@ function layerHtml(layer, values) {
   const extra = styleDeclarations(layer.style);
   switch (layer.type) {
     case "text":
-      return `<div class="layer" data-id="${escapeHtml(layer.id)}" style="${[...base, ...textDeclarations(layer), ...extra].join(";")}">${escapeHtml(textOf(layer, values))}</div>`;
+      return `<div class="layer" data-id="${escapeHtml(layer.id)}" style="${[...base, ...textDeclarations(layer), ...extra].join(";")}">${textRunsHtml(layer, values)}</div>`;
     case "rectangle":
       return `<div class="layer" data-id="${escapeHtml(layer.id)}" style="${[...base, ...extra].join(";")}"></div>`;
     case "ellipse":
@@ -96,7 +163,10 @@ export function documentToHtml(doc, { values = {}, fontFaces = [] } = {}) {
   const fonts = fontFaces
     .map(face => `@font-face{font-family:"${escapeHtml(face.family)}";src:url(${face.dataUrl});}`)
     .join("");
-  const background = typeof doc.background === "string" && /^#[0-9a-fA-F]{3,8}$/.test(doc.background) ? doc.background : "#000000";
+  const background =
+    typeof doc.background === "string" && /^#[0-9a-fA-F]{3,8}$/.test(doc.background)
+      ? doc.background
+      : "#000000";
   const layers = (doc.layers ?? [])
     .filter(layer => layer && layer.visible !== false)
     .map(layer => layerHtml(layer, values))

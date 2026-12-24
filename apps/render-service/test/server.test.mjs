@@ -26,7 +26,20 @@ const doc = {
   width: 320,
   height: 180,
   background: "#203040",
-  layers: [{ id: "t", type: "text", binding: "Title", x: 10, y: 10, width: 300, height: 60, text: "{Title}", textStyle: { fontSize: 40 }, textRuns: [{ text: "{Title}", color: "#ffffff" }] }],
+  layers: [
+    {
+      id: "t",
+      type: "text",
+      binding: "Title",
+      x: 10,
+      y: 10,
+      width: 300,
+      height: 60,
+      text: "{Title}",
+      textStyle: { fontSize: 40 },
+      textRuns: [{ text: "{Title}", color: "#ffffff" }],
+    },
+  ],
 };
 
 test("GET /health answers ok", async () => {
@@ -82,7 +95,11 @@ test("the limiter runs at most the given number of tasks at once", async () => {
 });
 
 test("CORS is granted only to listed origins", async () => {
-  const corsServer = createRenderServer({ env: { RENDER_CORS_ORIGINS: "http://allowed.test" }, browser: {}, fontFaces: [] });
+  const corsServer = createRenderServer({
+    env: { RENDER_CORS_ORIGINS: "http://allowed.test" },
+    browser: {},
+    fontFaces: [],
+  });
   await new Promise(resolve => corsServer.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${corsServer.address().port}/health`;
   try {
@@ -90,9 +107,40 @@ test("CORS is granted only to listed origins", async () => {
     assert.equal(allowed.headers.get("access-control-allow-origin"), "http://allowed.test");
     const other = await fetch(url, { headers: { origin: "http://evil.test" } });
     assert.equal(other.headers.get("access-control-allow-origin"), null);
-    const preflight = await fetch(`http://127.0.0.1:${corsServer.address().port}/render`, { method: "OPTIONS", headers: { origin: "http://allowed.test" } });
+    const preflight = await fetch(`http://127.0.0.1:${corsServer.address().port}/render`, {
+      method: "OPTIONS",
+      headers: { origin: "http://allowed.test" },
+    });
     assert.equal(preflight.status, 204);
   } finally {
     await new Promise(resolve => corsServer.close(resolve));
   }
+});
+
+test("a font the renderer does not have fails with 422 instead of falling back", { skip }, async () => {
+  const res = await fetch(`${base}/render`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      document: {
+        width: 200,
+        height: 80,
+        layers: [
+          {
+            id: "t",
+            type: "text",
+            x: 0,
+            y: 0,
+            width: 200,
+            height: 80,
+            text: "Hi",
+            textStyle: { fontFamily: "NoSuchChurchFontXyz" },
+          },
+        ],
+      },
+    }),
+  });
+  assert.equal(res.status, 422);
+  const body = await res.json();
+  assert.match(body.error, /NoSuchChurchFontXyz/);
 });
