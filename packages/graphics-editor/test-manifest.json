@@ -26,7 +26,8 @@
             "src/geometry.test.ts",
             "src/geometry/path.test.ts",
             "src/spatial-interpolation.test.ts",
-            "src/geometry/boolean.test.ts"
+            "src/geometry/boolean.test.ts",
+            "src/components/canvas/renderers/ImageLayerRenderer.test.ts"
           ]
         },
         {
