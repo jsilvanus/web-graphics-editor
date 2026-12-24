@@ -63,3 +63,65 @@ header {
   border-radius: 8px;
   background: #2a0f12;
 }
+
+/* Fill-in fields panel and export, styled like the rest of the demo. */
+.fields-panel {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  background: #111827;
+  display: grid;
+  gap: 10px;
+}
+.fields-panel legend {
+  padding: 0 6px;
+  color: #94a3b8;
+  font-size: 13px;
+}
+.fields-panel label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.fields-panel label span {
+  color: #cbd5e1;
+}
+.fields-panel input,
+.fields-panel textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  background: #0b1020;
+  color: inherit;
+  font: inherit;
+}
+.fields-panel input:focus,
+.fields-panel textarea:focus {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 1px;
+}
+.fields-panel-empty {
+  font-size: 13px;
+}
+.export-png > button,
+.demo-sample-button {
+  padding: 6px 12px;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #fff;
+  cursor: pointer;
+}
+.export-png > button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.export-png img {
+  display: block;
+  margin: 8px 0;
+  border-radius: 6px;
+  border: 1px solid #334155;
+}
