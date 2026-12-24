@@ -6,13 +6,17 @@
   "type": "module",
   "main": "src/server.mjs",
   "scripts": {
+    "build:evaluator": "node scripts/build-evaluator.mjs",
+    "prestart": "npm run build:evaluator",
     "start": "node src/server.mjs",
+    "pretest": "npm run build:evaluator",
     "test": "node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
-    "playwright-core": "1.56.1"
+    "playwright-core": "1.56.1",
+    "esbuild": "0.28.2"
   }
 }

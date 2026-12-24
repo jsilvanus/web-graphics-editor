@@ -71,3 +71,27 @@ export async function renderPng(browser, html, { width, height, timeoutMs = 1500
     await context.close();
   }
 }
+
+/**
+ * One JPEG frame of an already-open page: the same font check as renderPng, then a
+ * JPEG screenshot of the stage. Used for video frames.
+ */
+export async function renderJpegFrame(page, html, { families = [], timeoutMs = 15000 }) {
+  await page.setContent(html, { waitUntil: "load", timeout: timeoutMs });
+  await page.evaluate(() => document.fonts.ready);
+  if (families.length) {
+    const missing = await page.evaluate(names => {
+      const loaded = [...document.fonts].filter(face => face.status === "loaded").map(face => face.family.replace(/["']/g, ""));
+      const ctx = document.createElement("canvas").getContext("2d");
+      const sample = "mmmmmmmmmmlli WWWW 0123456789";
+      const measure = family => {
+        ctx.font = `72px ${family}`;
+        return ctx.measureText(sample).width;
+      };
+      const fallback = measure('"__no_such_font_for_render_check__"');
+      return names.filter(name => !loaded.includes(name) && Math.abs(measure(`"${name}"`) - fallback) < 0.5);
+    }, families);
+    if (missing.length) throw new MissingFontError(missing);
+  }
+  return page.locator("#stage").screenshot({ type: "jpeg", quality: 92, timeout: timeoutMs });
+}

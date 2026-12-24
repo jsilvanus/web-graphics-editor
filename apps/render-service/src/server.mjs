@@ -11,13 +11,17 @@
  *   RENDER_MAX_BODY_BYTES     largest request body (default 2000000)
  *   RENDER_TIMEOUT_MS         per-render timeout (default 15000)
  *   RENDER_MAX_CONCURRENCY    renders at once (default 2)
- *   RENDER_CORS_ORIGINS       comma-separated browser origins allowed to call /render (default none)
+ *   RENDER_CORS_ORIGINS       comma-separated browser origins allowed to call /render and /video (default none)
+ *   RENDER_VIDEO_TIMEOUT_MS   whole-video timeout (default 300000)
+ *   RENDER_VIDEO_MAX_SECONDS  longest video allowed (default 30)
+ *   FFMPEG_PATH               ffmpeg binary (default "ffmpeg" on PATH)
  */
 import { createServer } from "node:http";
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, basename } from "node:path";
 import { documentToHtml, fontFamiliesOf } from "./html.mjs";
 import { launchBrowser, renderPng } from "./render.mjs";
+import { DEFAULT_FPS, MAX_FPS, renderVideo } from "./video.mjs";
 
 const FONT_TYPES = { ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf" };
 
@@ -89,6 +93,8 @@ async function readBody(req, maxBytes) {
 export function createRenderServer({ env = process.env, browser, fontFaces } = {}) {
   const maxBody = readLimit(env, "RENDER_MAX_BODY_BYTES", 2_000_000);
   const timeoutMs = readLimit(env, "RENDER_TIMEOUT_MS", 15_000);
+  const videoTimeoutMs = readLimit(env, "RENDER_VIDEO_TIMEOUT_MS", 300_000);
+  const videoMaxSeconds = readLimit(env, "RENDER_VIDEO_MAX_SECONDS", 30);
   const limit = createLimiter(readLimit(env, "RENDER_MAX_CONCURRENCY", 2));
   const faces = fontFaces ?? loadFontFaces(env.FONT_DIR);
   // The browser starts on the first render, so a missing browser is a render error, not a crash at startup.
@@ -120,6 +126,29 @@ export function createRenderServer({ env = process.env, browser, fontFaces } = {
     try {
       if (req.method === "GET" && req.url === "/health") {
         return sendJson(res, 200, { ok: true });
+      }
+      if (req.method === "POST" && req.url === "/video") {
+        const raw = await readBody(req, maxBody);
+        let input;
+        try {
+          input = JSON.parse(raw);
+        } catch {
+          return sendJson(res, 400, { error: "body must be JSON" });
+        }
+        const doc = input?.document;
+        const fps = input?.fps ?? DEFAULT_FPS;
+        const seconds = input?.seconds;
+        if (!doc || typeof doc !== "object") return sendJson(res, 400, { error: "expected { document, values?, fps?, seconds? }" });
+        if (!Number.isInteger(fps) || fps < 1 || fps > MAX_FPS) return sendJson(res, 400, { error: `fps must be an integer from 1 to ${MAX_FPS}` });
+        if (seconds !== undefined && (typeof seconds !== "number" || !(seconds > 0) || seconds > videoMaxSeconds)) {
+          return sendJson(res, 400, { error: `seconds must be above 0 and at most ${videoMaxSeconds}` });
+        }
+        const mp4 = await limit(async () => {
+          const b = await getBrowser();
+          return renderVideo(b, doc, { values: input.values ?? {}, fps, seconds, timeoutMs: videoTimeoutMs, ffmpeg: env.FFMPEG_PATH || "ffmpeg" });
+        });
+        res.writeHead(200, { "content-type": "video/mp4", "content-length": mp4.length });
+        return res.end(mp4);
       }
       if (req.method !== "POST" || req.url !== "/render") {
         return sendJson(res, 404, { error: "not found" });
