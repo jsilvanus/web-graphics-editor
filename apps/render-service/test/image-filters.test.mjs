@@ -52,6 +52,25 @@ async function splitImageDataUrl() {
   }
 }
 
+async function bandedImageDataUrl() {
+  const page = await browser.newPage();
+  try {
+    return await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 32;
+      canvas.height = 16;
+      const context = canvas.getContext("2d");
+      for (const [index, color] of ["#ff0000", "#00ff00", "#0000ff", "#ff00ff"].entries()) {
+        context.fillStyle = color;
+        context.fillRect(index * 8, 0, 8, 16);
+      }
+      return canvas.toDataURL("image/png");
+    });
+  } finally {
+    await page.close();
+  }
+}
+
 async function pixelAt(png, x, y) {
   const page = await browser.newPage();
   try {
@@ -180,4 +199,65 @@ test("blur and shape masks affect the rendered image", { skip }, async () => {
     assert.deepEqual(corner, [0, 0, 0, 255], `${clipPath} should mask the corner`);
     assert.ok(center[0] > 100 && center[1] > 40, `${clipPath} should keep the image center`);
   }
+});
+
+test("cover, contain and fill crop the same image differently", { skip }, async () => {
+  const src = await bandedImageDataUrl();
+  const image = {
+    id: "image",
+    type: "image",
+    x: 0,
+    y: 0,
+    width: 32,
+    height: 32,
+    src,
+  };
+  const renders = new Map();
+  for (const objectFit of ["cover", "contain", "fill"]) {
+    renders.set(
+      objectFit,
+      await renderPng(
+        browser,
+        documentToHtml({
+          width: 32,
+          height: 32,
+          background: "#000000",
+          layers: [{ ...image, style: { "object-fit": objectFit, "object-position": "50% 50%" } }],
+        }),
+        { width: 32, height: 32 },
+      ),
+    );
+  }
+
+  assert.notDeepEqual(renders.get("cover"), renders.get("contain"));
+  assert.notDeepEqual(renders.get("contain"), renders.get("fill"));
+  assert.notDeepEqual(renders.get("fill"), renders.get("cover"));
+
+  const coverCorner = await pixelAt(renders.get("cover"), 1, 1);
+  const containCorner = await pixelAt(renders.get("contain"), 1, 1);
+  const fillCorner = await pixelAt(renders.get("fill"), 1, 1);
+  assert.ok(coverCorner[1] > 200, `cover should crop to the green band: ${coverCorner}`);
+  assert.deepEqual(containCorner, [0, 0, 0, 255], "contain should letterbox above the image");
+  assert.ok(fillCorner[0] > 200, `fill should stretch the red band to the corner: ${fillCorner}`);
+
+  const positions = new Map();
+  for (const objectPosition of ["0% 50%", "100% 50%"]) {
+    positions.set(
+      objectPosition,
+      await renderPng(
+        browser,
+        documentToHtml({
+          width: 32,
+          height: 32,
+          layers: [{ ...image, style: { "object-fit": "cover", "object-position": objectPosition } }],
+        }),
+        { width: 32, height: 32 },
+      ),
+    );
+  }
+  assert.notDeepEqual(positions.get("0% 50%"), positions.get("100% 50%"));
+  const leftCover = await pixelAt(positions.get("0% 50%"), 1, 1);
+  const rightCover = await pixelAt(positions.get("100% 50%"), 1, 1);
+  assert.ok(leftCover[0] > 200, `left position should show the red band: ${leftCover}`);
+  assert.ok(rightCover[2] > 200, `right position should show the blue band: ${rightCover}`);
 });

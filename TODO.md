@@ -59,7 +59,7 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
   - Depends on: nothing.
   - Done when: a test renders an image layer with a filter and with none, and the two PNGs differ in the expected direction. The test is in CI.
 
-- [ ] **2. Export test for crop and fit.** `object-fit` and `object-position` are set in the editor and passed to the export. Make a test that proves the export follows them.
+- [x] **2. Export test for crop and fit.** `object-fit` and `object-position` are set in the editor and passed to the export. Make a test that proves the export follows them.
   - Files: `apps/render-service/src/html.mjs`, `apps/render-service/test/`.
   - Depends on: nothing.
   - Done when: a test renders the same image with `cover`, `contain` and `fill`, and the three PNGs differ as expected.
