@@ -1,5 +1,5 @@
 import type { GraphicsDocument } from "./types";
-import { parseServiceUrl, type PngExportOptions } from "./png-export";
+import { embedLibraryImages, parseServiceUrl, type PngExportOptions } from "./png-export";
 
 /**
  * Client for the render service's POST /video route: renders the document's
@@ -20,10 +20,11 @@ export async function requestVideoExport(
   request: VideoExportRequest,
   options: PngExportOptions = {},
 ): Promise<Blob> {
+  const document = await embedLibraryImages(request.document, options);
   const base = parseServiceUrl(serviceUrl);
   const doFetch = options.fetch ?? globalThis.fetch;
   const endpoint = new URL("video", base.href.endsWith("/") ? base.href : `${base.href}/`);
-  const body: Record<string, unknown> = { document: request.document, values: request.values ?? {} };
+  const body: Record<string, unknown> = { document, values: request.values ?? {} };
   if (request.fps !== undefined) body.fps = request.fps;
   if (request.seconds !== undefined) body.seconds = request.seconds;
   const response = await doFetch(endpoint.href, {

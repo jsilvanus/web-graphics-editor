@@ -16,5 +16,19 @@ export function imageLayerStyle(layer: Layer): CSSProperties {
 }
 
 export function ImageLayerRenderer({ layer }: { layer: Layer }) {
-  return <img src={layer.src || ""} alt="" draggable={false} style={imageLayerStyle(layer)} />;
+  if (!layer.src) {
+    return (
+      <div
+        aria-label="No image selected"
+        style={{
+          width: "100%",
+          height: "100%",
+          background: "rgba(255,255,255,.06)",
+          border: "1px dashed rgba(255,255,255,.25)",
+          pointerEvents: "none",
+        }}
+      />
+    );
+  }
+  return <img src={layer.src} alt="" draggable={false} style={imageLayerStyle(layer)} />;
 }

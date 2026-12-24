@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseServiceUrl, requestPngExport } from "./png-export";
 import { baseDocument } from "./test-fixtures";
+import type { GraphicsAsset, GraphicsDocument } from "./types";
+import type { MediaLibrary } from "./media-library";
 
 const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
@@ -62,5 +64,94 @@ describe("requestPngExport", () => {
     await expect(
       requestPngExport("http://render.test", { document: baseDocument() }, { fetch: fn }),
     ).rejects.toThrow("status 502");
+  });
+
+  it("fetches a library image and sends it as a scaled data URL", async () => {
+    const image = new Blob([new Uint8Array(20)], { type: "image/png" });
+    const asset: GraphicsAsset = {
+      id: "media-library:large-photo",
+      name: "Large photo",
+      type: "image",
+      url: "https://library.example.test/expired-presigned-url",
+      metadata: { source: "media-library", mediaLibraryAssetId: "large-photo" },
+    };
+    const document: GraphicsDocument = {
+      ...baseDocument(),
+      width: 320,
+      height: 180,
+      assets: [asset],
+      layers: [
+        {
+          id: "photo",
+          type: "image",
+          x: 0,
+          y: 0,
+          width: 120,
+          height: 80,
+          assetId: asset.id,
+          src: asset.url,
+        },
+      ],
+    };
+    const mediaLibrary = {
+      fetchAsset: vi.fn(async () => image),
+    } as unknown as MediaLibrary;
+    const encodeLibraryImage = vi.fn(async (_blob: Blob, dimensions, maxBytes: number) => {
+      expect(dimensions).toEqual({ width: 120, height: 80 });
+      expect(maxBytes).toBe(10);
+      return "data:image/webp;base64,dGlueQ==";
+    });
+    const { fn, calls } = fakeFetch(
+      () => new Response(pngBytes, { status: 200, headers: { "content-type": "image/png" } }),
+    );
+
+    await requestPngExport(
+      "http://render.test",
+      { document },
+      {
+        fetch: fn,
+        mediaLibrary,
+        maxLibraryImageBytes: 10,
+        encodeLibraryImage,
+      },
+    );
+
+    expect(mediaLibrary.fetchAsset).toHaveBeenCalledWith("large-photo");
+    expect(encodeLibraryImage).toHaveBeenCalledWith(image, { width: 120, height: 80 }, 10);
+    const sent = JSON.parse(String(calls[0]!.init.body)) as { document: GraphicsDocument };
+    expect(sent.document.layers[0]?.src).toBe("data:image/webp;base64,dGlueQ==");
+    expect(sent.document.assets?.[0]?.url).toBe("data:image/webp;base64,dGlueQ==");
+  });
+
+  it("does not send a remote library URL when the library is unavailable", async () => {
+    const document: GraphicsDocument = {
+      ...baseDocument(),
+      assets: [
+        {
+          id: "media-library:photo",
+          name: "Photo",
+          type: "image",
+          url: "https://library.example.test/private",
+          metadata: { source: "media-library", mediaLibraryAssetId: "photo" },
+        },
+      ],
+      layers: [
+        {
+          id: "photo",
+          type: "image",
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 100,
+          assetId: "media-library:photo",
+          src: "https://library.example.test/private",
+        },
+      ],
+    };
+    const fetcher = vi.fn();
+    await expect(requestPngExport("http://render.test", { document }, { fetch: fetcher })).rejects.toThrow(
+      "unavailable",
+    );
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });

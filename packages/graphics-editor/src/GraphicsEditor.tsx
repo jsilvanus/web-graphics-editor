@@ -28,6 +28,7 @@ import { useAnimatedLayers } from "./hooks/useAnimatedLayers";
 import { useAnimatedLayerEditing } from "./hooks/useAnimatedLayerEditing";
 import { useEditorDrawing } from "./hooks/useEditorDrawing";
 import { useProjectAssets } from "./hooks/useProjectAssets";
+import { isMediaLibraryAsset, type MediaLibraryStatus } from "./media-library";
 import { use3DViews } from "./hooks/use3DViews";
 import { useWegraIO } from "./hooks/useWegraIO";
 import { timelineDuration } from "./timeline";
@@ -44,7 +45,14 @@ import type {
   TextRun,
 } from "./types";
 
-export function GraphicsEditor({ document: initialDocument, assets = [], onChange }: GraphicsEditorProps) {
+export function GraphicsEditor({
+  document: initialDocument,
+  assets = [],
+  mediaLibrary,
+  onMediaLibraryStatusChange,
+  onUploadAsset,
+  onChange,
+}: GraphicsEditorProps) {
   const {
     document,
     setDocument,
@@ -143,7 +151,39 @@ export function GraphicsEditor({ document: initialDocument, assets = [], onChang
   } = useGraphicsEditorTimeline(document, executeCommand, transientDocumentChange);
   const [playing, setPlaying] = useState(false);
   const [compositionPlaying, setCompositionPlaying] = useState(false);
-  const projectAssets = useProjectAssets(document, assets);
+  const [mediaAssets, setMediaAssets] = useState<GraphicsAsset[]>([]);
+  const [mediaLibraryStatus, setMediaLibraryStatus] = useState<MediaLibraryStatus>(
+    mediaLibrary ? "loading" : "available",
+  );
+  const mediaLibraryStatusCallbackRef = useRef(onMediaLibraryStatusChange);
+  mediaLibraryStatusCallbackRef.current = onMediaLibraryStatusChange;
+  useEffect(() => {
+    if (!mediaLibrary) {
+      setMediaLibraryStatus("available");
+      return;
+    }
+    let active = true;
+    setMediaLibraryStatus("loading");
+    mediaLibraryStatusCallbackRef.current?.("loading");
+    mediaLibrary
+      .listAssets({ limit: 100 })
+      .then(page => {
+        if (!active) return;
+        setMediaAssets(page.items.map(mediaLibrary.toGraphicsAsset));
+        setMediaLibraryStatus("available");
+        mediaLibraryStatusCallbackRef.current?.("available");
+      })
+      .catch(() => {
+        if (!active) return;
+        setMediaAssets([]);
+        setMediaLibraryStatus("unavailable");
+        mediaLibraryStatusCallbackRef.current?.("unavailable");
+      });
+    return () => {
+      active = false;
+    };
+  }, [mediaLibrary]);
+  const projectAssets = useProjectAssets(document, [...assets, ...mediaAssets]);
   const newDocument = useCallback(() => {
     if (!window.confirm("Create a new graphics document? Unsaved changes will be lost.")) return;
     const next: GraphicsDocument = { ...defaultGraphicsDocument, layers: [] };
@@ -609,6 +649,12 @@ export function GraphicsEditor({ document: initialDocument, assets = [], onChang
           onPathNodes={(id, nodes) => updateLayer(id, { nodes, path: undefined })}
         />
         <aside className="ge-properties">
+          {mediaLibraryStatus === "unavailable" ? (
+            <div className="ge-section" role="alert">
+              The media library is unavailable. This document can still be edited, but library images cannot
+              be picked or exported.
+            </div>
+          ) : null}
           <div className="ge-section">
             <b>Composition</b>
             <button type="button" disabled={!selectedIds.size} onClick={createComposition}>
@@ -800,8 +846,28 @@ export function GraphicsEditor({ document: initialDocument, assets = [], onChang
               assetPicker={assetPicker}
               onLayer={changeLayer}
               onStyle={changeStyle}
-              onChooseAsset={asset => {
-                updateLayer(selectedLayer.id, { src: asset.url });
+              onChooseAsset={async asset => {
+                let selected = asset;
+                if (isMediaLibraryAsset(asset) && mediaLibrary) {
+                  const libraryAssetId = String(asset.metadata?.mediaLibraryAssetId ?? "");
+                  if (!libraryAssetId) throw new Error("The selected library asset has no id.");
+                  selected = mediaLibrary.toGraphicsAsset(await mediaLibrary.getAsset(libraryAssetId));
+                  if (!selected.url) {
+                    throw new Error("The selected library asset has no download URL.");
+                  }
+                }
+                setDocument(
+                  d => ({
+                    ...d,
+                    assets: [...(d.assets ?? []).filter(item => item.id !== selected.id), selected],
+                    layers: d.layers.map(layer =>
+                      layer.id === selectedLayer.id
+                        ? { ...layer, src: selected.url, assetId: selected.id }
+                        : layer,
+                    ),
+                  }),
+                  true,
+                );
                 setAssetPicker(false);
               }}
               onToggleAssetPicker={() => setAssetPicker(v => !v)}
@@ -813,6 +879,20 @@ export function GraphicsEditor({ document: initialDocument, assets = [], onChang
                   assets: [...(d.assets ?? []).filter(a => a.id !== asset.id), asset],
                 }))
               }
+              onUploadedAsset={asset =>
+                setDocument(
+                  d => ({
+                    ...d,
+                    assets: [...(d.assets ?? []).filter(item => item.id !== asset.id), asset],
+                    layers: d.layers.map(layer =>
+                      layer.id === selectedLayer.id ? { ...layer, src: asset.url, assetId: asset.id } : layer,
+                    ),
+                  }),
+                  true,
+                )
+              }
+              onUploadAsset={onUploadAsset}
+              mediaLibraryStatus={mediaLibraryStatus}
               onOffset={(_id, distance) => commands.applyOffset(distance)}
             />
           ) : (

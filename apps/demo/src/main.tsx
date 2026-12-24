@@ -1,9 +1,10 @@
-import { Component, StrictMode, useState, type ErrorInfo, type ReactNode } from "react";
+import { Component, StrictMode, useCallback, useState, type ErrorInfo, type ReactNode } from "react";
 import { FillInPreviewContext } from "@jsilvanus/graphics-editor";
 import { createRoot } from "react-dom/client";
 import {
   GraphicsEditor,
   ThreeDWorkspace,
+  createMediaLibraryClient,
   createBoxMesh,
   createSphereMesh,
   defaultGraphicsDocument,
@@ -13,6 +14,23 @@ import {
 import "./style.css";
 import { ExportPng } from "./ExportPng";
 import { fillInSample } from "./fillInSample";
+import { demoMediaLibrary, unavailableDemoMediaLibrary, uploadDemoImage } from "./demoMediaLibrary";
+
+declare global {
+  interface Window {
+    getWegraTunnusAccessToken?: () => string | undefined | Promise<string | undefined>;
+  }
+}
+
+const MEDIA_LIBRARY_URL = import.meta.env.VITE_MEDIA_LIBRARY_URL ?? "";
+const configuredMediaLibrary = MEDIA_LIBRARY_URL
+  ? createMediaLibraryClient({
+      baseUrl: MEDIA_LIBRARY_URL,
+      getAccessToken: () => window.getWegraTunnusAccessToken?.(),
+    })
+  : demoMediaLibrary;
+const forceOfflineLibrary = new URLSearchParams(window.location.search).get("media-library") === "offline";
+const mediaLibrary = forceOfflineLibrary ? unavailableDemoMediaLibrary : configuredMediaLibrary;
 
 const initialWorld: Graphics3DWorld = {
   id: "demo-world",
@@ -83,6 +101,11 @@ function App() {
   const [world, setWorld] = useState<Graphics3DWorld>(initialWorld);
   const [fillInValues, setFillInValues] = useState<Record<string, string>>({});
   const [previewValues, setPreviewValues] = useState(false);
+  const [mediaLibraryAvailable, setMediaLibraryAvailable] = useState(true);
+  const onMediaLibraryStatusChange = useCallback(
+    (status: "loading" | "available" | "unavailable") => setMediaLibraryAvailable(status === "available"),
+    [],
+  );
 
   const selectTab = (next: Tab) => {
     setTab(next);
@@ -113,9 +136,21 @@ function App() {
             {previewValues ? "Show placeholders" : "Show fill-in values"}
           </button>
           <FillInPreviewContext.Provider value={{ enabled: previewValues, values: fillInValues }}>
-            <GraphicsEditor document={document} onChange={setDocument} />
+            <GraphicsEditor
+              document={document}
+              mediaLibrary={mediaLibrary}
+              onMediaLibraryStatusChange={onMediaLibraryStatusChange}
+              onUploadAsset={uploadDemoImage}
+              onChange={setDocument}
+            />
           </FillInPreviewContext.Provider>
-          <ExportPng document={document} values={fillInValues} onValuesChange={setFillInValues} />
+          <ExportPng
+            document={document}
+            values={fillInValues}
+            onValuesChange={setFillInValues}
+            mediaLibrary={mediaLibrary}
+            mediaLibraryAvailable={mediaLibraryAvailable}
+          />
           <details>
             <summary>Document JSON</summary>
             <pre>{JSON.stringify(document, null, 2)}</pre>

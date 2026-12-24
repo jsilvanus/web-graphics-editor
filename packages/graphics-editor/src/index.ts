@@ -156,10 +156,30 @@ export type { OutputCommand, OutputEvent } from "./output-protocol";
 export { isOutputCommand, outputStateEvent } from "./output-protocol";
 
 export { compositionTime, mapMediaTime, mapWorldTime, map3DViewTime } from "./time";
-export { requestPngExport, parseServiceUrl } from "./png-export";
-export type { PngExportRequest, PngExportOptions } from "./png-export";
+export { embedLibraryImages, requestPngExport, parseServiceUrl } from "./png-export";
+export type { LibraryImageEncoder, PngExportRequest, PngExportOptions } from "./png-export";
 export { requestVideoExport } from "./video-export";
 export type { VideoExportRequest } from "./video-export";
+export { uploadImageForLayer } from "./asset-upload";
+export type { AssetUploadHost } from "./asset-upload";
+export {
+  createMediaLibraryClient,
+  isMediaLibraryAsset,
+  mediaLibraryAssetToGraphicsAsset,
+  parseMediaLibraryUrl,
+} from "./media-library";
+export type {
+  MediaLibrary,
+  MediaLibraryAsset,
+  MediaLibraryAssetPage,
+  MediaLibraryAssetQuery,
+  MediaLibraryAssetVariant,
+  MediaLibraryBrandFont,
+  MediaLibraryBrandKit,
+  MediaLibraryClientOptions,
+  MediaLibraryCollection,
+  MediaLibraryStatus,
+} from "./media-library";
 export { wegraToPigraphics } from "./wegra-to-pigraphics";
 export type {
   PigraphicsImportBody,
