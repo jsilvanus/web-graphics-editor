@@ -101,8 +101,8 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
   - Depends on: 7.
   - Done when: a long text in a small box renders with a smaller size in both places, and the sizes agree.
 
-- [ ] **10. Text on a path in the export.** The editor draws text along a path. The export does not. Add it to the export.
-  - Files: `apps/render-service/src/html.mjs`, `apps/render-service/test/`.
+- [x] **10. Text on a path in the export.** The editor draws text along a path. The export does not. Add it to the export.
+  - Files: `apps/render-service/src/html.mjs`, `apps/render-service/test/`, `packages/graphics-editor/src/geometry.ts` (open-path parity fix), `packages/graphics-editor/src/geometry.test.ts`.
   - Depends on: nothing.
   - Done when: a test renders text on a curved path, and the export matches the editor's stage at the same size.
 

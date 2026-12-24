@@ -225,6 +225,33 @@ test("a remote image source is dropped; only data URLs are drawn", async () => {
   assert.doesNotMatch(documentToHtml(doc), /example\.test/);
 });
 
+test("an empty text path stays in SVG and malformed font size is numeric", () => {
+  const html = documentToHtml({
+    width: 100,
+    height: 50,
+    layers: [
+      { id: "empty", type: "path", x: 0, y: 0, width: 100, height: 50 },
+      {
+        id: "title",
+        type: "text",
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 50,
+        text: "Hidden on empty path",
+        textRuns: [{ text: "Hidden on empty path", fontSize: "Infinity" }],
+        textStyle: { fontSize: '24" onload="alert(1)" x="' },
+        style: { "text-path-layer-id": "empty" },
+      },
+    ],
+  });
+  assert.match(html, /<svg class="layer" data-id="title"/);
+  assert.match(html, /<path id="title-text-path" d=""/);
+  assert.match(html, /font-size="24"/);
+  assert.doesNotMatch(html, /onload=/);
+  assert.doesNotMatch(html, /font-size="Infinity"/);
+});
+
 test("CSS that names a URL or an at-rule is dropped", () => {
   const css = styleDeclarations({
     background: "url(https://example.test/x.png)",

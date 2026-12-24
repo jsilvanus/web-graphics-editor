@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layerStyle } from "./geometry";
+import { layerStyle, nodesToD } from "./geometry";
 import type { Layer } from "./types";
 
 const layer: Layer = {
@@ -19,6 +19,16 @@ const layer: Layer = {
 };
 
 describe("layer rendering style", () => {
+  it("keeps every segment of an open path", () => {
+    expect(
+      nodesToD([
+        { x: 10, y: 10 },
+        { x: 30, y: 30, handleIn: { x: 20, y: 20 } },
+        { x: 50, y: 10 },
+      ]),
+    ).toBe("M 10 10 C 10 10 20 20 30 30 L 50 10");
+  });
+
   it("maps document geometry and transforms to CSS", () => {
     expect(layerStyle(layer, false)).toMatchObject({
       position: "absolute",
