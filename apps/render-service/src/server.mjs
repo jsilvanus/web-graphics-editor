@@ -90,7 +90,7 @@ async function readBody(req, maxBytes) {
 }
 
 /** Builds the server. `deps` lets tests supply a browser and fonts. */
-export function createRenderServer({ env = process.env, browser, fontFaces } = {}) {
+export function createRenderServer({ env = process.env, browser, fontFaces, launch = launchBrowser } = {}) {
   const maxBody = readLimit(env, "RENDER_MAX_BODY_BYTES", 2_000_000);
   const timeoutMs = readLimit(env, "RENDER_TIMEOUT_MS", 15_000);
   const videoTimeoutMs = readLimit(env, "RENDER_VIDEO_TIMEOUT_MS", 300_000);
@@ -98,9 +98,16 @@ export function createRenderServer({ env = process.env, browser, fontFaces } = {
   const limit = createLimiter(readLimit(env, "RENDER_MAX_CONCURRENCY", 2));
   const faces = fontFaces ?? loadFontFaces(env.FONT_DIR);
   // The browser starts on the first render, so a missing browser is a render error, not a crash at startup.
+  // A browser that has exited (crashed, killed, or closed by the OS) is replaced on the next render;
+  // the injected `browser` stays the caller's responsibility.
   let launched = null;
-  const getBrowser = () => {
-    launched ??= browser ? Promise.resolve(browser) : launchBrowser({ chromiumPath: env.CHROMIUM_PATH });
+  const getBrowser = async () => {
+    if (browser) return browser;
+    if (launched) {
+      const current = await launched.catch(() => null);
+      if (current?.isConnected()) return current;
+    }
+    launched = launch({ chromiumPath: env.CHROMIUM_PATH });
     return launched;
   };
 

@@ -6,12 +6,19 @@ import { FieldsPanel } from "./FieldsPanel";
 const RENDER_URL: string = import.meta.env.VITE_RENDER_URL ?? "";
 
 /** Sends the document to the render service and shows the PNG with a download link. */
-export function ExportPng({ document }: { document: GraphicsDocument }) {
+export function ExportPng({
+  document,
+  values,
+  onValuesChange,
+}: {
+  document: GraphicsDocument;
+  values: Record<string, string>;
+  onValuesChange: (values: Record<string, string>) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [values, setValues] = useState<Record<string, string>>({});
 
   useEffect(
     () => () => {
@@ -63,7 +70,7 @@ export function ExportPng({ document }: { document: GraphicsDocument }) {
 
   return (
     <section className="export-png" aria-label="PNG export">
-      <FieldsPanel document={document} values={values} onChange={setValues} />
+      <FieldsPanel document={document} values={values} onChange={onValuesChange} />
       <button type="button" onClick={exportPng} disabled={busy}>
         {busy ? "Rendering…" : "Export PNG"}
       </button>

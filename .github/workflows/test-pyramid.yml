@@ -171,7 +171,7 @@ jobs:
   e2e:
     name: Browser smoke tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -181,9 +181,24 @@ jobs:
       - run: npm ci --prefer-offline --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
         working-directory: apps/demo
+      - name: Render service tests
+        run: npm test --workspace @jsilvanus/graphics-render-service
+      - name: Start render service
+        run: |
+          npm run start --workspace @jsilvanus/graphics-render-service > render-service.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -sf http://localhost:3420/health; then exit 0; fi
+            sleep 1
+          done
+          cat render-service.log
+          exit 1
+        env:
+          RENDER_CORS_ORIGINS: http://localhost:5173
       - run: npm run test:e2e --workspace @jsilvanus/graphics-editor-demo
         env:
           CI: "true"
+          RENDER_URL: http://localhost:3420
+          VITE_RENDER_URL: http://localhost:3420
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

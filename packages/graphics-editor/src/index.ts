@@ -178,3 +178,6 @@ export {
 } from "./template-fields";
 export type { FieldIssue } from "./template-fields";
 export type { TemplateField, TemplateFieldKind } from "./types";
+
+export { FillInPreviewContext, previewLayer } from "./fill-in-preview";
+export type { FillInPreview } from "./fill-in-preview";
