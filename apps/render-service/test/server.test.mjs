@@ -80,3 +80,19 @@ test("the limiter runs at most the given number of tasks at once", async () => {
   await Promise.all([1, 2, 3, 4, 5].map(() => run(task)));
   assert.equal(peak, 2);
 });
+
+test("CORS is granted only to listed origins", async () => {
+  const corsServer = createRenderServer({ env: { RENDER_CORS_ORIGINS: "http://allowed.test" }, browser: {}, fontFaces: [] });
+  await new Promise(resolve => corsServer.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${corsServer.address().port}/health`;
+  try {
+    const allowed = await fetch(url, { headers: { origin: "http://allowed.test" } });
+    assert.equal(allowed.headers.get("access-control-allow-origin"), "http://allowed.test");
+    const other = await fetch(url, { headers: { origin: "http://evil.test" } });
+    assert.equal(other.headers.get("access-control-allow-origin"), null);
+    const preflight = await fetch(`http://127.0.0.1:${corsServer.address().port}/render`, { method: "OPTIONS", headers: { origin: "http://allowed.test" } });
+    assert.equal(preflight.status, 204);
+  } finally {
+    await new Promise(resolve => corsServer.close(resolve));
+  }
+});

@@ -1,0 +1,57 @@
+import { useEffect, useState } from "react";
+import { requestPngExport, type GraphicsDocument } from "@jsilvanus/graphics-editor";
+import { FieldsPanel } from "./FieldsPanel";
+
+/** Where the render service runs for this demo. Empty means export is off. */
+const RENDER_URL: string = import.meta.env.VITE_RENDER_URL ?? "";
+
+/** Sends the document to the render service and shows the PNG with a download link. */
+export function ExportPng({ document }: { document: GraphicsDocument }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  const [values, setValues] = useState<Record<string, string>>({});
+
+  useEffect(
+    () => () => {
+      if (url) URL.revokeObjectURL(url);
+    },
+    [url],
+  );
+
+  const exportPng = async () => {
+    if (!RENDER_URL) {
+      setError("Set VITE_RENDER_URL to the render service to export.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const blob = await requestPngExport(RENDER_URL, { document, values });
+      setUrl(URL.createObjectURL(blob));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Export failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="export-png" aria-label="PNG export">
+      <FieldsPanel document={document} values={values} onChange={setValues} />
+      <button type="button" onClick={exportPng} disabled={busy}>
+        {busy ? "Rendering…" : "Export PNG"}
+      </button>
+      {error ? <p role="alert">{error}</p> : null}
+      {url ? (
+        <p>
+          <img src={url} alt="Exported PNG" style={{ maxWidth: "100%" }} />
+          <br />
+          <a href={url} download="graphic.png">
+            Download PNG
+          </a>
+        </p>
+      ) : null}
+    </section>
+  );
+}

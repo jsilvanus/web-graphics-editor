@@ -11,6 +11,7 @@
  *   RENDER_MAX_BODY_BYTES     largest request body (default 2000000)
  *   RENDER_TIMEOUT_MS         per-render timeout (default 15000)
  *   RENDER_MAX_CONCURRENCY    renders at once (default 2)
+ *   RENDER_CORS_ORIGINS       comma-separated browser origins allowed to call /render (default none)
  */
 import { createServer } from "node:http";
 import { readdirSync, readFileSync } from "node:fs";
@@ -97,7 +98,25 @@ export function createRenderServer({ env = process.env, browser, fontFaces } = {
     return launched;
   };
 
+  const allowedOrigins = new Set(
+    String(env.RENDER_CORS_ORIGINS ?? "")
+      .split(",")
+      .map(origin => origin.trim())
+      .filter(Boolean),
+  );
+
   const server = createServer(async (req, res) => {
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.has(origin)) {
+      res.setHeader("access-control-allow-origin", origin);
+      res.setHeader("vary", "origin");
+      res.setHeader("access-control-allow-methods", "POST, GET");
+      res.setHeader("access-control-allow-headers", "content-type");
+    }
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      return res.end();
+    }
     try {
       if (req.method === "GET" && req.url === "/health") {
         return sendJson(res, 200, { ok: true });
