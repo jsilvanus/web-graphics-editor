@@ -24,7 +24,7 @@ Nothing in the "Building" section starts until the maintainer gives the go. Open
 
 These are decisions, not bites. A bite that depends on one says so.
 
-- [ ] **D1. Background removal:** run a model in the browser, or on the render-service host.
+- [x] **D1. Background removal:** run a model in the browser, or on the render-service host. _Decided by Juha, 2026-12-24: the render-service host._
   - In the browser: no server, images stay on the machine. Needs a model file of tens of MB and a licence check. Speed depends on the machine.
   - On the render-service host: output matches the export. Needs a host with CPU or GPU and a deploy.
   - Recommendation: the render-service host.
@@ -108,8 +108,8 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
 
 ### Background removal
 
-- [ ] **11. Background removal.** Depends on decision D1. Write the decision in this file before starting.
-  - Files: to be set by the decision.
+- [ ] **11. Background removal.** D1 is decided: the render-service host. The model runs on the render service, so the editor sends the image and gets back a cut-out.
+  - Files: `apps/render-service/` (new module and route), `packages/graphics-editor/` (button and request), tests in both.
   - Depends on: D1.
   - Done when: an image with a plain background comes out with a transparent background, in the editor and in the export.
 
