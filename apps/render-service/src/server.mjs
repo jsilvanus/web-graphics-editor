@@ -16,7 +16,7 @@
 import { createServer } from "node:http";
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, basename } from "node:path";
-import { documentToHtml } from "./html.mjs";
+import { documentToHtml, fontFamiliesOf } from "./html.mjs";
 import { launchBrowser, renderPng } from "./render.mjs";
 
 const FONT_TYPES = { ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf" };
@@ -139,7 +139,12 @@ export function createRenderServer({ env = process.env, browser, fontFaces } = {
       const html = documentToHtml(doc, { values, fontFaces: faces });
       const png = await limit(async () => {
         const b = await getBrowser();
-        return renderPng(b, html, { width: Number(doc.width), height: Number(doc.height), timeoutMs });
+        return renderPng(b, html, {
+          width: Number(doc.width),
+          height: Number(doc.height),
+          timeoutMs,
+          families: fontFamiliesOf(doc),
+        });
       });
       res.writeHead(200, { "content-type": "image/png", "content-length": png.length });
       res.end(png);
