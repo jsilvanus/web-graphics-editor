@@ -144,3 +144,21 @@ test("a font the renderer does not have fails with 422 instead of falling back",
   const body = await res.json();
   assert.match(body.error, /NoSuchChurchFontXyz/);
 });
+
+test("an empty required field fails with 422 that names the field", async () => {
+  const res = await fetch(`${base}/render`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      document: {
+        width: 200,
+        height: 80,
+        fields: [{ key: "Title", label: "Title", kind: "text", required: true }],
+        layers: [],
+      },
+      values: { Title: "" },
+    }),
+  });
+  assert.equal(res.status, 422);
+  assert.match((await res.json()).error, /required field "Title" is empty/);
+});

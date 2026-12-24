@@ -158,6 +158,15 @@ export { isOutputCommand, outputStateEvent } from "./output-protocol";
 export { compositionTime, mapMediaTime, mapWorldTime, map3DViewTime } from "./time";
 export { requestPngExport, parseServiceUrl } from "./png-export";
 export type { PngExportRequest, PngExportOptions } from "./png-export";
+export { requestVideoExport } from "./video-export";
+export type { VideoExportRequest } from "./video-export";
+export { wegraToPigraphics } from "./wegra-to-pigraphics";
+export type {
+  PigraphicsImportBody,
+  PigraphicsFieldBody,
+  SkippedLayer,
+  WegraToPigraphicsResult,
+} from "./wegra-to-pigraphics";
 export {
   bindPlaceholders,
   deriveFields,

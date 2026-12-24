@@ -104,10 +104,17 @@ function textDeclarations(layer) {
   return parts;
 }
 
+/** Keys of required template fields whose value is missing or empty. */
+export function missingRequiredFields(doc, values = {}) {
+  return (doc.fields ?? [])
+    .filter(field => field.required === true && String(values[field.key] ?? "").trim() === "")
+    .map(field => field.key);
+}
+
 /** The text of a text layer as spans, one per run, each with its own settings. Plain text when there are no runs. */
 function textRunsHtml(layer, values) {
-  const bound =
-    layer.binding && values[layer.binding] !== undefined ? String(values[layer.binding]) : undefined;
+  // A bound layer never shows its placeholder: an empty or missing value renders as nothing.
+  const bound = layer.binding ? String(values[layer.binding] ?? "") : undefined;
   const firstRun = layer.textRuns?.[0];
   // A bound value takes the first run's formatting, as the editor shows it.
   const runs =

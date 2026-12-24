@@ -18,7 +18,11 @@ export default defineConfig({
         ...devices["Desktop Chrome"],
         viewport: { width: 1400, height: 1000 },
         // Software WebGL, so the 3D workspace renders on machines without a GPU (CI).
-        launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
+        // CHROMIUM_PATH lets a machine with a preinstalled Chromium use it instead of Playwright's download.
+        launchOptions: {
+          args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+          ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+        },
       },
     },
   ],

@@ -45,8 +45,25 @@ export const animatedSample = {
     },
   ],
   layers: [
-    { id: "band", type: "rectangle", x: 0, y: 80, width: 480, height: 40, style: { "background-color": "#e63946" } },
-    { id: "title", type: "text", x: 40, y: 10, width: 400, height: 60, text: "Slide", textStyle: { fontSize: 40 } },
+    {
+      id: "band",
+      type: "rectangle",
+      x: 0,
+      y: 80,
+      width: 480,
+      height: 40,
+      style: { "background-color": "#e63946" },
+    },
+    {
+      id: "title",
+      type: "text",
+      x: 40,
+      y: 10,
+      width: 400,
+      height: 60,
+      text: "Slide",
+      textStyle: { fontSize: 40 },
+    },
   ],
 };
 
@@ -86,7 +103,10 @@ try {
 } catch (error) {
   browserError = error;
 }
-const skip = browser && ffmpegAvailable ? false : `needs a browser and ffmpeg: ${browserError?.message ?? "ffmpeg not found"}`;
+const skip =
+  browser && ffmpegAvailable
+    ? false
+    : `needs a browser and ffmpeg: ${browserError?.message ?? "ffmpeg not found"}`;
 
 const server = createRenderServer({ env: {}, browser, fontFaces: [] });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -110,7 +130,18 @@ test("POST /video returns an H.264 MP4 with the document's size and frame count"
   await writeFile(file, bytes);
   const probe = execFileSync(
     "ffprobe",
-    ["-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries", "stream=width,height,codec_name,pix_fmt,nb_read_frames", "-of", "csv=p=0", file],
+    [
+      "-v",
+      "error",
+      "-select_streams",
+      "v:0",
+      "-count_frames",
+      "-show_entries",
+      "stream=width,height,codec_name,pix_fmt,nb_read_frames",
+      "-of",
+      "csv=p=0",
+      file,
+    ],
     { encoding: "utf8" },
   ).trim();
   assert.equal(probe, "h264,480,120,yuv420p,30");

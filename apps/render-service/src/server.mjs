@@ -19,7 +19,7 @@
 import { createServer } from "node:http";
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, basename } from "node:path";
-import { documentToHtml, fontFamiliesOf } from "./html.mjs";
+import { documentToHtml, fontFamiliesOf, missingRequiredFields } from "./html.mjs";
 import { launchBrowser, renderPng } from "./render.mjs";
 import { DEFAULT_FPS, MAX_FPS, renderVideo } from "./video.mjs";
 
@@ -138,14 +138,28 @@ export function createRenderServer({ env = process.env, browser, fontFaces } = {
         const doc = input?.document;
         const fps = input?.fps ?? DEFAULT_FPS;
         const seconds = input?.seconds;
-        if (!doc || typeof doc !== "object") return sendJson(res, 400, { error: "expected { document, values?, fps?, seconds? }" });
-        if (!Number.isInteger(fps) || fps < 1 || fps > MAX_FPS) return sendJson(res, 400, { error: `fps must be an integer from 1 to ${MAX_FPS}` });
-        if (seconds !== undefined && (typeof seconds !== "number" || !(seconds > 0) || seconds > videoMaxSeconds)) {
+        if (!doc || typeof doc !== "object")
+          return sendJson(res, 400, { error: "expected { document, values?, fps?, seconds? }" });
+        if (!Number.isInteger(fps) || fps < 1 || fps > MAX_FPS)
+          return sendJson(res, 400, { error: `fps must be an integer from 1 to ${MAX_FPS}` });
+        if (
+          seconds !== undefined &&
+          (typeof seconds !== "number" || !(seconds > 0) || seconds > videoMaxSeconds)
+        ) {
           return sendJson(res, 400, { error: `seconds must be above 0 and at most ${videoMaxSeconds}` });
         }
+        const missingVideo = missingRequiredFields(doc, input.values ?? {});
+        if (missingVideo.length)
+          return sendJson(res, 422, { error: `required field "${missingVideo[0]}" is empty` });
         const mp4 = await limit(async () => {
           const b = await getBrowser();
-          return renderVideo(b, doc, { values: input.values ?? {}, fps, seconds, timeoutMs: videoTimeoutMs, ffmpeg: env.FFMPEG_PATH || "ffmpeg" });
+          return renderVideo(b, doc, {
+            values: input.values ?? {},
+            fps,
+            seconds,
+            timeoutMs: videoTimeoutMs,
+            ffmpeg: env.FFMPEG_PATH || "ffmpeg",
+          });
         });
         res.writeHead(200, { "content-type": "video/mp4", "content-length": mp4.length });
         return res.end(mp4);
@@ -165,6 +179,8 @@ export function createRenderServer({ env = process.env, browser, fontFaces } = {
       if (!doc || typeof doc !== "object" || typeof values !== "object") {
         return sendJson(res, 400, { error: "expected { document, values? }" });
       }
+      const missing = missingRequiredFields(doc, values);
+      if (missing.length) return sendJson(res, 422, { error: `required field "${missing[0]}" is empty` });
       const html = documentToHtml(doc, { values, fontFaces: faces });
       const png = await limit(async () => {
         const b = await getBrowser();

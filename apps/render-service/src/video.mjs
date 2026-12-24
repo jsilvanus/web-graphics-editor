@@ -40,7 +40,9 @@ function run(ffmpeg, args) {
       stderr = (stderr + chunk).slice(-2000);
     });
     child.on("error", reject);
-    child.on("close", code => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited with ${code}: ${stderr.trim()}`))));
+    child.on("close", code =>
+      code === 0 ? resolve() : reject(new Error(`ffmpeg exited with ${code}: ${stderr.trim()}`)),
+    );
   });
 }
 
@@ -48,14 +50,22 @@ function run(ffmpeg, args) {
  * Renders a document (and its fill-in values) to an MP4 buffer: one JPEG per frame from
  * headless Chromium, then one ffmpeg encode. H.264, yuv420p, CRF 18, no audio.
  */
-export async function renderVideo(browser, doc, { values = {}, fps = DEFAULT_FPS, seconds, timeoutMs = 300000, ffmpeg = "ffmpeg" }) {
+export async function renderVideo(
+  browser,
+  doc,
+  { values = {}, fps = DEFAULT_FPS, seconds, timeoutMs = 300000, ffmpeg = "ffmpeg" },
+) {
   const width = Number(doc.width);
   const height = Number(doc.height);
   const times = frameTimes(fps, durationOf(doc, seconds));
   const families = fontFamiliesOf(doc);
   const dir = await mkdtemp(join(tmpdir(), "render-video-"));
   try {
-    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, javaScriptEnabled: false });
+    const context = await browser.newContext({
+      viewport: { width, height },
+      deviceScaleFactor: 1,
+      javaScriptEnabled: false,
+    });
     try {
       const page = await context.newPage();
       page.setDefaultTimeout(timeoutMs);
@@ -72,10 +82,22 @@ export async function renderVideo(browser, doc, { values = {}, fps = DEFAULT_FPS
     }
     const out = join(dir, "out.mp4");
     await run(ffmpeg, [
-      "-hide_banner", "-loglevel", "error", "-y",
-      "-framerate", String(fps),
-      "-i", join(dir, "frame%06d.jpg"),
-      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-framerate",
+      String(fps),
+      "-i",
+      join(dir, "frame%06d.jpg"),
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      "-crf",
+      "18",
+      "-movflags",
+      "+faststart",
       out,
     ]);
     return await readFile(out);
