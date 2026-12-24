@@ -154,7 +154,7 @@ test("text defaults match the editor: font stack, size, weight, line height, col
     layers: [{ id: "t", type: "text", x: 0, y: 0, width: 100, height: 50, text: "Hi" }],
   });
   assert.ok(html.includes("font-family:Arial, sans-serif"));
-  assert.ok(html.includes("font-size:72px"));
+  assert.ok(html.includes("font-size:calc(72px * var(--text-fit, 1))"));
   assert.ok(html.includes("line-height:1.2"));
   assert.ok(html.includes("color:#fff"));
   assert.ok(html.includes("display:flex"));
@@ -188,11 +188,11 @@ test("line height and letter spacing change rendered text dimensions", { skip },
 
   const tightLines = await textBounds(await render("A\nA", "1", "0px"));
   const tallLines = await textBounds(await render("A\nA", "2", "0px"));
-  assert.ok(tallLines.height > tightLines.height + 20);
+  assert.ok(tallLines.height > tightLines.height + 20, JSON.stringify({ tightLines, tallLines }));
 
   const tightLetters = await textBounds(await render("WWW", "1", "0px"));
   const spacedLetters = await textBounds(await render("WWW", "1", "8"));
-  assert.ok(spacedLetters.width > tightLetters.width + 12);
+  assert.ok(spacedLetters.width > tightLetters.width + 12, JSON.stringify({ tightLetters, spacedLetters }));
   assert.ok(
     documentToHtml({
       width: 10,
@@ -209,7 +209,7 @@ test("line height and letter spacing change rendered text dimensions", { skip },
           textStyle: { letterSpacing: 8 },
         },
       ],
-    }).includes("letter-spacing:8px"),
+    }).includes("letter-spacing:calc(8px * var(--text-fit, 1))"),
   );
   assert.ok(
     documentToHtml({
@@ -227,7 +227,7 @@ test("line height and letter spacing change rendered text dimensions", { skip },
           style: { "letter-spacing": "8" },
         },
       ],
-    }).includes("letter-spacing:8px"),
+    }).includes("letter-spacing:calc(8px * var(--text-fit, 1))"),
   );
   const precedence = documentToHtml({
     width: 10,
@@ -246,7 +246,7 @@ test("line height and letter spacing change rendered text dimensions", { skip },
       },
     ],
   });
-  assert.ok(precedence.includes("line-height:1;letter-spacing:8px"));
+  assert.ok(precedence.includes("line-height:1;letter-spacing:calc(8px * var(--text-fit, 1))"));
   assert.doesNotMatch(precedence, /line-height:2|letter-spacing:1px/);
 
   const plainRuns = await render("WW", "1", "0px");
@@ -277,6 +277,109 @@ test("line height and letter spacing change rendered text dimensions", { skip },
   const splitBounds = await textBounds(splitRuns);
   assert.ok(Math.abs(splitBounds.width - plainBounds.width) <= 1);
   assert.ok(Math.abs(splitBounds.height - plainBounds.height) <= 1);
+});
+
+test("long text fits inside its layer and uses a smaller font size", { skip }, async () => {
+  const page = await browser.newPage();
+  try {
+    const { fitTextLayers } = await import("../src/render.mjs");
+    const inspect = async layer => {
+      await page.setContent(
+        documentToHtml({
+          width: 160,
+          height: 40,
+          background: "#000000",
+          layers: [{ ...layer, id: "long", type: "text", x: 0, y: 0 }],
+        }),
+      );
+      await page.evaluate(() => document.fonts.ready);
+      await fitTextLayers(page);
+      return page.locator("[data-fit-text]").evaluate(element => {
+        const root = element.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const bounds = [...range.getClientRects()];
+        return {
+          fontSize: Number.parseFloat(getComputedStyle(element).fontSize),
+          fits: bounds.every(
+            rect =>
+              rect.left >= root.left - 0.5 &&
+              rect.right <= root.right + 0.5 &&
+              rect.top >= root.top - 0.5 &&
+              rect.bottom <= root.bottom + 0.5,
+          ),
+        };
+      });
+    };
+
+    const result = await inspect({
+      width: 160,
+      height: 40,
+      text: "This text is far wider than its box",
+      textStyle: { fontSize: 60, wrap: "none" },
+      style: { color: "#ffffff" },
+    });
+    assert.ok(result.fontSize < 60);
+    assert.equal(result.fits, true);
+
+    const bottom = await inspect({
+      width: 100,
+      height: 40,
+      text: "A\nA\nA\nA",
+      textStyle: { fontSize: 60, lineHeight: "1", verticalAlign: "bottom", wrap: "none" },
+      style: { color: "#ffffff" },
+    });
+    assert.equal(bottom.fits, true);
+
+    const veryLong = await inspect({
+      width: 100,
+      height: 40,
+      text: "W".repeat(500),
+      textStyle: { fontSize: 72, wrap: "none" },
+      style: { color: "#ffffff" },
+    });
+    assert.ok(veryLong.fontSize < 1);
+    assert.equal(veryLong.fits, true);
+
+    const rootRelativeSpacing = await inspect({
+      width: 100,
+      height: 40,
+      text: "W".repeat(500),
+      textStyle: { fontSize: 20, letterSpacing: "1rem", wrap: "none" },
+      style: { color: "#ffffff" },
+    });
+    assert.equal(rootRelativeSpacing.fits, true);
+
+    const legacy = await inspect({
+      width: 100,
+      height: 40,
+      text: "Legacy font size must fit",
+      textStyle: { wrap: "none" },
+      style: { color: "#ffffff", "font-size": "60px" },
+    });
+    assert.ok(legacy.fontSize < 60);
+    assert.equal(legacy.fits, true);
+
+    const zeroSize = documentToHtml({
+      width: 100,
+      height: 40,
+      layers: [
+        {
+          id: "zero",
+          type: "text",
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 40,
+          text: "zero",
+          textStyle: { fontSize: 0 },
+        },
+      ],
+    });
+    assert.ok(zeroSize.includes("calc(0px * var(--text-fit, 1))"));
+  } finally {
+    await page.close();
+  }
 });
 
 test("each run keeps its own settings in its own span", () => {
@@ -312,11 +415,13 @@ test("each run keeps its own settings in its own span", () => {
   });
   assert.ok(
     html.includes(
-      '<span style="font-weight:700;text-decoration:underline;color:#ff0000;letter-spacing:0px">Bold </span>',
+      '<span style="font-weight:700;text-decoration:underline;color:#ff0000;letter-spacing:calc(0px * var(--text-fit, 1))">Bold </span>',
     ),
   );
   assert.ok(
-    html.includes('<span style="text-decoration:line-through;color:#00ff00;letter-spacing:8px">plain</span>'),
+    html.includes(
+      '<span style="text-decoration:line-through;color:#00ff00;letter-spacing:calc(8px * var(--text-fit, 1))">plain</span>',
+    ),
   );
 });
 

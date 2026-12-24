@@ -40,6 +40,46 @@ export class MissingFontError extends Error {
   }
 }
 
+/** Fit each text root to its layer box using the same font-size scale as the editor. */
+export async function fitTextLayers(page) {
+  await page.evaluate(() => {
+    for (const element of document.querySelectorAll("[data-fit-text]")) {
+      element.style.setProperty("--text-fit", "1");
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      if (!width || !height) continue;
+      const fits = () => {
+        const root = element.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const tolerance = Math.max(0.5, Number.parseFloat(getComputedStyle(element).fontSize) * 0.2);
+        return (
+          element.scrollWidth <= width + 0.5 &&
+          element.scrollHeight <= height + 0.5 &&
+          [...range.getClientRects()].every(
+            rect =>
+              rect.left >= root.left - tolerance &&
+              rect.right <= root.right + tolerance &&
+              rect.top >= root.top - tolerance &&
+              rect.bottom <= root.bottom + tolerance,
+          )
+        );
+      };
+      if (fits()) continue;
+      element.style.setProperty("--text-fit", "0");
+      let low = 0;
+      let high = 1;
+      for (let index = 0; index < 16; index++) {
+        const scale = (low + high) / 2;
+        element.style.setProperty("--text-fit", String(scale));
+        if (fits()) low = scale;
+        else high = scale;
+      }
+      element.style.setProperty("--text-fit", String(low));
+    }
+  });
+}
+
 /**
  * Renders one HTML page at width x height to a PNG buffer.
  * `families` are the named fonts the document uses; any that the browser cannot
@@ -79,6 +119,7 @@ export async function renderPng(browser, html, { width, height, timeoutMs = 1500
       });
     }, families);
     if (missing.length) throw new MissingFontError(missing);
+    await fitTextLayers(page);
     return await page.locator("#stage").screenshot({ type: "png", timeout: timeoutMs });
   } finally {
     await context.close();
@@ -108,5 +149,6 @@ export async function renderJpegFrame(page, html, { families = [], timeoutMs = 1
     }, families);
     if (missing.length) throw new MissingFontError(missing);
   }
+  await fitTextLayers(page);
   return page.locator("#stage").screenshot({ type: "jpeg", quality: 92, timeout: timeoutMs });
 }

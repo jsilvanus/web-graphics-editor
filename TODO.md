@@ -96,8 +96,8 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
   - Depends on: 6 and 7.
   - Done when: a bulleted and a numbered text layer render the same in the editor and the export.
 
-- [ ] **9. Fit text to box.** The text shrinks until it fits its box, in the editor and in the export.
-  - Files: `packages/graphics-editor/src/components/canvas/renderers/TextLayerRenderer.tsx`, `apps/render-service/src/html.mjs`.
+- [x] **9. Fit text to box.** The text shrinks until it fits its box, in the editor and in the export.
+  - Files: `packages/graphics-editor/src/components/canvas/renderers/TextLayerRenderer.tsx`, `apps/render-service/src/html.mjs`, `apps/render-service/src/render.mjs`.
   - Depends on: 7.
   - Done when: a long text in a small box renders with a smaller size in both places, and the sizes agree.
 
