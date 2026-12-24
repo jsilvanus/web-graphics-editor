@@ -37,16 +37,16 @@ These are decisions, not bites. A bite that depends on one says so.
 
 ## Build order
 
-Two lanes can run side by side. They share no files, so one builder per lane is safe. Within a lane, bites go in the order given.
+Two lanes run side by side. Each lane has one builder. Lane R edits the render service and its tests. Lane L edits the library client, the image panel and the export client. They share no files until bite 11, which waits for Lane L (see below).
 
-- **Lane R (render service, all in `apps/render-service/src/html.mjs`):** 1, 4, 2, 5, 10, 6, 7, 9, 8
+- **Lane R (render service, `apps/render-service/src/html.mjs` and its tests):** 1, 4, 2, 5, 10, 6, 7, 9, 8, then 11 once bites 3, 13 and 15 are merged.
   - 4 needs 1. 6 and 7 need nothing, but sit here because they edit `html.mjs` and its tests. 9 needs 7. 8 needs 6 and 7.
-- **Lane L (library and image panel):** 12, 3, 13, 15
+  - 11 edits `ImageProperties.tsx`, which Lane L owns until bite 15 is merged.
+- **Lane L (library, image panel and export client):** 12, 3, 13, 15, then 14.
   - 12 needs D2 (chosen, see above). 3 and 13 both edit `ImageProperties.tsx`, so they stay in order. 13 needs 12. 15 needs 13.
-- **Lane X (export client):** 14, starts when 12 and 13 are done. Touches only the export files, so it can run alongside Lane R.
-- **Later:** 11, background removal, starts only when D1 is decided.
+  - 14 needs 12 and 13. It edits only the export files.
 
-Lane R and Lane L can start on the same day. Lane R has nine bites in sequence, so it is the longer lane.
+Lane R and Lane L can start on the same day. Lane R has nine bites in sequence before bite 11, so it is the longer lane.
 
 ## Bites
 
@@ -110,7 +110,7 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
 
 - [ ] **11. Background removal.** The render service removes the background of an image and returns a PNG with transparent pixels where the background was. The editor calls it from the image panel and shows the result.
   - Decision D1 is made: the render-service host.
-  - Files: `apps/render-service/src/` (new module and route `POST /cutout`), `apps/render-service/test/` (new test file), `packages/graphics-editor/src/background-removal.ts` (client, new file), and one line in `packages/graphics-editor/src/components/properties/ImageProperties.tsx`, added last in the file. Bite 11 does not share files with Lane L, so it can run alongside it.
+  - Files: `apps/render-service/src/` (new module and route `POST /cutout`), `apps/render-service/test/` (new test file), `packages/graphics-editor/src/background-removal.ts` (client, new file), and one line in `packages/graphics-editor/src/components/properties/ImageProperties.tsx`, added last in the file. Bite 11 starts after bites 3, 13 and 15 are merged, because it edits `ImageProperties.tsx`.
   - Model: pick one whose licence allows use in a church's own tools. Read the licence text before adding it, and write the model name, version and licence in this bite in the same commit that adds it. The model file is not stored in git. The service loads it from a path set in configuration.
   - Depends on: a licence-checked model (see Files and Model above).
   - Done when: a test posts a PNG with a plain background to `POST /cutout` and gets a PNG whose background pixels are transparent. A test with the service's model path unset returns a clear error. The editor button works in the demo, and the export shows the same result.
