@@ -64,7 +64,7 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
   - Depends on: nothing.
   - Done when: a test renders the same image with `cover`, `contain` and `fill`, and the three PNGs differ as expected.
 
-- [ ] **3. Image upload callback.** The package asks the host to store a new image and gets back an asset. The editor shows an "Upload" button in the image panel.
+- [x] **3. Image upload callback.** The package asks the host to store a new image and gets back an asset. The editor shows an "Upload" button in the image panel.
   - Files: `packages/graphics-editor/src/components/properties/ImageProperties.tsx`, a new `packages/graphics-editor/src/asset-upload.ts`, `apps/demo/src/`.
   - Depends on: nothing.
   - Done when: a unit test calls the callback with a fake host and the layer gets the returned asset. The demo has a stub host.
@@ -115,22 +115,22 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
   - Depends on: a licence-checked model (see Files and Model above).
   - Done when: a test posts a PNG with a plain background to `POST /cutout` and gets a PNG whose background pixels are transparent. A test with the service's model path unset returns a clear error. The editor button works in the demo, and the export shows the same result.
 
-- [ ] **12. Client for the media library.** Types for the brand kit, the assets and the collections, and a client that takes its base URL from configuration. No base URL in the code.
+- [x] **12. Client for the media library.** Types for the brand kit, the assets and the collections, and a client that takes its base URL from configuration. No base URL in the code.
   - Files: a new `packages/graphics-editor/src/media-library.ts` with tests that mock `fetch`.
   - Depends on: D2 (for the sign-in header).
   - Done when: the client calls each endpoint in a test with a mocked `fetch`, and sends the signed-in person's token and nothing else.
 
-- [ ] **13. Asset picker reads from the client.** The image panel lists the library's assets, and a chosen asset becomes the layer's image.
+- [x] **13. Asset picker reads from the client.** The image panel lists the library's assets, and a chosen asset becomes the layer's image.
   - Files: `packages/graphics-editor/src/components/properties/ImageProperties.tsx`, `apps/demo/src/`.
   - Depends on: 12.
   - Done when: a test with a fake client lists the assets and sets a layer's image from one of them.
 
-- [ ] **14. Export sends the image data.** For an export, the editor fetches each library image as the signed-in person, scales it down to the export size, and sends it as a data URL with the document. The render service never fetches a library file.
+- [x] **14. Export sends the image data.** For an export, the editor fetches each library image as the signed-in person, scales it down to the export size, and sends it as a data URL with the document. The render service never fetches a library file.
   - Files: `packages/graphics-editor/src/png-export.ts`, `packages/graphics-editor/src/video-export.ts`, `apps/demo/src/ExportPng.tsx`.
   - Depends on: 12, 13, and the render-service limits (`RENDER_MAX_IMAGE_BYTES`).
   - Done when: an export of a document with a library image renders the picture, and an image over the limit is scaled down before it is sent.
 
-- [ ] **15. Offline message.** The editor opens without the media library and says it cannot reach it. Picking and exporting library images are disabled while it is unreachable.
+- [x] **15. Offline message.** The editor opens without the media library and says it cannot reach it. Picking and exporting library images are disabled while it is unreachable.
   - Files: `packages/graphics-editor/src/components/properties/ImageProperties.tsx`, `packages/graphics-editor/src/media-library.ts`.
   - Depends on: 13.
   - Done when: a test with a failing client shows the message and the editor still loads the document.

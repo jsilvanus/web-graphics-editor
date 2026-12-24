@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { requestVideoExport } from "./video-export";
 import type { GraphicsDocument } from "./types";
+import type { MediaLibrary } from "./media-library";
 
 const doc = {
   id: "d",
@@ -68,5 +69,48 @@ describe("requestVideoExport", () => {
     await expect(requestVideoExport("ftp://render.example", { document: doc })).rejects.toThrow(
       "http or https",
     );
+  });
+
+  it("embeds a library image before posting the video document", async () => {
+    const libraryAsset = {
+      id: "media-library:asset",
+      name: "Library picture",
+      type: "image" as const,
+      url: "https://library.example.test/private",
+      metadata: { source: "media-library", mediaLibraryAssetId: "asset" },
+    };
+    const document: GraphicsDocument = {
+      ...doc,
+      assets: [libraryAsset],
+      layers: [
+        {
+          id: "image",
+          type: "image",
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 100,
+          src: libraryAsset.url,
+          assetId: libraryAsset.id,
+        },
+      ],
+    };
+    const seen: { url?: string; body?: unknown }[] = [];
+    await requestVideoExport(
+      "https://render.example",
+      { document },
+      {
+        fetch: fakeFetch(
+          new Response(new Uint8Array([1]), { headers: { "content-type": "video/mp4" } }),
+          seen,
+        ),
+        mediaLibrary: {
+          fetchAsset: async () => new Blob(["image"], { type: "image/png" }),
+        } as unknown as MediaLibrary,
+        encodeLibraryImage: async () => "data:image/webp;base64,aW1hZ2U=",
+      },
+    );
+    const body = seen[0]!.body as { document: GraphicsDocument };
+    expect(body.document.layers[0]?.src).toBe("data:image/webp;base64,aW1hZ2U=");
   });
 });

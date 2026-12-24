@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import { requestPngExport, requestVideoExport, type GraphicsDocument } from "@jsilvanus/graphics-editor";
+import {
+  isMediaLibraryAsset,
+  requestPngExport,
+  requestVideoExport,
+  type GraphicsDocument,
+  type MediaLibrary,
+} from "@jsilvanus/graphics-editor";
 import { FieldsPanel } from "./FieldsPanel";
 
 /** Where the render service runs for this demo. Empty means export is off. */
@@ -10,15 +16,26 @@ export function ExportPng({
   document,
   values,
   onValuesChange,
+  mediaLibrary,
+  mediaLibraryAvailable,
 }: {
   document: GraphicsDocument;
   values: Record<string, string>;
   onValuesChange: (values: Record<string, string>) => void;
+  mediaLibrary: MediaLibrary;
+  mediaLibraryAvailable: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const hasLibraryImages = (document.layers ?? []).some(layer => {
+    if (layer.type !== "image") return false;
+    return (document.assets ?? []).some(
+      asset => isMediaLibraryAsset(asset) && (asset.id === layer.assetId || asset.url === layer.src),
+    );
+  });
+  const libraryExportBlocked = hasLibraryImages && !mediaLibraryAvailable;
 
   useEffect(
     () => () => {
@@ -42,7 +59,7 @@ export function ExportPng({
     setBusy(true);
     setError(null);
     try {
-      const blob = await requestPngExport(RENDER_URL, { document, values });
+      const blob = await requestPngExport(RENDER_URL, { document, values }, { mediaLibrary });
       setUrl(URL.createObjectURL(blob));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Export failed.");
@@ -59,7 +76,11 @@ export function ExportPng({
     setBusy(true);
     setError(null);
     try {
-      const blob = await requestVideoExport(RENDER_URL, { document, values, fps: 25, seconds: 10 });
+      const blob = await requestVideoExport(
+        RENDER_URL,
+        { document, values, fps: 25, seconds: 10 },
+        { mediaLibrary },
+      );
       setVideoUrl(URL.createObjectURL(blob));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Video export failed.");
@@ -71,12 +92,15 @@ export function ExportPng({
   return (
     <section className="export-png" aria-label="PNG export">
       <FieldsPanel document={document} values={values} onChange={onValuesChange} />
-      <button type="button" onClick={exportPng} disabled={busy}>
+      <button type="button" onClick={exportPng} disabled={busy || libraryExportBlocked}>
         {busy ? "Rendering…" : "Export PNG"}
       </button>
-      <button type="button" onClick={exportVideo} disabled={busy}>
+      <button type="button" onClick={exportVideo} disabled={busy || libraryExportBlocked}>
         {busy ? "Rendering…" : "Export video"}
       </button>
+      {libraryExportBlocked ? (
+        <p role="alert">Reconnect the media library before exporting this image.</p>
+      ) : null}
       {error ? <p role="alert">{error}</p> : null}
       {url ? (
         <p>

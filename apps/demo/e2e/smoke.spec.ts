@@ -26,7 +26,7 @@ test("2D editor loads and edits a layer", async ({ page }) => {
 
   // Add a rectangle, then drag the title layer and undo the drag.
   await page.locator(".ge-toolbar button", { hasText: "Rectangle" }).first().click();
-  expect((await documentJson(page)).layers).toHaveLength(2);
+  await expect.poll(async () => (await documentJson(page)).layers.length).toBe(2);
 
   const box = (await artboard.boundingBox())!;
   const scale = box.width / 1920;
@@ -35,12 +35,18 @@ test("2D editor loads and edits a layer", async ({ page }) => {
   await page.mouse.down();
   await page.mouse.move(start.x + 50, start.y + 25, { steps: 6 });
   await page.mouse.up();
-  const moved = (await documentJson(page)).layers.find((layer: { id: string }) => layer.id === "title");
-  expect(moved.x).toBeGreaterThan(160);
+  await expect
+    .poll(
+      async () => (await documentJson(page)).layers.find((layer: { id: string }) => layer.id === "title")?.x,
+    )
+    .toBeGreaterThan(160);
 
   await page.getByRole("button", { name: /Undo/ }).first().click();
-  const undone = (await documentJson(page)).layers.find((layer: { id: string }) => layer.id === "title");
-  expect(undone.x).toBe(160);
+  await expect
+    .poll(
+      async () => (await documentJson(page)).layers.find((layer: { id: string }) => layer.id === "title")?.x,
+    )
+    .toBe(160);
 
   expect(errors).toEqual([]);
 });
@@ -77,5 +83,53 @@ test("3D workspace loads, selects and extrudes", async ({ page }) => {
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   expect((await boxMesh()).geometry.vertices.length).toBe(before);
 
+  expect(errors).toEqual([]);
+});
+
+test("image panel picks and uploads assets from mocked hosts", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/?editor=2d");
+  await page.locator(".ge-toolbar button", { hasText: "Image" }).first().click();
+  await page.getByRole("button", { name: "Choose image" }).click();
+  await page.getByRole("button", { name: "Demo landscape" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await documentJson(page)).layers.find((layer: { type: string }) => layer.type === "image").src,
+    )
+    .toContain("data:image/svg+xml");
+
+  const upload = page.locator('input[type="file"][accept="image/*"]');
+  await upload.setInputFiles({
+    name: "uploaded.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2'/>"),
+  });
+  await expect
+    .poll(
+      async () =>
+        (await documentJson(page)).layers.find((layer: { type: string }) => layer.type === "image").src,
+    )
+    .toContain("data:image/svg+xml;base64");
+  await expect
+    .poll(async () =>
+      (await documentJson(page)).assets.some((asset: { name: string }) => asset.name === "uploaded.svg"),
+    )
+    .toBe(true);
+  await page.getByRole("button", { name: /Undo/ }).first().click();
+  await expect
+    .poll(async () =>
+      (await documentJson(page)).assets.some((asset: { name: string }) => asset.name === "uploaded.svg"),
+    )
+    .toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test("editor remains usable when the mocked media library is offline", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/?editor=2d&media-library=offline");
+  await expect(page.getByRole("alert")).toContainText("media library is unavailable");
+  await page.locator(".ge-toolbar button", { hasText: "Rectangle" }).first().click();
+  await expect.poll(async () => (await documentJson(page)).layers.length).toBe(2);
   expect(errors).toEqual([]);
 });

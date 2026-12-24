@@ -68,6 +68,8 @@
             "src/render-model.test.ts",
             "src/validation.test.ts",
             "src/template-fields.test.ts",
+            "src/media-library.test.ts",
+            "src/asset-upload.test.ts",
             "src/png-export.test.ts",
             "src/video-export.test.ts",
             "src/wegra-to-pigraphics.test.ts",

@@ -1,4 +1,6 @@
 import type { FC } from "react";
+import type { AssetUploadHost } from "../../asset-upload";
+import type { MediaLibraryStatus } from "../../media-library";
 import type { GraphicsAsset, Layer } from "../../types";
 import { AnimationProperties } from "./AnimationProperties";
 import { VideoProperties } from "./VideoProperties";
@@ -14,13 +16,16 @@ export const LayerProperties: FC<{
   aspectLock: boolean;
   onLayer: (id: string, patch: Partial<Layer>) => void;
   onStyle: (id: string, key: string, value: string | number) => void;
-  onChooseAsset: (asset: GraphicsAsset) => void;
+  onChooseAsset: (asset: GraphicsAsset) => void | Promise<void>;
   onToggleAssetPicker: () => void;
   onAspectLock: (value: boolean) => void;
   assetPicker: boolean;
   onFont: (asset: GraphicsAsset) => void;
   onOffset?: (id: string, distance: number) => void;
   onAsset?: (asset: GraphicsAsset) => void;
+  onUploadedAsset?: (asset: GraphicsAsset) => void;
+  onUploadAsset?: AssetUploadHost;
+  mediaLibraryStatus?: MediaLibraryStatus;
 }> = ({
   layer,
   assets,
@@ -33,6 +38,9 @@ export const LayerProperties: FC<{
   assetPicker,
   onFont,
   onAsset,
+  onUploadedAsset,
+  onUploadAsset,
+  mediaLibraryStatus,
   onOffset,
 }) => {
   const patch = (value: Partial<Layer>) => onLayer(layer.id, value);
@@ -95,7 +103,11 @@ export const LayerProperties: FC<{
           onLayer={patch}
           onTogglePicker={onToggleAssetPicker}
           onChooseAsset={onChooseAsset}
+          onAsset={onAsset}
+          onUploadedAsset={onUploadedAsset}
+          onUploadAsset={onUploadAsset}
           pickerOpen={assetPicker}
+          mediaLibraryStatus={mediaLibraryStatus}
         />
       )}
       <AnimationProperties layer={layer} onAnimation={animation => patch({ animation })} />
