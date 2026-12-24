@@ -67,7 +67,8 @@
             "src/layer-tree.test.ts",
             "src/render-model.test.ts",
             "src/validation.test.ts",
-            "src/template-fields.test.ts"
+            "src/template-fields.test.ts",
+            "src/png-export.test.ts"
           ]
         },
         {
