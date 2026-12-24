@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { requestPngExport, type GraphicsDocument } from "@jsilvanus/graphics-editor";
+import { requestPngExport, requestVideoExport, type GraphicsDocument } from "@jsilvanus/graphics-editor";
 import { FieldsPanel } from "./FieldsPanel";
 
 /** Where the render service runs for this demo. Empty means export is off. */
@@ -10,6 +10,7 @@ export function ExportPng({ document }: { document: GraphicsDocument }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
 
   useEffect(
@@ -17,6 +18,13 @@ export function ExportPng({ document }: { document: GraphicsDocument }) {
       if (url) URL.revokeObjectURL(url);
     },
     [url],
+  );
+
+  useEffect(
+    () => () => {
+      if (videoUrl) URL.revokeObjectURL(videoUrl);
+    },
+    [videoUrl],
   );
 
   const exportPng = async () => {
@@ -36,11 +44,31 @@ export function ExportPng({ document }: { document: GraphicsDocument }) {
     }
   };
 
+  const exportVideo = async () => {
+    if (!RENDER_URL) {
+      setError("Set VITE_RENDER_URL to the render service to export.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const blob = await requestVideoExport(RENDER_URL, { document, values, fps: 25, seconds: 10 });
+      setVideoUrl(URL.createObjectURL(blob));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Video export failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section className="export-png" aria-label="PNG export">
       <FieldsPanel document={document} values={values} onChange={setValues} />
       <button type="button" onClick={exportPng} disabled={busy}>
         {busy ? "Rendering…" : "Export PNG"}
+      </button>
+      <button type="button" onClick={exportVideo} disabled={busy}>
+        {busy ? "Rendering…" : "Export video"}
       </button>
       {error ? <p role="alert">{error}</p> : null}
       {url ? (
@@ -49,6 +77,15 @@ export function ExportPng({ document }: { document: GraphicsDocument }) {
           <br />
           <a href={url} download="graphic.png">
             Download PNG
+          </a>
+        </p>
+      ) : null}
+      {videoUrl ? (
+        <p>
+          <video src={videoUrl} controls style={{ maxWidth: "100%" }} aria-label="Exported video" />
+          <br />
+          <a href={videoUrl} download="graphic.mp4">
+            Download MP4
           </a>
         </p>
       ) : null}
