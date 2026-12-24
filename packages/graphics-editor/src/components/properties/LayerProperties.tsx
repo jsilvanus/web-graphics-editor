@@ -79,6 +79,13 @@ export const LayerProperties: FC<{
           assets={assets}
           onStyle={style}
           onText={text => patch({ text, textRuns: replaceTextRunContent(layer, text) })}
+          onTextStyle={textStyle => {
+            const style = { ...(layer.style ?? {}) };
+            if ("lineHeight" in textStyle) delete style["line-height"];
+            if ("letterSpacing" in textStyle) delete style["letter-spacing"];
+            if ("fontStyle" in textStyle) delete style["font-style"];
+            patch({ textStyle: { ...(layer.textStyle ?? {}), ...textStyle }, style });
+          }}
           onRuns={textRuns =>
             patch({ textRuns, style: { ...(layer.style ?? {}), "text-decoration": "none" } })
           }

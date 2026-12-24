@@ -35,6 +35,15 @@ export function styleDeclarations(style) {
   return out;
 }
 
+function textStyleDeclarations(layer) {
+  return styleDeclarations(layer.style).filter(declaration => {
+    if (declaration.startsWith("line-height:")) return false;
+    if (declaration.startsWith("letter-spacing:")) return false;
+    if (declaration.startsWith("font-style:")) return false;
+    return true;
+  });
+}
+
 function geometry(layer) {
   const parts = [
     `left:${Number(layer.x) || 0}px`,
@@ -109,9 +118,11 @@ function textDeclarations(layer) {
     `font-family:${escapeHtml(ts.fontFamily ?? TEXT_DEFAULTS.fontFamily)}`,
     `font-size:${Number(ts.fontSize ?? TEXT_DEFAULTS.fontSize)}px`,
     `font-weight:${escapeHtml(ts.fontWeight ?? TEXT_DEFAULTS.fontWeight)}`,
-    `font-style:${escapeHtml(ts.fontStyle ?? "normal")}`,
-    `line-height:${escapeHtml(ts.lineHeight ?? TEXT_DEFAULTS.lineHeight)}`,
-    `letter-spacing:${escapeHtml(ts.letterSpacing ?? TEXT_DEFAULTS.letterSpacing)}`,
+    `font-style:${escapeHtml(ts.fontStyle ?? layer.style?.["font-style"] ?? "normal")}`,
+    `line-height:${escapeHtml(ts.lineHeight ?? layer.style?.["line-height"] ?? TEXT_DEFAULTS.lineHeight)}`,
+    `letter-spacing:${escapeHtml(
+      cssLength(ts.letterSpacing ?? layer.style?.["letter-spacing"] ?? TEXT_DEFAULTS.letterSpacing),
+    )}`,
     `color:${escapeHtml(layer.style?.color ?? TEXT_DEFAULTS.color)}`,
     `overflow:${ts.overflow ?? (wrapNone ? "visible" : "hidden")}`,
     `white-space:${wrapNone ? "pre" : "pre-wrap"}`,
@@ -138,7 +149,8 @@ function textRunsHtml(layer, values) {
       if (run.fontStyle) css.push(`font-style:${escapeHtml(run.fontStyle)}`);
       if (run.textDecoration) css.push(`text-decoration:${escapeHtml(run.textDecoration)}`);
       if (run.color) css.push(`color:${escapeHtml(run.color)}`);
-      if (run.letterSpacing) css.push(`letter-spacing:${escapeHtml(run.letterSpacing)}`);
+      if (run.letterSpacing !== undefined)
+        css.push(`letter-spacing:${escapeHtml(cssLength(run.letterSpacing))}`);
       const body = escapeHtml(run.text).replace(/\n/g, "<br>");
       return css.length ? `<span style="${css.join(";")}">${body}</span>` : body;
     })
@@ -236,7 +248,8 @@ function svgRunAttributes(run) {
   if (run.fontStyle) attributes.push(`font-style="${escapeHtml(run.fontStyle)}"`);
   if (run.textDecoration) attributes.push(`text-decoration="${escapeHtml(run.textDecoration)}"`);
   if (run.color) attributes.push(`fill="${escapeHtml(run.color)}"`);
-  if (run.letterSpacing !== undefined) attributes.push(`letter-spacing="${escapeHtml(run.letterSpacing)}"`);
+  if (run.letterSpacing !== undefined)
+    attributes.push(`letter-spacing="${escapeHtml(cssLength(run.letterSpacing))}"`);
   return attributes.join(" ");
 }
 
@@ -249,7 +262,7 @@ function textPathHtml(layer, values, layers) {
   const direction = String(layer.style?.["text-path-direction"] ?? "forward");
   const d = pathD(pathLayer, direction);
   const base = ["position:absolute", ...geometry(layer)];
-  const extra = styleDeclarations(layer.style);
+  const extra = textStyleDeclarations(layer);
   const ts = layer.textStyle ?? {};
   const offset = Number.parseFloat(String(layer.style?.["text-path-start-offset"] ?? "0"));
   const startOffset = Number.isFinite(offset) ? offset : 0;
@@ -270,7 +283,13 @@ function textPathHtml(layer, values, layers) {
       return `<tspan${attributes ? ` ${attributes}` : ""}>${escapeHtml(run.text)}</tspan>`;
     })
     .join("");
-  return `<svg class="layer" data-id="${escapeHtml(layer.id)}" width="100%" height="100%" viewBox="0 0 ${Math.max(Number(layer.width) || 0, 1)} ${Math.max(Number(layer.height) || 0, 1)}" preserveAspectRatio="none" style="${[...base, "display:block", "overflow:visible", "pointer-events:auto", ...extra].join(";")}"><defs><path id="${escapeHtml(id)}" d="${escapeHtml(d)}" transform="translate(${tx} ${ty}) scale(${sx} ${sy})"/></defs><text text-anchor="${anchor}" font-family="${escapeHtml(ts.fontFamily ?? layer.style?.["font-family"] ?? TEXT_DEFAULTS.fontFamily)}" font-size="${fontSize}" font-weight="${escapeHtml(ts.fontWeight ?? layer.style?.["font-weight"] ?? TEXT_DEFAULTS.fontWeight)}" font-style="${escapeHtml(ts.fontStyle ?? "normal")}" fill="${escapeHtml(layer.style?.color ?? TEXT_DEFAULTS.color)}" letter-spacing="${escapeHtml(ts.letterSpacing ?? TEXT_DEFAULTS.letterSpacing)}"><textPath href="#${escapeHtml(id)}" startOffset="${startOffset}%">${runs}</textPath></text></svg>`;
+  return `<svg class="layer" data-id="${escapeHtml(layer.id)}" width="100%" height="100%" viewBox="0 0 ${Math.max(Number(layer.width) || 0, 1)} ${Math.max(Number(layer.height) || 0, 1)}" preserveAspectRatio="none" style="${[...base, "display:block", "overflow:visible", "pointer-events:auto", ...extra].join(";")}"><defs><path id="${escapeHtml(id)}" d="${escapeHtml(d)}" transform="translate(${tx} ${ty}) scale(${sx} ${sy})"/></defs><text text-anchor="${anchor}" font-family="${escapeHtml(ts.fontFamily ?? layer.style?.["font-family"] ?? TEXT_DEFAULTS.fontFamily)}" font-size="${fontSize}" font-weight="${escapeHtml(ts.fontWeight ?? layer.style?.["font-weight"] ?? TEXT_DEFAULTS.fontWeight)}" font-style="${escapeHtml(ts.fontStyle ?? layer.style?.["font-style"] ?? "normal")}" fill="${escapeHtml(layer.style?.color ?? TEXT_DEFAULTS.color)}" letter-spacing="${escapeHtml(cssLength(ts.letterSpacing ?? layer.style?.["letter-spacing"] ?? TEXT_DEFAULTS.letterSpacing))}"><textPath href="#${escapeHtml(id)}" startOffset="${startOffset}%">${runs}</textPath></text></svg>`;
+}
+
+function cssLength(value) {
+  if (typeof value === "number") return `${value}px`;
+  const text = String(value).trim();
+  return /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(text) ? `${text}px` : text;
 }
 
 function childLayers(layers, parent) {
@@ -349,7 +368,7 @@ function layerHtml(layer, values, layers, visiting = new Set()) {
     case "text": {
       const pathText = textPathHtml(layer, values, layers);
       if (pathText) return pathText;
-      return `<div class="layer" data-id="${escapeHtml(layer.id)}" style="${[...base, ...textDeclarations(layer), ...extra].join(";")}">${textRunsHtml(layer, values)}</div>`;
+      return `<div class="layer" data-id="${escapeHtml(layer.id)}" style="${[...base, ...textDeclarations(layer), ...textStyleDeclarations(layer)].join(";")}"><span style="display:block;width:100%">${textRunsHtml(layer, values)}</span></div>`;
     }
     case "rectangle":
       return `<div class="layer" data-id="${escapeHtml(layer.id)}" style="${[...base, ...extra].join(";")}"></div>`;
