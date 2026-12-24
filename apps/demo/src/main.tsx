@@ -103,7 +103,7 @@ function App() {
       </header>
       {tab === "2d" ? (
         <ErrorBoundary key="2d">
-          <button type="button" onClick={() => setDocument(fillInSample)}>
+          <button type="button" className="demo-sample-button" onClick={() => setDocument(fillInSample)}>
             Load fill-in sample
           </button>
           <GraphicsEditor document={document} onChange={setDocument} />
