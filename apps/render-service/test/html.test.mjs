@@ -75,7 +75,7 @@ test("font faces are embedded", () => {
   assert.ok(html.includes('@font-face{font-family:"Church";src:url(data:font/woff2;base64,AAAA);}'));
 });
 
-test("images only from https or embedded png, jpeg and webp", () => {
+test("images only from embedded png, jpeg and webp; no https", () => {
   const images = documentToHtml({
     width: 10,
     height: 10,
@@ -85,7 +85,7 @@ test("images only from https or embedded png, jpeg and webp", () => {
     ],
   });
   assert.ok(!images.includes("javascript:"));
-  assert.ok(images.includes("https://example.org/a.png"));
+  assert.ok(!images.includes("https://example.org/a.png"));
 });
 
 test("a document without a size is refused", () => {
@@ -211,4 +211,33 @@ test("missingRequiredFields lists required fields that are empty or absent", asy
   };
   assert.deepEqual(missingRequiredFields(doc, { Title: "   ", Role: "Kanttori" }), ["Title"]);
   assert.deepEqual(missingRequiredFields(doc, {}), ["Title", "Role"]);
+});
+
+test("a remote image source is dropped; only data URLs are drawn", async () => {
+  const { documentToHtml } = await import("../src/html.mjs");
+  const doc = {
+    width: 100,
+    height: 100,
+    layers: [
+      { id: "remote", type: "image", x: 0, y: 0, width: 50, height: 50, src: "https://example.test/a.png" },
+    ],
+  };
+  assert.doesNotMatch(documentToHtml(doc), /example\.test/);
+});
+
+test("CSS that names a URL or an at-rule is dropped", () => {
+  const css = styleDeclarations({
+    background: "url(https://example.test/x.png)",
+    color: "#fff",
+    "--x": "@import",
+  });
+  assert.deepEqual(css, ["color:#fff"]);
+});
+
+test("oversizedImage reports an embedded image over the decoded limit", async () => {
+  const { oversizedImage } = await import("../src/html.mjs");
+  const base64 = "A".repeat(4000); // decodes to 3000 bytes
+  const doc = { layers: [{ id: "p", type: "image", src: `data:image/png;base64,${base64}` }] };
+  assert.equal(oversizedImage(doc, 3000), null);
+  assert.match(oversizedImage(doc, 2999), /image layer p is 3000 bytes; the limit is 2999/);
 });

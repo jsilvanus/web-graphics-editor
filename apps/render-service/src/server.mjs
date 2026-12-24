@@ -8,7 +8,8 @@
  *   CHROMIUM_PATH             optional Chromium binary; default is Playwright's own
  *   FONT_DIR                  optional folder of .woff2/.ttf/.otf files, embedded as fonts.
  *                             Church fonts live only here, never in git or the image.
- *   RENDER_MAX_BODY_BYTES     largest request body (default 2000000)
+ *   RENDER_MAX_BODY_BYTES     largest request body, images included (default 20000000)
+ *   RENDER_MAX_IMAGE_BYTES    largest embedded image, decoded (default 5000000)
  *   RENDER_TIMEOUT_MS         per-render timeout (default 15000)
  *   RENDER_MAX_CONCURRENCY    renders at once (default 2)
  *   RENDER_CORS_ORIGINS       comma-separated browser origins allowed to call /render and /video (default none)
@@ -19,7 +20,7 @@
 import { createServer } from "node:http";
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, basename } from "node:path";
-import { documentToHtml, fontFamiliesOf, missingRequiredFields } from "./html.mjs";
+import { documentToHtml, fontFamiliesOf, missingRequiredFields, oversizedImage } from "./html.mjs";
 import { launchBrowser, renderPng } from "./render.mjs";
 import { DEFAULT_FPS, MAX_FPS, renderVideo } from "./video.mjs";
 
@@ -91,7 +92,9 @@ async function readBody(req, maxBytes) {
 
 /** Builds the server. `deps` lets tests supply a browser and fonts. */
 export function createRenderServer({ env = process.env, browser, fontFaces, launch = launchBrowser } = {}) {
-  const maxBody = readLimit(env, "RENDER_MAX_BODY_BYTES", 2_000_000);
+  // The whole request, images included. Each embedded image has its own cap.
+  const maxBody = readLimit(env, "RENDER_MAX_BODY_BYTES", 20_000_000);
+  const maxImageBytes = readLimit(env, "RENDER_MAX_IMAGE_BYTES", 5_000_000);
   const timeoutMs = readLimit(env, "RENDER_TIMEOUT_MS", 15_000);
   const videoTimeoutMs = readLimit(env, "RENDER_VIDEO_TIMEOUT_MS", 300_000);
   const videoMaxSeconds = readLimit(env, "RENDER_VIDEO_MAX_SECONDS", 30);
@@ -155,6 +158,8 @@ export function createRenderServer({ env = process.env, browser, fontFaces, laun
         ) {
           return sendJson(res, 400, { error: `seconds must be above 0 and at most ${videoMaxSeconds}` });
         }
+        const tooBig = oversizedImage(doc, maxImageBytes);
+        if (tooBig) return sendJson(res, 413, { error: tooBig });
         const missingVideo = missingRequiredFields(doc, input.values ?? {});
         if (missingVideo.length)
           return sendJson(res, 422, { error: `required field "${missingVideo[0]}" is empty` });
@@ -186,6 +191,8 @@ export function createRenderServer({ env = process.env, browser, fontFaces, laun
       if (!doc || typeof doc !== "object" || typeof values !== "object") {
         return sendJson(res, 400, { error: "expected { document, values? }" });
       }
+      const tooBig = oversizedImage(doc, maxImageBytes);
+      if (tooBig) return sendJson(res, 413, { error: tooBig });
       const missing = missingRequiredFields(doc, values);
       if (missing.length) return sendJson(res, 422, { error: `required field "${missing[0]}" is empty` });
       const html = documentToHtml(doc, { values, fontFaces: faces });

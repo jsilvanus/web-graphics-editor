@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { documentToHtml, fontFamiliesOf } from "./html.mjs";
 import { evaluateComposition } from "./evaluator.mjs";
-import { MissingFontError, renderJpegFrame } from "./render.mjs";
+import { MissingFontError, blockNetwork, renderJpegFrame } from "./render.mjs";
 
 export const DEFAULT_FPS = 25;
 export const MAX_FPS = 60;
@@ -66,6 +66,7 @@ export async function renderVideo(
       deviceScaleFactor: 1,
       javaScriptEnabled: false,
     });
+    await blockNetwork(context);
     try {
       const page = await context.newPage();
       page.setDefaultTimeout(timeoutMs);
