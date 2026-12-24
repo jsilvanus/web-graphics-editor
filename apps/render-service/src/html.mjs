@@ -154,7 +154,7 @@ function layerHtml(layer, values) {
       return `<div class="layer" data-id="${escapeHtml(layer.id)}" style="${[...base, "border-radius:50%", ...extra].join(";")}"></div>`;
     case "image":
       if (!DATA_IMAGE.test(layer.src ?? "")) return "";
-      return `<img class="layer" data-id="${escapeHtml(layer.id)}" alt="" src="${escapeHtml(layer.src)}" style="${[...base, "display:block", "object-fit:cover", ...extra].join(";")}">`;
+      return `<img class="layer" data-id="${escapeHtml(layer.id)}" alt="" src="${escapeHtml(layer.src)}" style="${[...base, "display:block", "object-fit:contain", ...extra].join(";")}">`;
     default:
       return "";
   }
