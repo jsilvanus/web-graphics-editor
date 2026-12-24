@@ -28,7 +28,7 @@ These are decisions, not bites. A bite that depends on one says so.
   - In the browser: no server, images stay on the machine. Needs a model file of tens of MB and a licence check. Speed depends on the machine.
   - On the render-service host: output matches the export. Needs a host with CPU or GPU and a deploy.
   - Recommendation: the render-service host.
-- [ ] **D2. Media-library access:** the editor reads the library as the signed-in person.
+- [x] **D2. Media-library access:** the editor reads the library as the signed-in person. _Chosen (the coordinator's pick, not yet objected to by Juha). Juha can change it._
   - Recommended. Each person sees only what their rights allow, and the editor holds no secret.
   - No asset in the library is marked public yet, so a public-only set is not possible.
 - [ ] **D3. Where the render service runs:** any host that runs Node and Chromium. Its address comes from configuration. Nothing is built in.
@@ -37,11 +37,16 @@ These are decisions, not bites. A bite that depends on one says so.
 
 ## Build order
 
-Bites in the same stage can run side by side. A bite starts only when every bite it depends on is done.
+Two lanes can run side by side. They share no files, so one builder per lane is safe. Within a lane, bites go in the order given.
 
-- **Stage A (parallel):** 1, 2, 5, 6, 7, 10, 12
-- **Stage B:** 3 (after none), 4 (after 1), 8 (after 6 and 7), 9 (after 7), 13 (after 12), 15 (after 13)
-- **Stage C:** 14 (after 12 and 13), 11 (after D1)
+- **Lane R (render service, all in `apps/render-service/src/html.mjs`):** 1, 4, 2, 5, 10, 6, 7, 9, 8
+  - 4 needs 1. 6 and 7 need nothing, but sit here because they edit `html.mjs` and its tests. 9 needs 7. 8 needs 6 and 7.
+- **Lane L (library and image panel):** 12, 3, 13, 15
+  - 12 needs D2 (chosen, see above). 3 and 13 both edit `ImageProperties.tsx`, so they stay in order. 13 needs 12. 15 needs 13.
+- **Lane X (export client):** 14, starts when 12 and 13 are done. Touches only the export files, so it can run alongside Lane R.
+- **Later:** 11, background removal, starts only when D1 is decided.
+
+Lane R and Lane L can start on the same day. Lane R has nine bites in sequence, so it is the longer lane.
 
 ## Bites
 
