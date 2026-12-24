@@ -80,6 +80,8 @@ export interface Layer {
   id: string;
   name?: string;
   type: LayerType;
+  /** Fill-in key: the template field whose value this layer shows (see template-fields.ts). */
+  binding?: string;
   x: number;
   y: number;
   width: number;
@@ -413,11 +415,24 @@ export interface GraphicsOutput {
   updatedAt?: string;
   provenance?: Provenance;
 }
+export type TemplateFieldKind = "text" | "hymn" | "person" | "multiline";
+
+/** A value a template takes at fill time. `key` matches a layer's `binding`. */
+export interface TemplateField {
+  key: string;
+  label: string;
+  kind: TemplateFieldKind;
+  placeholder?: string;
+  required?: boolean;
+}
+
 export interface GraphicsDocument {
   width: number;
   height: number;
   background?: string;
   layers: Layer[];
+  /** Fill-in fields of a template document. Omitted when the document has none. */
+  fields?: TemplateField[];
   compositions?: Composition[];
   viewports?: Viewport[];
   timeline?: SceneTimeline;

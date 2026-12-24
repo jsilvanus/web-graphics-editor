@@ -170,7 +170,7 @@ jobs:
   # Browser smoke tests: both editors load in Chromium and respond to basic editing.
   e2e:
     name: Browser smoke tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
