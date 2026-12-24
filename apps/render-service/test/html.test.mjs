@@ -174,3 +174,41 @@ test("a bound value keeps the first run's colour", () => {
   );
   assert.ok(html.includes('<span style="color:#a8dadc">Role</span>'));
 });
+
+test("a bound text layer never shows its placeholder: an empty value renders as nothing", async () => {
+  const { missingRequiredFields } = await import("../src/html.mjs");
+  const doc = {
+    width: 200,
+    height: 80,
+    fields: [{ key: "Description", label: "Description", kind: "multiline" }],
+    layers: [
+      {
+        id: "d",
+        type: "text",
+        binding: "Description",
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 80,
+        text: "{Description}",
+      },
+    ],
+  };
+  const html = documentToHtml(doc, { values: {} });
+  assert.doesNotMatch(html, /\{Description\}/);
+  assert.deepEqual(missingRequiredFields(doc, {}), []);
+});
+
+test("missingRequiredFields lists required fields that are empty or absent", async () => {
+  const { missingRequiredFields } = await import("../src/html.mjs");
+  const doc = {
+    fields: [
+      { key: "Title", label: "Title", kind: "text", required: true },
+      { key: "Role", label: "Role", kind: "text", required: true },
+      { key: "Note", label: "Note", kind: "text" },
+    ],
+    layers: [],
+  };
+  assert.deepEqual(missingRequiredFields(doc, { Title: "   ", Role: "Kanttori" }), ["Title"]);
+  assert.deepEqual(missingRequiredFields(doc, {}), ["Title", "Role"]);
+});

@@ -81,7 +81,9 @@ export async function renderJpegFrame(page, html, { families = [], timeoutMs = 1
   await page.evaluate(() => document.fonts.ready);
   if (families.length) {
     const missing = await page.evaluate(names => {
-      const loaded = [...document.fonts].filter(face => face.status === "loaded").map(face => face.family.replace(/["']/g, ""));
+      const loaded = [...document.fonts]
+        .filter(face => face.status === "loaded")
+        .map(face => face.family.replace(/["']/g, ""));
       const ctx = document.createElement("canvas").getContext("2d");
       const sample = "mmmmmmmmmmlli WWWW 0123456789";
       const measure = family => {
