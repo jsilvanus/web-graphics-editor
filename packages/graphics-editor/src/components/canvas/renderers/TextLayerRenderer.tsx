@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { Layer, TextRun } from "../../../types";
 import { pathCommandsToD, nodesToD, styleValue, reversePathNodes } from "../../../geometry";
 import { linePath } from "../../../geometry/path";
@@ -11,11 +11,22 @@ function cssLength(value: number | string) {
   const text = String(value).trim();
   return /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(text) ? `${text}px` : text;
 }
+function fittedCssLength(value: number | string) {
+  const length = cssLength(value);
+  return /^(?:-?(?:\d+\.?\d*|\.\d+))(?:px|rem|vw|vh|vmin|vmax|cm|mm|in|pt|pc)$/.test(length)
+    ? `calc(${length} * var(--text-fit, 1))`
+    : length;
+}
+function fittedLineHeight(value: number | string) {
+  return typeof value === "number" || /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(String(value).trim())
+    ? value
+    : fittedCssLength(value);
+}
 function runsToHtml(runs: TextRun[]) {
   return runs
     .map(
       run =>
-        `<span style="${run.fontWeight ? `font-weight:${run.fontWeight};` : ""}${run.fontStyle ? `font-style:${run.fontStyle};` : ""}${run.textDecoration ? `text-decoration:${run.textDecoration};` : ""}${run.fontFamily ? `font-family:${escapeHtml(run.fontFamily)};` : ""}${run.fontSize !== undefined ? `font-size:${run.fontSize}px;` : ""}${run.color ? `color:${escapeHtml(run.color)};` : ""}${run.letterSpacing !== undefined ? `letter-spacing:${escapeHtml(cssLength(run.letterSpacing))};` : ""}">${escapeHtml(run.text).replace(/\n/g, "<br>")}</span>`,
+        `<span${run.fontSize !== undefined ? ` data-font-size="${run.fontSize}"` : ""} style="${run.fontWeight ? `font-weight:${run.fontWeight};` : ""}${run.fontStyle ? `font-style:${run.fontStyle};` : ""}${run.textDecoration ? `text-decoration:${run.textDecoration};` : ""}${run.fontFamily ? `font-family:${escapeHtml(run.fontFamily)};` : ""}${run.fontSize !== undefined ? `font-size:calc(${run.fontSize}px * var(--text-fit, 1));` : ""}${run.color ? `color:${escapeHtml(run.color)};` : ""}${run.letterSpacing !== undefined ? `letter-spacing:${escapeHtml(fittedCssLength(run.letterSpacing))};` : ""}">${escapeHtml(run.text).replace(/\n/g, "<br>")}</span>`,
     )
     .join("");
 }
@@ -42,8 +53,9 @@ function domToRuns(root: HTMLElement): TextRun[] {
     if (style.textDecoration || node.tagName === "U" || node.tagName === "S" || node.tagName === "STRIKE")
       next.textDecoration = (style.textDecoration ||
         (node.tagName === "U" ? "underline" : "line-through")) as TextRun["textDecoration"];
-    if (style.fontSize) {
-      const parsed = Number.parseFloat(style.fontSize);
+    const storedFontSize = node.dataset.fontSize;
+    if (storedFontSize !== undefined || style.fontSize) {
+      const parsed = Number.parseFloat(storedFontSize ?? style.fontSize);
       if (Number.isFinite(parsed)) next.fontSize = parsed;
     }
     if (style.color) next.color = style.color;
@@ -65,6 +77,41 @@ function normalizeRuns(runs: TextRun[]) {
     else result.push({ ...run });
   }
   return result;
+}
+
+export function fitTextElement(element: HTMLElement) {
+  element.style.setProperty("--text-fit", "1");
+  const availableWidth = element.clientWidth;
+  const availableHeight = element.clientHeight;
+  if (!availableWidth || !availableHeight) return;
+  const fits = () => {
+    const root = element.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const tolerance = Math.max(0.5, Number.parseFloat(getComputedStyle(element).fontSize) * 0.2);
+    return (
+      element.scrollWidth <= availableWidth + 0.5 &&
+      element.scrollHeight <= availableHeight + 0.5 &&
+      [...range.getClientRects()].every(
+        rect =>
+          rect.left >= root.left - tolerance &&
+          rect.right <= root.right + tolerance &&
+          rect.top >= root.top - tolerance &&
+          rect.bottom <= root.bottom + tolerance,
+      )
+    );
+  };
+  if (fits()) return;
+  element.style.setProperty("--text-fit", "0");
+  let low = 0;
+  let high = 1;
+  for (let index = 0; index < 16; index++) {
+    const scale = (low + high) / 2;
+    element.style.setProperty("--text-fit", String(scale));
+    if (fits()) low = scale;
+    else high = scale;
+  }
+  element.style.setProperty("--text-fit", String(low));
 }
 
 export function TextLayerRenderer({
@@ -94,6 +141,7 @@ export function TextLayerRenderer({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(layer.text ?? "");
   const editorRef = useRef<HTMLDivElement>(null);
+  const fitRef = useRef<HTMLDivElement>(null);
   const originalRef = useRef(layer.text ?? "");
   const cancelRef = useRef(false);
   const style: CSSProperties = {
@@ -112,13 +160,13 @@ export function TextLayerRenderer({
           : "flex-start",
     textAlign: align as CSSProperties["textAlign"],
     fontFamily: text.fontFamily ?? styleValue(layer, "font-family", "Arial, sans-serif"),
-    fontSize: text.fontSize ?? Number.parseFloat(styleValue(layer, "font-size", "72")),
+    fontSize: `calc(${text.fontSize ?? Number.parseFloat(styleValue(layer, "font-size", "72"))}px * var(--text-fit, 1))`,
     fontWeight: text.fontWeight ?? styleValue(layer, "font-weight", "400"),
     fontStyle:
       text.fontStyle ?? (styleValue(layer, "font-style", "normal") === "italic" ? "italic" : "normal"),
     textDecoration: styleValue(layer, "text-decoration", "none"),
-    lineHeight: text.lineHeight ?? styleValue(layer, "line-height", "1.2"),
-    letterSpacing: cssLength(text.letterSpacing ?? styleValue(layer, "letter-spacing", "0px")),
+    lineHeight: fittedLineHeight(text.lineHeight ?? styleValue(layer, "line-height", "1.2")),
+    letterSpacing: fittedCssLength(text.letterSpacing ?? styleValue(layer, "letter-spacing", "0px")),
     whiteSpace: text.wrap === "none" ? "pre" : "pre-wrap",
     overflowWrap: text.wrap === "character" ? "anywhere" : "break-word",
     color: styleValue(layer, "color", "#fff"),
@@ -132,6 +180,16 @@ export function TextLayerRenderer({
       originalRef.current = layer.text ?? "";
     }
   }, [layer.text, editing]);
+  useLayoutEffect(() => {
+    const element = fitRef.current;
+    if (!element || editing || pathLayer) return;
+    const fit = () => fitTextElement(element);
+    fit();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(fit);
+    observer?.observe(element);
+    void document.fonts?.ready.then(fit);
+    return () => observer?.disconnect();
+  }, [editing, layer, pathLayer]);
   useEffect(() => {
     if (!editing || !editorRef.current) return;
     editorRef.current.innerHTML = layer.textRuns?.length
@@ -179,7 +237,7 @@ export function TextLayerRenderer({
   if (editing || !pathLayer) {
     if (!editing)
       return (
-        <div style={style} onDoubleClick={beginEdit}>
+        <div ref={fitRef} style={style} onDoubleClick={beginEdit}>
           {layer.textRuns?.length ? (
             <span>
               {layer.textRuns.map((run, index) => (
@@ -187,11 +245,13 @@ export function TextLayerRenderer({
                   key={index}
                   style={{
                     fontFamily: run.fontFamily,
-                    fontSize: run.fontSize,
+                    fontSize:
+                      run.fontSize === undefined ? undefined : `calc(${run.fontSize}px * var(--text-fit, 1))`,
                     fontWeight: run.fontWeight,
                     fontStyle: run.fontStyle,
                     color: run.color,
-                    letterSpacing: run.letterSpacing,
+                    letterSpacing:
+                      run.letterSpacing === undefined ? undefined : fittedCssLength(run.letterSpacing),
                     textDecoration: run.textDecoration,
                   }}
                 >

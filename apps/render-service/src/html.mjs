@@ -37,6 +37,7 @@ export function styleDeclarations(style) {
 
 function textStyleDeclarations(layer) {
   return styleDeclarations(layer.style).filter(declaration => {
+    if (declaration.startsWith("font-size:")) return false;
     if (declaration.startsWith("line-height:")) return false;
     if (declaration.startsWith("letter-spacing:")) return false;
     if (declaration.startsWith("font-style:")) return false;
@@ -116,12 +117,16 @@ function textDeclarations(layer) {
     `justify-content:${justify}`,
     `text-align:${escapeHtml(ts.textAlign ?? "left")}`,
     `font-family:${escapeHtml(ts.fontFamily ?? TEXT_DEFAULTS.fontFamily)}`,
-    `font-size:${Number(ts.fontSize ?? TEXT_DEFAULTS.fontSize)}px`,
+    `font-size:calc(${parsedFontSize(
+      ts.fontSize ?? layer.style?.["font-size"] ?? TEXT_DEFAULTS.fontSize,
+    )}px * var(--text-fit, 1))`,
     `font-weight:${escapeHtml(ts.fontWeight ?? TEXT_DEFAULTS.fontWeight)}`,
     `font-style:${escapeHtml(ts.fontStyle ?? layer.style?.["font-style"] ?? "normal")}`,
-    `line-height:${escapeHtml(ts.lineHeight ?? layer.style?.["line-height"] ?? TEXT_DEFAULTS.lineHeight)}`,
+    `line-height:${escapeHtml(
+      fittedLineHeight(ts.lineHeight ?? layer.style?.["line-height"] ?? TEXT_DEFAULTS.lineHeight),
+    )}`,
     `letter-spacing:${escapeHtml(
-      cssLength(ts.letterSpacing ?? layer.style?.["letter-spacing"] ?? TEXT_DEFAULTS.letterSpacing),
+      fittedCssLength(ts.letterSpacing ?? layer.style?.["letter-spacing"] ?? TEXT_DEFAULTS.letterSpacing),
     )}`,
     `color:${escapeHtml(layer.style?.color ?? TEXT_DEFAULTS.color)}`,
     `overflow:${ts.overflow ?? (wrapNone ? "visible" : "hidden")}`,
@@ -144,13 +149,14 @@ function textRunsHtml(layer, values) {
     .map(run => {
       const css = [];
       if (run.fontFamily) css.push(`font-family:${escapeHtml(run.fontFamily)}`);
-      if (run.fontSize) css.push(`font-size:${Number(run.fontSize)}px`);
+      if (run.fontSize !== undefined)
+        css.push(`font-size:calc(${Number(run.fontSize)}px * var(--text-fit, 1))`);
       if (run.fontWeight) css.push(`font-weight:${escapeHtml(run.fontWeight)}`);
       if (run.fontStyle) css.push(`font-style:${escapeHtml(run.fontStyle)}`);
       if (run.textDecoration) css.push(`text-decoration:${escapeHtml(run.textDecoration)}`);
       if (run.color) css.push(`color:${escapeHtml(run.color)}`);
       if (run.letterSpacing !== undefined)
-        css.push(`letter-spacing:${escapeHtml(cssLength(run.letterSpacing))}`);
+        css.push(`letter-spacing:${escapeHtml(fittedCssLength(run.letterSpacing))}`);
       const body = escapeHtml(run.text).replace(/\n/g, "<br>");
       return css.length ? `<span style="${css.join(";")}">${body}</span>` : body;
     })
@@ -249,7 +255,7 @@ function svgRunAttributes(run) {
   if (run.textDecoration) attributes.push(`text-decoration="${escapeHtml(run.textDecoration)}"`);
   if (run.color) attributes.push(`fill="${escapeHtml(run.color)}"`);
   if (run.letterSpacing !== undefined)
-    attributes.push(`letter-spacing="${escapeHtml(cssLength(run.letterSpacing))}"`);
+    attributes.push(`letter-spacing="${escapeHtml(fittedCssLength(run.letterSpacing))}"`);
   return attributes.join(" ");
 }
 
@@ -290,6 +296,24 @@ function cssLength(value) {
   if (typeof value === "number") return `${value}px`;
   const text = String(value).trim();
   return /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(text) ? `${text}px` : text;
+}
+
+function fittedCssLength(value) {
+  const length = cssLength(value);
+  return /^(?:-?(?:\d+\.?\d*|\.\d+))(?:px|rem|vw|vh|vmin|vmax|cm|mm|in|pt|pc)$/.test(length)
+    ? `calc(${length} * var(--text-fit, 1))`
+    : length;
+}
+
+function fittedLineHeight(value) {
+  return typeof value === "number" || /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(String(value).trim())
+    ? String(value)
+    : fittedCssLength(value);
+}
+
+function parsedFontSize(value) {
+  const parsed = Number.parseFloat(String(value));
+  return Number.isFinite(parsed) ? parsed : TEXT_DEFAULTS.fontSize;
 }
 
 function childLayers(layers, parent) {
@@ -368,7 +392,7 @@ function layerHtml(layer, values, layers, visiting = new Set()) {
     case "text": {
       const pathText = textPathHtml(layer, values, layers);
       if (pathText) return pathText;
-      return `<div class="layer" data-id="${escapeHtml(layer.id)}" style="${[...base, ...textDeclarations(layer), ...textStyleDeclarations(layer)].join(";")}"><span style="display:block;width:100%">${textRunsHtml(layer, values)}</span></div>`;
+      return `<div class="layer" data-id="${escapeHtml(layer.id)}" data-fit-text style="${[...base, ...textDeclarations(layer), ...textStyleDeclarations(layer)].join(";")}"><span style="display:block;width:100%">${textRunsHtml(layer, values)}</span></div>`;
     }
     case "rectangle":
       return `<div class="layer" data-id="${escapeHtml(layer.id)}" style="${[...base, ...extra].join(";")}"></div>`;
