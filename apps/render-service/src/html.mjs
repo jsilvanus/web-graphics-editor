@@ -42,8 +42,21 @@ function geometry(layer) {
     `width:${Number(layer.width) || 0}px`,
     `height:${Number(layer.height) || 0}px`,
   ];
-  if (typeof layer.rotation === "number" && layer.rotation !== 0)
-    parts.push(`transform:rotate(${layer.rotation}deg)`);
+  const transform = [
+    typeof layer.rotation === "number" && layer.rotation !== 0 ? `rotate(${layer.rotation}deg)` : "",
+    (layer.scaleX ?? 1) !== 1 || (layer.scaleY ?? 1) !== 1
+      ? `scale(${layer.scaleX ?? 1}, ${layer.scaleY ?? 1})`
+      : "",
+    typeof layer.skewX === "number" && layer.skewX !== 0 ? `skewX(${layer.skewX}deg)` : "",
+    typeof layer.skewY === "number" && layer.skewY !== 0 ? `skewY(${layer.skewY}deg)` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (transform) parts.push(`transform:${transform}`);
+  if (layer.transformOrigin && typeof layer.transformOrigin === "object")
+    parts.push(
+      `transform-origin:${Number(layer.transformOrigin.x) || 0}px ${Number(layer.transformOrigin.y) || 0}px`,
+    );
   if (typeof layer.opacity === "number") parts.push(`opacity:${Math.min(1, Math.max(0, layer.opacity))}`);
   return parts;
 }
@@ -142,10 +155,79 @@ function textRunsHtml(layer, values) {
     .join("");
 }
 
-function layerHtml(layer, values) {
+function childLayers(layers, parent) {
+  if (parent.children?.length) {
+    const byId = new Map(layers.map(layer => [layer.id, layer]));
+    return parent.children.map(id => byId.get(id)).filter(Boolean);
+  }
+  return layers.filter(layer => layer.parentId === parent.id);
+}
+
+function rotatedBounds(layer) {
+  const x = Number(layer.x) || 0;
+  const y = Number(layer.y) || 0;
+  const width = Number(layer.width) || 0;
+  const height = Number(layer.height) || 0;
+  const angle = ((Number(layer.rotation) || 0) * Math.PI) / 180;
+  if (!angle) return { x, y, width, height };
+  const cx = x + width / 2;
+  const cy = y + height / 2;
+  const points = [
+    [x, y],
+    [x + width, y],
+    [x + width, y + height],
+    [x, y + height],
+  ].map(([px, py]) => {
+    const dx = px - cx;
+    const dy = py - cy;
+    return [
+      cx + dx * Math.cos(angle) - dy * Math.sin(angle),
+      cy + dx * Math.sin(angle) + dy * Math.cos(angle),
+    ];
+  });
+  const xs = points.map(point => point[0]);
+  const ys = points.map(point => point[1]);
+  const minX = Math.min(...xs);
+  const minY = Math.min(...ys);
+  return {
+    x: minX,
+    y: minY,
+    width: Math.max(...xs) - minX,
+    height: Math.max(...ys) - minY,
+  };
+}
+
+function layerBounds(layers, layer, visiting = new Set()) {
+  if (layer.type !== "group") return rotatedBounds(layer);
+  if (visiting.has(layer.id)) return rotatedBounds(layer);
+  visiting.add(layer.id);
+  const boxes = childLayers(layers, layer)
+    .map(child => layerBounds(layers, child, visiting))
+    .filter(Boolean);
+  visiting.delete(layer.id);
+  if (!boxes.length) return rotatedBounds(layer);
+  const x = Math.min(...boxes.map(box => box.x));
+  const y = Math.min(...boxes.map(box => box.y));
+  const right = Math.max(...boxes.map(box => box.x + box.width));
+  const bottom = Math.max(...boxes.map(box => box.y + box.height));
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+function layerHtml(layer, values, layers, visiting = new Set()) {
+  if (!layer || layer.visible === false || visiting.has(layer.id)) return "";
   const base = ["position:absolute", ...geometry(layer)];
   const extra = styleDeclarations(layer.style);
   switch (layer.type) {
+    case "group": {
+      const bounds = layerBounds(layers, layer);
+      const frame = { ...layer, ...bounds, rotation: 0 };
+      visiting.add(layer.id);
+      const children = childLayers(layers, layer)
+        .map(child => layerHtml(child, values, layers, visiting))
+        .join("");
+      visiting.delete(layer.id);
+      return `<div class="layer" data-id="${escapeHtml(layer.id)}" style="${["position:absolute", ...geometry(frame), ...extra].join(";")}"><div style="position:absolute;left:${-bounds.x}px;top:${-bounds.y}px;width:0;height:0;overflow:visible">${children}</div></div>`;
+    }
     case "text":
       return `<div class="layer" data-id="${escapeHtml(layer.id)}" style="${[...base, ...textDeclarations(layer), ...extra].join(";")}">${textRunsHtml(layer, values)}</div>`;
     case "rectangle":
@@ -178,8 +260,8 @@ export function documentToHtml(doc, { values = {}, fontFaces = [] } = {}) {
       ? doc.background
       : "#000000";
   const layers = (doc.layers ?? [])
-    .filter(layer => layer && layer.visible !== false)
-    .map(layer => layerHtml(layer, values))
+    .filter(layer => layer && layer.visible !== false && !layer.parentId)
+    .map(layer => layerHtml(layer, values, doc.layers ?? []))
     .join("");
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>${fonts}

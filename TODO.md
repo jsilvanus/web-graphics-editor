@@ -74,7 +74,7 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
   - Depends on: 1 (the filter path).
   - Done when: an editor test and an export test show the blur and the mask.
 
-- [ ] **5. Export of groups.** Groups are drawn in the editor but not in the export. Draw a group's children in the export, with the group's position and opacity.
+- [x] **5. Export of groups.** Groups are drawn in the editor but not in the export. Draw a group's children in the export, with the group's position and opacity.
   - Files: `apps/render-service/src/html.mjs`, `apps/render-service/test/`.
   - Depends on: nothing.
   - Done when: a test renders a group with two children and the export matches the editor's stage at the same size.
