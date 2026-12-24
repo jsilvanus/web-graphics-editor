@@ -1,3 +1,6 @@
+import type { MediaLibrary, MediaLibraryStatus } from "./media-library";
+import type { AssetUploadHost } from "./asset-upload";
+
 export type Vec3 = [number, number, number];
 export interface Point {
   x: number;
@@ -99,6 +102,8 @@ export interface Layer {
   text?: string;
   textRuns?: TextRun[];
   src?: string;
+  /** References a project asset. Kept so hosts can resolve library originals during export. */
+  assetId?: string;
   path?: string;
   pathCommands?: PathCommand[];
   nodes?: PathNode[];
@@ -453,5 +458,8 @@ export interface GraphicsAsset {
 export interface GraphicsEditorProps {
   document: GraphicsDocument;
   assets?: GraphicsAsset[];
+  mediaLibrary?: MediaLibrary;
+  onMediaLibraryStatusChange?: (status: MediaLibraryStatus) => void;
+  onUploadAsset?: AssetUploadHost;
   onChange: (document: GraphicsDocument) => void;
 }
