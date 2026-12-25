@@ -75,9 +75,15 @@
             "src/asset-upload.test.ts",
             "src/background-removal.test.ts",
             "src/png-export.test.ts",
+            "src/batch-export.test.ts",
+            "src/presets.test.ts",
             "src/video-export.test.ts",
             "src/wegra-to-pigraphics.test.ts",
-            "src/fill-in-preview.test.ts"
+            "src/fill-in-preview.test.ts",
+            "src/connectors/sissi.test.ts",
+            "src/connectors/pigraphics-client.test.ts",
+            "src/components/studio/BrandKitPanel.test.tsx",
+            "src/components/studio/AssetBrowserPanel.test.tsx"
           ]
         },
         {
