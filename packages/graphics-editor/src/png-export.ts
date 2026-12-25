@@ -2,6 +2,9 @@ import type { GraphicsDocument } from "./types";
 import type { MediaLibrary } from "./media-library";
 
 const DEFAULT_MAX_LIBRARY_IMAGE_BYTES = 5_000_000;
+const SCREEN_DPI = 96;
+
+export type RasterExportFormat = "png" | "jpeg" | "webp";
 
 export type LibraryImageEncoder = (
   blob: Blob,
@@ -18,6 +21,14 @@ export interface PngExportRequest {
   document: GraphicsDocument;
   /** Fill-in values, keyed by binding. */
   values?: Record<string, string>;
+  /** Raster encoding. PNG remains the default for backward compatibility. */
+  format?: RasterExportFormat;
+  /** JPEG/WebP encoder quality, from 1 to 100. */
+  quality?: number;
+  /** Physical output scale. Mutually exclusive with `dpi`. */
+  scale?: number;
+  /** Output DPI. Converted to a scale using the browser's 96 CSS pixels per inch. */
+  dpi?: number;
 }
 
 export interface PngExportOptions {
@@ -26,6 +37,15 @@ export interface PngExportOptions {
   mediaLibrary?: MediaLibrary;
   maxLibraryImageBytes?: number;
   encodeLibraryImage?: LibraryImageEncoder;
+}
+
+export function rasterScale(request: Pick<PngExportRequest, "scale" | "dpi">): number {
+  if (request.scale !== undefined && request.dpi !== undefined) {
+    throw new TypeError("Provide either scale or dpi, not both.");
+  }
+  const scale = request.scale ?? (request.dpi === undefined ? 1 : request.dpi / SCREEN_DPI);
+  if (!Number.isFinite(scale) || scale <= 0) throw new TypeError("Raster scale must be positive.");
+  return scale;
 }
 
 /** The service's base URL must be an absolute http or https URL. */
@@ -48,14 +68,20 @@ export async function requestPngExport(
   request: PngExportRequest,
   options: PngExportOptions = {},
 ): Promise<Blob> {
-  const document = await embedLibraryImages(request.document, options);
+  const scale = rasterScale(request);
+  const document = await embedLibraryImages(request.document, options, scale);
   const base = parseServiceUrl(serviceUrl);
   const doFetch = options.fetch ?? globalThis.fetch;
   const endpoint = new URL("render", base.href.endsWith("/") ? base.href : `${base.href}/`);
+  const body: Record<string, unknown> = { document, values: request.values ?? {} };
+  if (request.format !== undefined) body.format = request.format;
+  if (request.quality !== undefined) body.quality = request.quality;
+  if (request.scale !== undefined) body.scale = request.scale;
+  if (request.dpi !== undefined) body.dpi = request.dpi;
   const response = await doFetch(endpoint.href, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ document, values: request.values ?? {} }),
+    body: JSON.stringify(body),
     signal: options.signal,
   });
   if (!response.ok) {
@@ -69,13 +95,17 @@ export async function requestPngExport(
     throw new Error(message);
   }
   const blob = await response.blob();
-  return blob.type === "image/png" ? blob : new Blob([blob], { type: "image/png" });
+  const format = request.format ?? "png";
+  const mimeType = format === "jpeg" ? "image/jpeg" : `image/${format}`;
+  return blob.type === mimeType ? blob : new Blob([blob], { type: mimeType });
 }
 
 export async function embedLibraryImages(
   document: GraphicsDocument,
   options: Pick<PngExportOptions, "mediaLibrary" | "maxLibraryImageBytes" | "encodeLibraryImage">,
+  scale = 1,
 ): Promise<GraphicsDocument> {
+  if (!Number.isFinite(scale) || scale <= 0) throw new TypeError("Raster scale must be positive.");
   const libraryAssets = new Map(
     (document.assets ?? [])
       .filter(
@@ -115,15 +145,17 @@ export async function embedLibraryImages(
       blob = options.mediaLibrary.fetchAsset(libraryId);
       blobs.set(libraryId, blob);
     }
-    const key = `${libraryId}:${Math.max(1, layer.width)}x${Math.max(1, layer.height)}`;
+    const scaledWidth = Math.max(1, Math.round(layer.width * scale));
+    const scaledHeight = Math.max(1, Math.round(layer.height * scale));
+    const key = `${libraryId}:${scaledWidth}x${scaledHeight}`;
     let dataUrl = encoded.get(key);
     if (!dataUrl) {
       dataUrl = blob.then(image =>
         encode(
           image,
           {
-            width: Math.min(document.width, Math.max(1, Math.round(layer.width))),
-            height: Math.min(document.height, Math.max(1, Math.round(layer.height))),
+            width: Math.min(Math.max(1, Math.round(document.width * scale)), scaledWidth),
+            height: Math.min(Math.max(1, Math.round(document.height * scale)), scaledHeight),
           },
           maxBytes,
         ),

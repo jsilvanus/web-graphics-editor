@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  brandFontCss,
   createMediaLibraryClient,
   mediaLibraryAssetToGraphicsAsset,
   parseMediaLibraryUrl,
+  resolveBrandFontFamilies,
+  resolveBrandFontFamily,
 } from "./media-library";
 
 const asset = {
@@ -72,6 +75,84 @@ describe("media library client", () => {
     });
     await expect(client.listAssets()).rejects.toThrow("signed-in Tunnus");
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("uploads an asset as multipart data with the person's bearer token", async () => {
+    const fetchMock = vi.fn(async (_url: URL | RequestInfo, init?: RequestInit) => {
+      const form = init?.body;
+      expect(form).toBeInstanceOf(FormData);
+      expect((form as FormData).get("title")).toBe("Choir portrait");
+      expect((form as FormData).get("kind")).toBe("photo");
+      expect((form as FormData).get("collectionId")).toBe("choir");
+      expect((form as FormData).getAll("tags")).toEqual(["choir", "sunday"]);
+      const uploaded = (form as FormData).get("file") as File;
+      expect(uploaded.name).toBe("choir.png");
+      expect(uploaded.type).toBe("image/png");
+      expect(init?.headers).toEqual({
+        Accept: "application/json",
+        Authorization: "Bearer person-token",
+      });
+      return json(asset);
+    });
+    const fetcher = fetchMock as unknown as typeof fetch;
+    const client = createMediaLibraryClient({
+      baseUrl: "https://library.example.test/tenant",
+      getAccessToken: () => "person-token",
+      fetch: fetcher,
+    });
+
+    const uploaded = await client.uploadAsset(new Blob(["png"], { type: "image/png" }), {
+      title: "Choir portrait",
+      fileName: "choir.png",
+      kind: "photo",
+      collectionId: "choir",
+      tags: ["choir", "sunday"],
+    });
+
+    expect(uploaded.id).toBe("asset-1");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe("https://library.example.test/tenant/api/v1/assets");
+    expect(init?.method).toBe("POST");
+  });
+
+  it.each([
+    [401, "authentication expired"],
+    [403, "Permission denied"],
+    [503, "service is unavailable"],
+  ])("reports clear upload errors for status %i", async (status, expected) => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ message: "denied" }), { status }));
+    const client = createMediaLibraryClient({
+      baseUrl: "https://library.example.test",
+      getAccessToken: () => "person-token",
+      fetch: fetcher as unknown as typeof fetch,
+    });
+
+    await expect(
+      client.uploadAsset({
+        file: new Blob(["png"], { type: "image/png" }),
+        fileName: "image.png",
+      }),
+    ).rejects.toThrow(expected);
+  });
+
+  it("resolves de-duplicated brand font families and CSS variables by role", () => {
+    const kit = {
+      id: "brand",
+      name: "Parish",
+      primaryColors: ["#123456"],
+      assets: [],
+      fonts: [
+        { name: "Martti Display", family: "Martti", style: "display" },
+        { name: "Martti Body", family: "Martti", style: "body" },
+        { name: "Aptos Body", family: "Aptos", style: "caption" },
+      ],
+    };
+
+    expect(resolveBrandFontFamilies(kit)).toEqual(["Martti", "Aptos"]);
+    expect(resolveBrandFontFamily(kit, "BODY")).toBe("Martti");
+    expect(resolveBrandFontFamily(kit, "missing")).toBeUndefined();
+    expect(brandFontCss(kit)).toContain('--brand-font-1: "Martti", sans-serif;');
   });
 
   it("maps real library asset fields into an editor asset", () => {

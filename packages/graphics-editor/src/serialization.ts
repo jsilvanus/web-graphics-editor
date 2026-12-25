@@ -28,9 +28,7 @@ export function deserializeGraphicsDocument(input: string | SerializedDocument):
     pages: Array.isArray(value.pages)
       ? value.pages.map(page => ({
           ...page,
-          layers: Array.isArray(page.layers)
-            ? (page.layers as SerializedLayer[]).map(normalizeLayer)
-            : [],
+          layers: Array.isArray(page.layers) ? (page.layers as SerializedLayer[]).map(normalizeLayer) : [],
         }))
       : undefined,
     print: value.print,

@@ -117,7 +117,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 #### Lane I — Infra & Render Deploy (Phase 0)
 
-- [ ] **I1. Containerize `apps/render-service` & write deploy/font-policy docs**
+- [x] **I1. Containerize `apps/render-service` & write deploy/font-policy docs**
   - **Goal:** Make `apps/render-service` production-deployable (D3) with runtime mounts for church fonts (D4) and `u2netp.onnx`.
   - **Scope:**
     - Add `apps/render-service/Dockerfile` (Node 24 + Playwright Chromium + FFmpeg, non-root user, `/health` healthcheck, no bundled fonts or ONNX model).
@@ -131,7 +131,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 #### Lane U — Canva UX, Multi-Platform Presets & Brand UI (Phase 1)
 
-- [ ] **U1. Multi-platform Social, Projector, Presentation, Signage & Print presets + `DocumentSettingsPanel`**
+- [x] **U1. Multi-platform Social, Projector, Presentation, Signage & Print presets + `DocumentSettingsPanel`**
   - **Goal:** Let users pick or edit document dimensions (`width`, `height`, `background`, `print` spec) using church-tailored presets grouped by output channel.
   - **Scope:**
     - `presets.ts` categories:
@@ -145,7 +145,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
   - **Dependencies:** G0.
   - **Done when:** Unit tests validate all preset pixel/mm conversions and `DocumentSettingsPanel` emits updated document patches.
 
-- [ ] **U2. `BrandKitPanel` & `BrandColorPicker`**
+- [x] **U2. `BrandKitPanel` & `BrandColorPicker`**
   - **Goal:** Surface Valopankki Brand Kit (`primaryColors`, `fonts`, `guidelines`, pinned `assets`) in a Canva-style left-rail panel and reusable color swatch picker.
   - **Scope:**
     - `BrandColorPicker.tsx`: Swatches from `MediaLibraryBrandKit.primaryColors` + standard hex color input.
@@ -155,7 +155,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
   - **Dependencies:** G0, U1.
   - **Done when:** Component tests with mocked `MediaLibrary` verify brand colors, fonts, and pinned assets render and invoke callbacks; offline fallback shows alert without throwing.
 
-- [ ] **U3. Searchable `AssetBrowserPanel` (Valopankki photos & collections)**
+- [x] **U3. Searchable `AssetBrowserPanel` (Valopankki photos & collections)**
   - **Goal:** Replace the flat text-only asset list with a Canva-style thumbnail grid supporting search, `kind` filter (`photo | logo | symbol | graphic | badge`), `collectionId` filter (`getCollections()`), pagination, upload trigger, and drag-and-drop payload.
   - **Owned files:** `packages/graphics-editor/src/components/studio/AssetBrowserPanel.tsx`, `packages/graphics-editor/src/components/studio/AssetBrowserPanel.test.tsx`.
   - **Off-limits:** `GraphicsEditor.tsx`, `ImageProperties.tsx`.
@@ -164,21 +164,21 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 #### Lane C — External API Clients (Phases 1 & 2)
 
-- [ ] **C1. Extend `media-library.ts` with Valopankki asset upload & brand-font CSS loader**
+- [x] **C1. Extend `media-library.ts` with Valopankki asset upload & brand-font CSS loader**
   - **Goal:** Allow uploading new photos directly to Valopankki (`POST /api/v1/assets` multipart with Tunnus Bearer token) and expose a helper to resolve brand kit font families.
   - **Owned files:** `packages/graphics-editor/src/media-library.ts`, `packages/graphics-editor/src/media-library.test.ts`.
   - **Off-limits:** `GraphicsEditor.tsx`, `ImageProperties.tsx`.
   - **Dependencies:** G0.
   - **Done when:** Mocked `fetch` tests cover multipart upload, 401/403/5xx error messages, and brand-font resolution.
 
-- [ ] **C2. SiSSi (`simple-smart-signage`) publish client**
+- [x] **C2. SiSSi (`simple-smart-signage`) publish client**
   - **Goal:** Pure TypeScript client matching `dev/simple-smart-signage/openapi/sissi-v1.yaml`: list writable screens/views (`GET /api/v1/screens`), push PNG/MP4 slide with optional heading/description/link/schedule.
   - **Owned files:** `packages/graphics-editor/src/connectors/sissi.ts`, `packages/graphics-editor/src/connectors/sissi.test.ts`.
   - **Off-limits:** `index.ts` (exported in G1).
   - **Dependencies:** G0.
   - **Done when:** Unit tests with mocked `fetch` cover `listSissiScreens()` and `pushToSissi()`, validating URL parsing, Bearer auth, and error handling.
 
-- [ ] **C3. PiGateway (multi-slide projector push) & PiGraphics (ATEM template import) client**
+- [x] **C3. PiGateway (multi-slide projector push) & PiGraphics (ATEM template import) client**
   - **Goal:** HTTP client supporting both:
     1. **Church projector multi-slide deck push** to PiGateway (`POST /api/v1/canva/push` with ordered slide PNGs + `GET /api/v1/canva/tasks/{taskId}` status polling, matching `simple-canva-utility`'s PiProgram staging contract) with optional use-date/range.
     2. **PiGraphics template import** pairing `wegraToPigraphics()` with `POST /api/v1/graphics/templates/import-canva`.
@@ -189,7 +189,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 #### Lane R — Render Service & Batch Export Enhancements (Phases 1 & 3 Prep)
 
-- [ ] **R1. High-DPI raster export (`scale` / `dpi`), JPEG/WebP output & multi-target/slide batch export client**
+- [x] **R1. High-DPI raster export (`scale` / `dpi`), JPEG/WebP output & multi-target/slide batch export client**
   - **Goal:**
     - Allow `POST /render` to accept optional `format: "png" | "jpeg" | "webp"`, `quality` (1–100), and `scale` (e.g., `2` or `300/96` for print raster), and update `embedLibraryImages()` in `png-export.ts` to scale library images accordingly.
     - Add `packages/graphics-editor/src/batch-export.ts`: renders either (a) all selected **social platform viewports** (using `resolveViewportComposition`) or (b) all **slides/pages** in `document.pages[]` as ordered PNG/JPEG blobs (with progress callback and ZIP bundling helper for multi-platform social packs & projector slide bundles).
@@ -200,7 +200,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 #### Lane H — Standalone Host App `apps/studio` (Phase 1)
 
-- [ ] **H1. Scaffold `apps/studio` workspace with Tunnus OIDC auth**
+- [x] **H1. Scaffold `apps/studio` workspace with Tunnus OIDC auth**
   - **Goal:** Create the internal host app (`apps/studio`: React + Vite frontend + lightweight Node/Fastify BFF) replacing `apps/demo` for real parish staff usage.
   - **Scope:** Tunnus OIDC authorization-code + PKCE sign-in/out, session handling, `/api/me` returning user profile and token bridge for Valopankki/SiEvE/SiSSi/PiGateway, `/health` endpoint.
   - **Owned files:** `apps/studio/**` (new workspace, auto-included by root `"workspaces": ["packages/*", "apps/*"]`).
@@ -208,7 +208,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
   - **Dependencies:** G0 (notes D7).
   - **Done when:** `npm run typecheck && npm test` pass including `apps/studio`, and mocked OIDC login/logout flow tests pass.
 
-- [ ] **H2. `apps/studio` project & template persistence API + Template Gallery UI**
+- [x] **H2. `apps/studio` project & template persistence API + Template Gallery UI**
   - **Goal:** Save, load, duplicate, delete, and organize `.wegra`/JSON projects and shared parish templates in PostgreSQL (PGlite in dev/tests) + S3/local thumbnail storage.
   - **Scope:** REST API (`/api/projects`, `/api/templates`, `/api/folders`), Home screen with "Create New" preset cards across all 6 categories (**Social Media**, **Church Projector Slides**, **Internal Presentation**, **Infoscreen**, **Poster / Leaflet**, **Monthly Newspaper**), recent projects grid, and shared template gallery.
   - **Owned files:** `apps/studio/**`.

@@ -1,0 +1,15 @@
+.git
+.github
+.DS_Store
+**/.DS_Store
+**/node_modules
+**/dist
+**/coverage
+**/playwright-report
+**/test-results
+**/*.log
+apps/demo
+apps/studio
+docs
+README.md
+TODO.md

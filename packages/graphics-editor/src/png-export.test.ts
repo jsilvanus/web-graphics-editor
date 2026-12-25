@@ -50,6 +50,31 @@ describe("requestPngExport", () => {
     expect(calls[0]!.url).toBe("https://host.test/graphics/render");
   });
 
+  it("passes raster format, quality and scale and returns its MIME type", async () => {
+    const webpBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46]);
+    const { fn, calls } = fakeFetch(
+      () => new Response(webpBytes, { status: 200, headers: { "content-type": "image/webp" } }),
+    );
+    const blob = await requestPngExport(
+      "http://render.test",
+      {
+        document: baseDocument(),
+        format: "webp",
+        quality: 80,
+        scale: 2,
+      },
+      { fetch: fn },
+    );
+    expect(blob.type).toBe("image/webp");
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({
+      document: baseDocument(),
+      values: {},
+      format: "webp",
+      quality: 80,
+      scale: 2,
+    });
+  });
+
   it("throws the service's error message on failure", async () => {
     const { fn } = fakeFetch(
       () => new Response(JSON.stringify({ error: "request body too large" }), { status: 413 }),
@@ -121,6 +146,50 @@ describe("requestPngExport", () => {
     const sent = JSON.parse(String(calls[0]!.init.body)) as { document: GraphicsDocument };
     expect(sent.document.layers[0]?.src).toBe("data:image/webp;base64,dGlueQ==");
     expect(sent.document.assets?.[0]?.url).toBe("data:image/webp;base64,dGlueQ==");
+  });
+
+  it("scales embedded library-image dimensions for high-DPI output", async () => {
+    const image = new Blob([new Uint8Array(20)], { type: "image/png" });
+    const document: GraphicsDocument = {
+      ...baseDocument(),
+      width: 320,
+      height: 180,
+      assets: [
+        {
+          id: "photo",
+          name: "Photo",
+          type: "image",
+          url: "https://library.example.test/photo",
+          metadata: { source: "media-library", mediaLibraryAssetId: "photo" },
+        },
+      ],
+      layers: [
+        {
+          id: "photo-layer",
+          type: "image",
+          x: 0,
+          y: 0,
+          width: 120,
+          height: 80,
+          assetId: "photo",
+          src: "https://library.example.test/photo",
+        },
+      ],
+    };
+    const encodeLibraryImage = vi.fn(async () => "data:image/webp;base64,eA==");
+    const { fn } = fakeFetch(() => new Response(pngBytes));
+    await requestPngExport(
+      "http://render.test",
+      { document, dpi: 192 },
+      {
+        fetch: fn,
+        mediaLibrary: {
+          fetchAsset: vi.fn(async () => image),
+        } as unknown as MediaLibrary,
+        encodeLibraryImage,
+      },
+    );
+    expect(encodeLibraryImage).toHaveBeenCalledWith(image, { width: 240, height: 160 }, 5_000_000);
   });
 
   it("does not send a remote library URL when the library is unavailable", async () => {

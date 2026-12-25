@@ -23,7 +23,7 @@ import { createServer } from "node:http";
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, basename } from "node:path";
 import { documentToHtml, fontFamiliesOf, missingRequiredFields, oversizedImage } from "./html.mjs";
-import { launchBrowser, renderPng } from "./render.mjs";
+import { launchBrowser, renderImage } from "./render.mjs";
 import { DEFAULT_FPS, MAX_FPS, renderVideo } from "./video.mjs";
 import { createCutoutProcessor } from "./cutout.mjs";
 
@@ -122,6 +122,8 @@ export function createRenderServer({
   // The whole request, images included. Each embedded image has its own cap.
   const maxBody = readLimit(env, "RENDER_MAX_BODY_BYTES", 20_000_000);
   const maxImageBytes = readLimit(env, "RENDER_MAX_IMAGE_BYTES", 5_000_000);
+  const maxOutputPixels = readLimit(env, "RENDER_MAX_OUTPUT_PIXELS", 50_000_000);
+  const maxScale = Math.min(readLimit(env, "RENDER_MAX_SCALE", 8), 16);
   const timeoutMs = readLimit(env, "RENDER_TIMEOUT_MS", 15_000);
   const videoTimeoutMs = readLimit(env, "RENDER_VIDEO_TIMEOUT_MS", 300_000);
   const videoMaxSeconds = readLimit(env, "RENDER_VIDEO_MAX_SECONDS", 30);
@@ -222,24 +224,51 @@ export function createRenderServer({
       const doc = input?.document;
       const values = input?.values ?? {};
       if (!doc || typeof doc !== "object" || typeof values !== "object") {
-        return sendJson(res, 400, { error: "expected { document, values? }" });
+        return sendJson(res, 400, {
+          error: "expected { document, values?, format?, quality?, scale?, dpi? }",
+        });
       }
+      const format = input.format ?? "png";
+      if (!["png", "jpeg", "webp"].includes(format))
+        return sendJson(res, 400, { error: 'format must be "png", "jpeg", or "webp"' });
+      const quality = input.quality ?? 92;
+      if (!Number.isInteger(quality) || quality < 1 || quality > 100)
+        return sendJson(res, 400, { error: "quality must be an integer from 1 to 100" });
+      if (input.scale !== undefined && input.dpi !== undefined)
+        return sendJson(res, 400, { error: "provide either scale or dpi, not both" });
+      const scale = input.scale ?? (input.dpi === undefined ? 1 : Number(input.dpi) / 96);
+      if (!Number.isFinite(scale) || scale <= 0 || scale > maxScale)
+        return sendJson(res, 400, { error: `scale must be above 0 and at most ${maxScale}` });
+      const width = Number(doc.width);
+      const height = Number(doc.height);
+      if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0)
+        return sendJson(res, 400, { error: "document width and height must be positive numbers" });
+      const outputWidth = Math.max(1, Math.round(width * scale));
+      const outputHeight = Math.max(1, Math.round(height * scale));
+      if (outputWidth * outputHeight > maxOutputPixels)
+        return sendJson(res, 413, {
+          error: `rendered image exceeds the ${maxOutputPixels} pixel limit`,
+        });
       const tooBig = oversizedImage(doc, maxImageBytes);
       if (tooBig) return sendJson(res, 413, { error: tooBig });
       const missing = missingRequiredFields(doc, values);
       if (missing.length) return sendJson(res, 422, { error: `required field "${missing[0]}" is empty` });
       const html = documentToHtml(doc, { values, fontFaces: faces });
-      const png = await limit(async () => {
+      const image = await limit(async () => {
         const b = await getBrowser();
-        return renderPng(b, html, {
-          width: Number(doc.width),
-          height: Number(doc.height),
+        return renderImage(b, html, {
+          width,
+          height,
+          format,
+          quality,
+          scale,
           timeoutMs,
           families: fontFamiliesOf(doc),
         });
       });
-      res.writeHead(200, { "content-type": "image/png", "content-length": png.length });
-      res.end(png);
+      const mimeType = format === "jpeg" ? "image/jpeg" : `image/${format}`;
+      res.writeHead(200, { "content-type": mimeType, "content-length": image.length });
+      res.end(image);
     } catch (error) {
       const status = error.status ?? (error instanceof TypeError ? 400 : 500);
       sendJson(res, status, { error: status === 500 ? "render failed" : error.message });

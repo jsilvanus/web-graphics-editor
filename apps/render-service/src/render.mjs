@@ -80,13 +80,67 @@ export async function fitTextLayers(page) {
   });
 }
 
+async function captureStage(page, { format, quality, scale, timeoutMs }) {
+  const stage = page.locator("#stage");
+  await stage.waitFor({ state: "visible", timeout: timeoutMs });
+  const bounds = await stage.boundingBox();
+  if (!bounds) throw new Error("rendered document has no stage");
+  const session = await page.context().newCDPSession(page);
+  try {
+    const parameters = {
+      format,
+      clip: {
+        x: bounds.x,
+        y: bounds.y,
+        width: bounds.width,
+        height: bounds.height,
+        scale,
+      },
+      captureBeyondViewport: true,
+      fromSurface: true,
+    };
+    if (format !== "png") parameters.quality = quality;
+    const result = await session.send("Page.captureScreenshot", parameters);
+    return Buffer.from(result.data, "base64");
+  } finally {
+    await session.detach();
+  }
+}
+
+async function findMissingFonts(page, families) {
+  return page.evaluate(names => {
+    // Browser-side. A family is available when text in it measures differently from every
+    // generic family; embedded faces (@font-face) count as available once loaded.
+    const loaded = [...document.fonts]
+      .filter(face => face.status === "loaded")
+      .map(face => face.family.replace(/["']/g, ""));
+    const ctx = document.createElement("canvas").getContext("2d");
+    const sample = "mmmmmmmmmmlli WWWW 0123456789";
+    const measure = family => {
+      ctx.font = `72px ${family}`;
+      return ctx.measureText(sample).width;
+    };
+    // A name that cannot exist measures as the browser's fallback. A requested family that
+    // measures the same as that fallback is missing; any other width means the browser found it.
+    const fallback = measure('"__no_such_font_for_render_check__"');
+    return names.filter(name => {
+      if (loaded.includes(name)) return false;
+      return Math.abs(measure(`"${name}"`) - fallback) < 0.5;
+    });
+  }, families);
+}
+
 /**
- * Renders one HTML page at width x height to a PNG buffer.
+ * Renders one HTML page at width x height to a raster buffer.
  * `families` are the named fonts the document uses; any that the browser cannot
  * find (and that are not embedded) fail the render instead of falling back silently.
- * Fails with a timeout error when the page takes longer than `timeoutMs`.
+ * `scale` controls the browser device scale factor and therefore the output dimensions.
  */
-export async function renderPng(browser, html, { width, height, timeoutMs = 15000, families = [] }) {
+export async function renderImage(
+  browser,
+  html,
+  { width, height, format = "png", quality = 92, scale = 1, timeoutMs = 15000, families = [] },
+) {
   const context = await browser.newContext({
     viewport: { width, height },
     deviceScaleFactor: 1,
@@ -98,32 +152,18 @@ export async function renderPng(browser, html, { width, height, timeoutMs = 1500
     page.setDefaultTimeout(timeoutMs);
     await page.setContent(html, { waitUntil: "load", timeout: timeoutMs });
     await page.evaluate(() => document.fonts.ready);
-    const missing = await page.evaluate(names => {
-      // Browser-side. A family is available when text in it measures differently from every
-      // generic family; embedded faces (@font-face) count as available once loaded.
-      const loaded = [...document.fonts]
-        .filter(face => face.status === "loaded")
-        .map(face => face.family.replace(/["']/g, ""));
-      const ctx = document.createElement("canvas").getContext("2d");
-      const sample = "mmmmmmmmmmlli WWWW 0123456789";
-      const measure = family => {
-        ctx.font = `72px ${family}`;
-        return ctx.measureText(sample).width;
-      };
-      // A name that cannot exist measures as the browser's fallback. A requested family that
-      // measures the same as that fallback is missing; any other width means the browser found it.
-      const fallback = measure('"__no_such_font_for_render_check__"');
-      return names.filter(name => {
-        if (loaded.includes(name)) return false;
-        return Math.abs(measure(`"${name}"`) - fallback) < 0.5;
-      });
-    }, families);
+    const missing = await findMissingFonts(page, families);
     if (missing.length) throw new MissingFontError(missing);
     await fitTextLayers(page);
-    return await page.locator("#stage").screenshot({ type: "png", timeout: timeoutMs });
+    return await captureStage(page, { format, quality, scale, timeoutMs });
   } finally {
     await context.close();
   }
+}
+
+/** Backward-compatible PNG-only entry point. */
+export async function renderPng(browser, html, options) {
+  return renderImage(browser, html, { ...options, format: "png" });
 }
 
 /**
@@ -134,19 +174,7 @@ export async function renderJpegFrame(page, html, { families = [], timeoutMs = 1
   await page.setContent(html, { waitUntil: "load", timeout: timeoutMs });
   await page.evaluate(() => document.fonts.ready);
   if (families.length) {
-    const missing = await page.evaluate(names => {
-      const loaded = [...document.fonts]
-        .filter(face => face.status === "loaded")
-        .map(face => face.family.replace(/["']/g, ""));
-      const ctx = document.createElement("canvas").getContext("2d");
-      const sample = "mmmmmmmmmmlli WWWW 0123456789";
-      const measure = family => {
-        ctx.font = `72px ${family}`;
-        return ctx.measureText(sample).width;
-      };
-      const fallback = measure('"__no_such_font_for_render_check__"');
-      return names.filter(name => !loaded.includes(name) && Math.abs(measure(`"${name}"`) - fallback) < 0.5);
-    }, families);
+    const missing = await findMissingFonts(page, families);
     if (missing.length) throw new MissingFontError(missing);
   }
   await fitTextLayers(page);

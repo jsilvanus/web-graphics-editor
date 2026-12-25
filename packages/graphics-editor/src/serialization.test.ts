@@ -50,7 +50,14 @@ describe("document serialization", () => {
   it("round-trips pages, print spec, viewport metadata, and event-list layers", () => {
     const doc = baseDocument();
     doc.viewports = [
-      { id: "ig-square", name: "IG Square", width: 1080, height: 1080, platform: "instagram", category: "social" },
+      {
+        id: "ig-square",
+        name: "IG Square",
+        width: 1080,
+        height: 1080,
+        platform: "instagram",
+        category: "social",
+      },
     ];
     doc.print = {
       unit: "mm",
