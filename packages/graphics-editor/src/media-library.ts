@@ -53,6 +53,7 @@ export interface MediaLibraryBrandFont {
   name: string;
   family: string;
   style: string;
+  cssUrl?: string;
 }
 
 export interface MediaLibraryBrandKit {
@@ -97,6 +98,21 @@ export interface MediaLibraryAssetQuery {
   limit?: number;
 }
 
+export interface MediaLibraryAssetUploadMetadata {
+  fileName?: string;
+  title?: string;
+  description?: string;
+  kind?: MediaLibraryAsset["kind"];
+  tags?: string[];
+  collectionId?: string;
+  isBrandAsset?: boolean;
+  photographer?: string;
+}
+
+export interface MediaLibraryAssetUploadRequest extends MediaLibraryAssetUploadMetadata {
+  file: Blob;
+}
+
 export interface MediaLibrary {
   toGraphicsAsset(asset: MediaLibraryAsset): GraphicsAsset;
   getBrandKit(): Promise<MediaLibraryBrandKit>;
@@ -104,6 +120,13 @@ export interface MediaLibrary {
   getAsset(id: string): Promise<MediaLibraryAsset>;
   getCollections(): Promise<MediaLibraryCollection[]>;
   fetchAsset(id: string): Promise<Blob>;
+  uploadAsset?(file: Blob, metadata?: MediaLibraryAssetUploadMetadata): Promise<MediaLibraryAsset>;
+  uploadAsset?(request: MediaLibraryAssetUploadRequest): Promise<MediaLibraryAsset>;
+}
+
+export interface MediaLibraryClient extends MediaLibrary {
+  uploadAsset(file: Blob, metadata?: MediaLibraryAssetUploadMetadata): Promise<MediaLibraryAsset>;
+  uploadAsset(request: MediaLibraryAssetUploadRequest): Promise<MediaLibraryAsset>;
 }
 
 export interface MediaLibraryClientOptions {
@@ -135,7 +158,7 @@ export function parseMediaLibraryUrl(baseUrl: string): URL {
   return url;
 }
 
-export function createMediaLibraryClient(options: MediaLibraryClientOptions): MediaLibrary {
+export function createMediaLibraryClient(options: MediaLibraryClientOptions): MediaLibraryClient {
   const base = parseMediaLibraryUrl(options.baseUrl);
   const doFetch = options.fetch ?? globalThis.fetch;
 
@@ -144,16 +167,21 @@ export function createMediaLibraryClient(options: MediaLibraryClientOptions): Me
     return new URL(path.replace(/^\//, ""), root);
   };
 
-  const request = async <T>(path: string): Promise<T> => {
+  const accessToken = async () => {
     const accessToken = await options.getAccessToken();
     if (!accessToken) throw new Error("The media library requires a signed-in Tunnus account.");
+    return accessToken;
+  };
+
+  const request = async <T>(path: string): Promise<T> => {
+    const token = await accessToken();
     let response: Response;
     try {
       response = await doFetch(endpoint(path), {
         credentials: "omit",
         headers: {
           Accept: "application/json",
-          Authorization: `Bearer ${accessToken}`,
+          Authorization: `Bearer ${token}`,
         },
       });
     } catch (error) {
@@ -162,20 +190,56 @@ export function createMediaLibraryClient(options: MediaLibraryClientOptions): Me
       );
     }
     if (!response.ok) {
-      let message = `media library request failed with status ${response.status}`;
-      try {
-        const body = (await response.json()) as { message?: unknown; error?: unknown };
-        if (typeof body.message === "string") message = body.message;
-        else if (typeof body.error === "string") message = body.error;
-      } catch {
-        // Keep the status message when the response is not JSON.
-      }
-      throw new MediaLibraryRequestError(response.status, message);
+      await throwRequestError(response);
     }
     return (await response.json()) as T;
   };
 
   const getAsset = (id: string) => request<MediaLibraryAsset>(`api/v1/assets/${encodeURIComponent(id)}`);
+  const uploadAsset = async (
+    fileOrRequest: Blob | MediaLibraryAssetUploadRequest,
+    metadata: MediaLibraryAssetUploadMetadata = {},
+  ): Promise<MediaLibraryAsset> => {
+    const input: MediaLibraryAssetUploadRequest =
+      fileOrRequest instanceof Blob ? { file: fileOrRequest, ...metadata } : fileOrRequest;
+    if (input.file.size === 0) throw new Error("The media library cannot upload an empty file.");
+
+    const token = await accessToken();
+    const form = new FormData();
+    form.append(
+      "file",
+      input.file,
+      input.fileName ?? ("name" in input.file ? String(input.file.name) : undefined) ?? "upload",
+    );
+    appendFormValue(form, "title", input.title);
+    appendFormValue(form, "description", input.description);
+    appendFormValue(form, "kind", input.kind);
+    appendFormValue(form, "collectionId", input.collectionId);
+    appendFormValue(form, "photographer", input.photographer);
+    if (input.isBrandAsset !== undefined) form.append("isBrandAsset", String(input.isBrandAsset));
+    if (input.tags?.length) for (const tag of input.tags) form.append("tags", tag);
+
+    let response: Response;
+    try {
+      response = await doFetch(endpoint("api/v1/assets"), {
+        method: "POST",
+        credentials: "omit",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: form,
+      });
+    } catch (error) {
+      throw new Error(
+        `The media upload could not reach the media library: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+    if (!response.ok) await throwRequestError(response, true);
+    return (await response.json()) as MediaLibraryAsset;
+  };
 
   return {
     toGraphicsAsset: asset => mediaLibraryAssetToGraphicsAsset(asset, options.baseUrl),
@@ -191,6 +255,7 @@ export function createMediaLibraryClient(options: MediaLibraryClientOptions): Me
     },
     getAsset,
     getCollections: () => request<MediaLibraryCollection[]>("api/v1/collections"),
+    uploadAsset,
     fetchAsset: async id => {
       const asset = await getAsset(id);
       if (!asset.originalDownloadUrl) {
@@ -212,15 +277,14 @@ export function createMediaLibraryClient(options: MediaLibraryClientOptions): Me
   };
 
   async function requestAtUrl<T>(url: URL): Promise<T> {
-    const accessToken = await options.getAccessToken();
-    if (!accessToken) throw new Error("The media library requires a signed-in Tunnus account.");
+    const token = await accessToken();
     let response: Response;
     try {
       response = await doFetch(url, {
         credentials: "omit",
         headers: {
           Accept: "application/json",
-          Authorization: `Bearer ${accessToken}`,
+          Authorization: `Bearer ${token}`,
         },
       });
     } catch (error) {
@@ -229,13 +293,56 @@ export function createMediaLibraryClient(options: MediaLibraryClientOptions): Me
       );
     }
     if (!response.ok) {
-      throw new MediaLibraryRequestError(
-        response.status,
-        `media library request failed with status ${response.status}`,
-      );
+      await throwRequestError(response);
     }
     return (await response.json()) as T;
   }
+}
+
+function appendFormValue(form: FormData, name: string, value: string | undefined) {
+  if (value !== undefined && value !== "") form.append(name, value);
+}
+
+async function throwRequestError(response: Response, upload = false): Promise<never> {
+  const fallback = `${upload ? "media library upload" : "media library request"} failed with status ${
+    response.status
+  }`;
+  let message = fallback;
+  try {
+    const body = (await response.json()) as { message?: unknown; error?: unknown };
+    if (typeof body.message === "string") message = body.message;
+    else if (typeof body.error === "string") message = body.error;
+  } catch {
+    // Keep a clear status-based message when the response is not JSON.
+  }
+
+  if (response.status === 401) {
+    message = `Media library authentication expired or is invalid (status 401): ${message}`;
+  } else if (response.status === 403) {
+    message = `Permission denied by the media library (status 403): ${message}`;
+  } else if (response.status >= 500) {
+    message = `The media library service is unavailable (status ${response.status}): ${message}`;
+  }
+  throw new MediaLibraryRequestError(response.status, message);
+}
+
+export function resolveBrandFontFamilies(brandKit: MediaLibraryBrandKit): string[] {
+  return [...new Set(brandKit.fonts.map(font => font.family.trim()).filter(Boolean))];
+}
+
+export const resolveMediaLibraryBrandFontFamilies = resolveBrandFontFamilies;
+
+export function resolveBrandFontFamily(brandKit: MediaLibraryBrandKit, style: string): string | undefined {
+  const normalisedStyle = style.trim().toLocaleLowerCase();
+  return brandKit.fonts.find(font => font.style.trim().toLocaleLowerCase() === normalisedStyle)?.family;
+}
+
+export function brandFontCss(brandKit: MediaLibraryBrandKit): string {
+  const declarations = resolveBrandFontFamilies(brandKit).map((family, index) => {
+    const escaped = family.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+    return `--brand-font-${index + 1}: "${escaped}", sans-serif;`;
+  });
+  return declarations.join("\n");
 }
 
 export function mediaLibraryAssetToGraphicsAsset(asset: MediaLibraryAsset, baseUrl: string): GraphicsAsset {
