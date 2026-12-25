@@ -16,7 +16,9 @@
     "node": ">=20"
   },
   "dependencies": {
+    "esbuild": "0.28.2",
+    "onnxruntime-node": "1.31.1",
     "playwright-core": "1.56.1",
-    "esbuild": "0.28.2"
+    "pngjs": "7.0.0"
   }
 }

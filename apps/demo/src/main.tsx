@@ -141,6 +141,7 @@ function App() {
               mediaLibrary={mediaLibrary}
               onMediaLibraryStatusChange={onMediaLibraryStatusChange}
               onUploadAsset={uploadDemoImage}
+              backgroundRemovalUrl={import.meta.env.VITE_RENDER_URL ?? ""}
               onChange={setDocument}
             />
           </FillInPreviewContext.Provider>

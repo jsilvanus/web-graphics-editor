@@ -50,6 +50,8 @@ export {
   viewportOverride,
 } from "./presentation";
 export type { ResolvedLayer, ResolvedComposition, ResolvedScene } from "./presentation";
+export { removeImageBackground } from "./background-removal";
+export type { BackgroundRemovalFetch } from "./background-removal";
 export {
   evaluateComposition,
   evaluateCompositionAtTime,

@@ -108,10 +108,11 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
 
 ### Background removal
 
-- [ ] **11. Background removal.** The render service removes the background of an image and returns a PNG with transparent pixels where the background was. The editor calls it from the image panel and shows the result.
+- [x] **11. Background removal.** The render service removes the background of an image and returns a PNG with transparent pixels where the background was. The editor calls it from the image panel and shows the result.
   - Decision D1 is made: the render-service host.
   - Files: `apps/render-service/src/` (new module and route `POST /cutout`), `apps/render-service/test/` (new test file), `packages/graphics-editor/src/background-removal.ts` (client, new file), and one line in `packages/graphics-editor/src/components/properties/ImageProperties.tsx`, added last in the file. Bite 11 starts after bites 3, 13 and 15 are merged, because it edits `ImageProperties.tsx`.
   - Model: pick one whose licence allows use in a church's own tools. Read the licence text before adding it, and write the model name, version and licence in this bite in the same commit that adds it. The model file is not stored in git. The service loads it from a path set in configuration.
+  - Selected model: **U²-Net portable (`u2netp.onnx`) — rembg release v0.0.0 — Apache License 2.0**. The original U-2-Net Apache-2.0 licence text was read before implementation; the model is loaded from `CUTOUT_MODEL_PATH` and is not stored in git.
   - Depends on: a licence-checked model (see Files and Model above).
   - Done when: a test posts a PNG with a plain background to `POST /cutout` and gets a PNG whose background pixels are transparent. A test with the service's model path unset returns a clear error. The editor button works in the demo, and the export shows the same result.
 
