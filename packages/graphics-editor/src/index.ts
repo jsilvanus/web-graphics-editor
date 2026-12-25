@@ -38,6 +38,12 @@ export type {
   OutputBackgroundMode,
   OutputTransition,
   OutputTransitionType,
+  OutputCategory,
+  PrintColorProfile,
+  PrintSpec,
+  DocumentPage,
+  EventItem,
+  EditorMode,
 } from "./types";
 export {
   resolveComposition,

@@ -16,11 +16,25 @@ export function deserializeGraphicsDocument(input: string | SerializedDocument):
   if (!value || typeof value !== "object") throw new Error("Invalid graphics document");
   if (!Number.isFinite(value.width) || !Number.isFinite(value.height) || !Array.isArray(value.layers))
     throw new Error("Invalid graphics document shape");
-  const document = {
+  const normalizeLayer = (layer: SerializedLayer): Layer => ({
+    ...layer,
+    type: layer.type === "rect" ? "rectangle" : layer.type,
+  });
+  const document: GraphicsDocument = {
     width: value.width,
     height: value.height,
     background: value.background,
-    layers: value.layers.map(layer => ({ ...layer, type: layer.type === "rect" ? "rectangle" : layer.type })),
+    layers: value.layers.map(normalizeLayer),
+    pages: Array.isArray(value.pages)
+      ? value.pages.map(page => ({
+          ...page,
+          layers: Array.isArray(page.layers)
+            ? (page.layers as SerializedLayer[]).map(normalizeLayer)
+            : [],
+        }))
+      : undefined,
+    print: value.print,
+    fields: value.fields,
     compositions: value.compositions,
     viewports: value.viewports,
     timeline: value.timeline,

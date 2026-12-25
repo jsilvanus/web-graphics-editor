@@ -47,4 +47,49 @@ describe("document serialization", () => {
     );
     expect(() => deserializeGraphicsDocument("null")).toThrow("Invalid graphics document");
   });
+  it("round-trips pages, print spec, viewport metadata, and event-list layers", () => {
+    const doc = baseDocument();
+    doc.viewports = [
+      { id: "ig-square", name: "IG Square", width: 1080, height: 1080, platform: "instagram", category: "social" },
+    ];
+    doc.print = {
+      unit: "mm",
+      dpi: 200,
+      bleedMm: 0,
+      marginMm: 10,
+      fold: "none",
+      colorProfile: "cmyk",
+      iccProfile: "WAN-IFRAnewspaper26v5",
+      pureBlackText: true,
+      maxTacPercent: 240,
+    };
+    doc.pages = [
+      {
+        id: "slide-1",
+        name: "Opening Slide",
+        kind: "slide",
+        speakerNotes: "Welcome congregation",
+        layers: [
+          {
+            id: "events-1",
+            type: "event-list",
+            x: 40,
+            y: 40,
+            width: 800,
+            height: 600,
+            columns: 4,
+            columnGap: 16,
+            linkedNextLayerId: "events-2",
+            eventItems: [
+              { id: "ev-1", date: "2026-12-27", time: "10:00", title: "Messu", venue: "Keskuskirkko" },
+            ],
+          },
+        ],
+      },
+    ];
+    const out = deserializeGraphicsDocument(serializeGraphicsDocument(doc));
+    expect(out.viewports).toEqual(doc.viewports);
+    expect(out.print).toEqual(doc.print);
+    expect(out.pages).toEqual(doc.pages);
+  });
 });

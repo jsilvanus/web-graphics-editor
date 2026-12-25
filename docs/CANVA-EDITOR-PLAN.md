@@ -21,15 +21,13 @@ This plan is structured for **parallel multi-agent execution** using disjoint fi
 
 ---
 
-## Open Decisions (Maintainer Input Needed)
+## Decisions (Resolved 2026-12-25)
 
-Tasks that depend on a decision note it explicitly.
-
-- [ ] **D3. Render service host:** Where `apps/render-service` runs (e.g., `vps-1` Docker service behind Traefik or dedicated worker).
-- [ ] **D4. Brand font policy:** Approved church/brand font list and licence record for web serving + `FONT_DIR` mounting.
-- [ ] **D5. Valopankki & S3 CORS:** Add the studio origin to Valopankki's production CORS allowlist and verify S3 presigned URL CORS headers for browser `fetchAsset()`.
-- [ ] **D6. Newspaper print spec:** Exact monthly newspaper ad dimensions (mm), column count, and whether external print shop requires CMYK/PDF-X-1a or accepts RGB PDF with 300 DPI images.
-- [ ] **D7. Studio persistence stack:** Confirm `apps/studio` uses shared PostgreSQL (`<app>_prod`) + VersityGW S3 (`<app>-storage`) + Tunnus OIDC per `riksunsrk` workspace conventions.
+- [x] **D3. Render service host & `fffleet`:** Dedicated worker/host target (may run on `vps-1` initially). Use `dev/fffleet` (`FFFLEET_URL` / `FFFLEET_TOKEN`) for offloading FFmpeg video jobs (with local fallback when `FFFLEET_URL` is unset).
+- [x] **D4. Brand font policy:** **Martti** and **Aptos** — downloaded at deploy/runtime into `FONT_DIR` and the studio font directory, **never** bundled in git.
+- [x] **D5. Valopankki & S3 CORS:** Allowlisting accepted for the studio origin on both Valopankki API and Hetzner S3 / VersityGW presigned URLs.
+- [x] **D6. Newspaper print spec (Aamuposti / Meks):** Runtime-configurable dimensions/columns (not hardcoded; Aamuposti tabloid full-page is typically `254×365 mm`, 0 mm bleed, 200 DPI images). Requires **CMYK PDF** with newspaper ICC profile (e.g., `WAN-IFRAnewspaper26v5`, max TAC 240%) and **100% K-only black (`C0 M0 Y0 K100`)** for black text (no 4-color rich black).
+- [x] **D7. Studio persistence & deploy stack:** PostgreSQL (shared `pg.shared.local` or dedicated), Hetzner S3 (`s3.shared.local` / VersityGW), Tunnus OIDC, and `riksunsrk` two-repo deploy pattern (do not create the deploy repo yet).
 
 ---
 
@@ -99,7 +97,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 ### Wave 0 — Contract Gate
 
-- [ ] **G0. Shared schema & contract extensions (`types.ts`, `index.ts`)**
+- [x] **G0. Shared schema & contract extensions (`types.ts`, `index.ts`)**
   - **Goal:** Define backward-compatible TypeScript types so Waves 1–5 can build against stable contracts without editing `types.ts`.
   - **Scope:**
     - `PrintSpec`: `{ unit: "px" | "mm"; dpi: number; bleedMm?: number; marginMm?: number; fold?: "none" | "bifold" | "trifold"; colorProfile?: "rgb" | "cmyk" }`.

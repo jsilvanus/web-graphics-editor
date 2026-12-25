@@ -24,7 +24,8 @@ export type LayerType =
   | "line"
   | "path"
   | "group"
-  | "3d-view";
+  | "3d-view"
+  | "event-list";
 export type PathCommand =
   | { type: "M" | "L"; x: number; y: number }
   | { type: "H"; x: number }
@@ -57,6 +58,8 @@ export interface Gradient {
   cy?: number;
   stops: GradientStop[];
 }
+export type OutputCategory = "social" | "projector" | "presentation" | "signage" | "print" | "newspaper";
+
 /**
  * A presentation context for compositions (e.g. a landscape broadcast frame or a portrait venue
  * screen). It does not copy content: layers adapt to it through `Layer.viewportOverrides`.
@@ -66,6 +69,9 @@ export interface Viewport {
   name?: string;
   width: number;
   height: number;
+  /** Optional platform identifier (e.g. "instagram-square", "facebook-event"). */
+  platform?: string;
+  category?: OutputCategory;
   /** Compositions this viewport presents; the first is the default. */
   compositionIds?: string[];
   provenance?: Provenance;
@@ -140,9 +146,14 @@ export interface Layer {
   timeOffset?: number;
   playbackRate?: number;
   loop?: boolean;
+  eventItems?: EventItem[];
+  columns?: number;
+  columnGap?: number;
+  linkedNextLayerId?: string;
   viewportOverrides?: Record<string, ViewportOverride>;
   provenance?: Provenance;
 }
+export type AnimationTuple = number[];
 export interface CompositionTimeline {
   tracks: AnimationTrack[];
 }
@@ -155,7 +166,48 @@ export interface Composition {
   timeline?: CompositionTimeline;
   provenance?: Provenance;
 }
-export type AnimationTuple = number[];
+export interface EventItem {
+  id: string;
+  date: string;
+  time?: string;
+  endTime?: string;
+  title: string;
+  venue?: string;
+  category?: string;
+  description?: string;
+  holyDayName?: string;
+  liturgicalColor?: string;
+  excluded?: boolean;
+}
+
+export type PrintColorProfile = "rgb" | "cmyk";
+
+export interface PrintSpec {
+  unit: "px" | "mm";
+  dpi: number;
+  bleedMm?: number;
+  marginMm?: number;
+  fold?: "none" | "bifold" | "trifold";
+  colorProfile?: PrintColorProfile;
+  /** Optional ICC profile name or path (e.g. WAN-IFRAnewspaper26v5 for newspaper print). */
+  iccProfile?: string;
+  /** Force 100% K-only black (C0 M0 Y0 K100) for black text/strokes in CMYK PDF output. */
+  pureBlackText?: boolean;
+  /** Total Area Coverage limit percentage (e.g. 240 for newspaper CMYK). */
+  maxTacPercent?: number;
+}
+
+export interface DocumentPage {
+  id: string;
+  name: string;
+  kind?: "page" | "slide";
+  width?: number;
+  height?: number;
+  background?: string;
+  layers: Layer[];
+  speakerNotes?: string;
+  transition?: SceneTransition;
+}
 export type AnimationValue = number | string | boolean | AnimationTuple;
 export type Easing =
   "linear" | "ease-in" | "ease-out" | "ease-in-out" | "step-start" | "step-end" | "cubic-bezier";
@@ -438,6 +490,10 @@ export interface GraphicsDocument {
   height: number;
   background?: string;
   layers: Layer[];
+  /** Multi-page print documents or multi-slide presentation/projector decks. */
+  pages?: DocumentPage[];
+  /** Print dimensions, DPI, bleed/fold guides, and CMYK/K-black output settings. */
+  print?: PrintSpec;
   /** Fill-in fields of a template document. Omitted when the document has none. */
   fields?: TemplateField[];
   compositions?: Composition[];
@@ -457,8 +513,11 @@ export interface GraphicsAsset {
   size?: number;
   metadata?: Record<string, string | number>;
 }
+export type EditorMode = "design" | "slides" | "motion" | "template-fill";
+
 export interface GraphicsEditorProps {
   document: GraphicsDocument;
+  mode?: EditorMode;
   assets?: GraphicsAsset[];
   mediaLibrary?: MediaLibrary;
   onMediaLibraryStatusChange?: (status: MediaLibraryStatus) => void;

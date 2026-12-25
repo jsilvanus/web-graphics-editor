@@ -25,7 +25,11 @@ export function validateGraphicsDocument(document: unknown): DocumentValidationR
     if (typeof layer.id !== "string" || !layer.id) errors.push("Every layer needs a non-empty id");
     else if (ids.has(layer.id)) errors.push(`Duplicate layer id: ${layer.id}`);
     else ids.add(layer.id);
-    if (!["text", "image", "rectangle", "ellipse", "line", "path", "group", "3d-view"].includes(layer.type))
+    if (
+      !["text", "image", "rectangle", "ellipse", "line", "path", "group", "3d-view", "event-list"].includes(
+        layer.type,
+      )
+    )
       errors.push(`Invalid layer type: ${String(layer.type)}`);
     for (const key of ["x", "y", "width", "height"])
       if (!Number.isFinite(layer[key as keyof typeof layer] as number))
