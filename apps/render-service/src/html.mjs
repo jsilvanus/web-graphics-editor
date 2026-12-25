@@ -145,22 +145,42 @@ export function missingRequiredFields(doc, values = {}) {
 
 /** The text of a text layer as spans, one per run, each with its own settings. Plain text when there are no runs. */
 function textRunsHtml(layer, values) {
-  return resolvedTextRuns(layer, values)
-    .map(run => {
-      const css = [];
-      if (run.fontFamily) css.push(`font-family:${escapeHtml(run.fontFamily)}`);
-      if (run.fontSize !== undefined)
-        css.push(`font-size:calc(${Number(run.fontSize)}px * var(--text-fit, 1))`);
-      if (run.fontWeight) css.push(`font-weight:${escapeHtml(run.fontWeight)}`);
-      if (run.fontStyle) css.push(`font-style:${escapeHtml(run.fontStyle)}`);
-      if (run.textDecoration) css.push(`text-decoration:${escapeHtml(run.textDecoration)}`);
-      if (run.color) css.push(`color:${escapeHtml(run.color)}`);
-      if (run.letterSpacing !== undefined)
-        css.push(`letter-spacing:${escapeHtml(fittedCssLength(run.letterSpacing))}`);
-      const body = escapeHtml(run.text).replace(/\n/g, "<br>");
-      return css.length ? `<span style="${css.join(";")}">${body}</span>` : body;
-    })
-    .join("");
+  const runs = resolvedTextRuns(layer, values);
+  const listStyle = layer.textStyle?.listStyle ?? "none";
+  if (listStyle !== "none") {
+    const tag = listStyle === "number" ? "ol" : "ul";
+    const items = splitTextRunsIntoLines(runs)
+      .map(line => `<li>${line.map(runHtml).join("") || "&#160;"}</li>`)
+      .join("");
+    return `<${tag} style="box-sizing:border-box;margin:0;padding-left:1.5em;width:100%">${items}</${tag}>`;
+  }
+  return `<span style="display:block;width:100%">${runs.map(runHtml).join("")}</span>`;
+}
+
+function runHtml(run) {
+  const css = [];
+  if (run.fontFamily) css.push(`font-family:${escapeHtml(run.fontFamily)}`);
+  if (run.fontSize !== undefined) css.push(`font-size:calc(${Number(run.fontSize)}px * var(--text-fit, 1))`);
+  if (run.fontWeight) css.push(`font-weight:${escapeHtml(run.fontWeight)}`);
+  if (run.fontStyle) css.push(`font-style:${escapeHtml(run.fontStyle)}`);
+  if (run.textDecoration) css.push(`text-decoration:${escapeHtml(run.textDecoration)}`);
+  if (run.color) css.push(`color:${escapeHtml(run.color)}`);
+  if (run.letterSpacing !== undefined)
+    css.push(`letter-spacing:${escapeHtml(fittedCssLength(run.letterSpacing))}`);
+  const body = escapeHtml(run.text).replace(/\n/g, "<br>");
+  return css.length ? `<span style="${css.join(";")}">${body}</span>` : body;
+}
+
+function splitTextRunsIntoLines(runs) {
+  const lines = [[]];
+  for (const run of runs) {
+    const parts = String(run.text).split("\n");
+    for (let index = 0; index < parts.length; index++) {
+      if (parts[index]) lines[lines.length - 1].push({ ...run, text: parts[index] });
+      if (index < parts.length - 1) lines.push([]);
+    }
+  }
+  return lines;
 }
 
 function resolvedTextRuns(layer, values) {
@@ -392,7 +412,7 @@ function layerHtml(layer, values, layers, visiting = new Set()) {
     case "text": {
       const pathText = textPathHtml(layer, values, layers);
       if (pathText) return pathText;
-      return `<div class="layer" data-id="${escapeHtml(layer.id)}" data-fit-text style="${[...base, ...textDeclarations(layer), ...textStyleDeclarations(layer)].join(";")}"><span style="display:block;width:100%">${textRunsHtml(layer, values)}</span></div>`;
+      return `<div class="layer" data-id="${escapeHtml(layer.id)}" data-fit-text style="${[...base, ...textDeclarations(layer), ...textStyleDeclarations(layer)].join(";")}">${textRunsHtml(layer, values)}</div>`;
     }
     case "rectangle":
       return `<div class="layer" data-id="${escapeHtml(layer.id)}" style="${[...base, ...extra].join(";")}"></div>`;

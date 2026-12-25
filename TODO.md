@@ -91,8 +91,8 @@ Each bite lists its goal, the files it touches, what it depends on, and how to k
   - Depends on: nothing.
   - Done when: changing the values changes the rendered text height and width as expected.
 
-- [ ] **8. Bullets and numbered lists.** Add a list style to a text layer, drawn in the editor and in the export. Design the model first, in `packages/graphics-editor/src/types.ts`, and record it in `docs/`.
-  - Files: `packages/graphics-editor/src/types.ts`, the text renderer in the editor, `apps/render-service/src/html.mjs`.
+- [x] **8. Bullets and numbered lists.** Add a list style to a text layer, drawn in the editor and in the export. Design the model first, in `packages/graphics-editor/src/types.ts`, and record it in `docs/`.
+  - Files: `packages/graphics-editor/src/types.ts`, the text renderer and text panel in the editor, `apps/render-service/src/html.mjs`.
   - Depends on: 6 and 7.
   - Done when: a bulleted and a numbered text layer render the same in the editor and the export.
 

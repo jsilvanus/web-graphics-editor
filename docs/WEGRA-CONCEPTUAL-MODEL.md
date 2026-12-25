@@ -94,6 +94,13 @@ Composition: Speaker Introduction
 
 The layer order defines compositing order.
 
+### Text list style
+
+Text is one graphical object. Its plain content and rich runs use newline characters as logical
+line boundaries. `textStyle.listStyle` selects `none`, `bullet`, or `number`; bullet and number
+styles render each newline-delimited line as one list item while preserving run formatting across
+the line boundary. Text on a path does not use list markup.
+
 ## World3D and View3D
 
 World3D is independent of any particular 2D composition. Its timeline controls the evolution of objects inside that world.
