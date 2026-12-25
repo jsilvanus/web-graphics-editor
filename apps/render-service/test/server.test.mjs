@@ -4,6 +4,49 @@ import { createRenderServer, createLimiter } from "../src/server.mjs";
 import { launchBrowser } from "../src/render.mjs";
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+const JPEG_SIGNATURE = Buffer.from([0xff, 0xd8, 0xff]);
+
+function jpegDimensions(bytes) {
+  let offset = 2;
+  while (offset + 8 < bytes.length) {
+    if (bytes[offset] !== 0xff) {
+      offset++;
+      continue;
+    }
+    const marker = bytes[offset + 1];
+    offset += 2;
+    if (marker === 0xd9 || marker === 0xda) break;
+    const length = bytes.readUInt16BE(offset);
+    if ([0xc0, 0xc1, 0xc2].includes(marker) && offset + 7 < bytes.length) {
+      return { width: bytes.readUInt16BE(offset + 5), height: bytes.readUInt16BE(offset + 3) };
+    }
+    offset += length;
+  }
+  throw new Error("JPEG dimensions not found");
+}
+
+function webpDimensions(bytes) {
+  assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
+  assert.equal(bytes.toString("ascii", 8, 12), "WEBP");
+  let offset = 12;
+  while (offset + 8 <= bytes.length) {
+    const type = bytes.toString("ascii", offset, offset + 4);
+    const size = bytes.readUInt32LE(offset + 4);
+    const data = offset + 8;
+    if (type === "VP8X") {
+      return {
+        width: 1 + bytes.readUIntLE(data + 4, 3),
+        height: 1 + bytes.readUIntLE(data + 7, 3),
+      };
+    }
+    if (type === "VP8L") {
+      const bits = bytes.readUInt32LE(data + 1);
+      return { width: 1 + (bits & 0x3fff), height: 1 + ((bits >>> 14) & 0x3fff) };
+    }
+    offset = data + size + (size % 2);
+  }
+  throw new Error("WebP dimensions not found");
+}
 
 let browser;
 let browserError;
@@ -60,6 +103,58 @@ test("POST /render returns a PNG of the document size", { skip }, async () => {
   // IHDR: width and height are the first two 32-bit values after the chunk header.
   assert.equal(bytes.readUInt32BE(16), 320);
   assert.equal(bytes.readUInt32BE(20), 180);
+});
+
+test("POST /render scales PNG output and rejects excessive scale", { skip }, async () => {
+  const res = await fetch(`${base}/render`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ document: doc, format: "png", scale: 2 }),
+  });
+  assert.equal(res.status, 200);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  assert.equal(bytes.readUInt32BE(16), 640);
+  assert.equal(bytes.readUInt32BE(20), 360);
+});
+
+test("POST /render supports JPEG and WebP quality output", { skip }, async () => {
+  const jpeg = await fetch(`${base}/render`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ document: doc, format: "jpeg", quality: 75, scale: 1.5 }),
+  });
+  assert.equal(jpeg.status, 200);
+  assert.equal(jpeg.headers.get("content-type"), "image/jpeg");
+  const jpegBytes = Buffer.from(await jpeg.arrayBuffer());
+  assert.ok(jpegBytes.subarray(0, 3).equals(JPEG_SIGNATURE));
+  assert.deepEqual(jpegDimensions(jpegBytes), { width: 480, height: 270 });
+
+  const webp = await fetch(`${base}/render`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ document: doc, format: "webp", quality: 75, dpi: 144 }),
+  });
+  assert.equal(webp.status, 200);
+  assert.equal(webp.headers.get("content-type"), "image/webp");
+  assert.deepEqual(webpDimensions(Buffer.from(await webp.arrayBuffer())), { width: 480, height: 270 });
+});
+
+test("POST /render validates raster controls and output pixel limits", async () => {
+  for (const input of [
+    { format: "gif" },
+    { quality: 0 },
+    { quality: 101 },
+    { scale: 0 },
+    { scale: 20 },
+    { scale: 2, dpi: 192 },
+  ]) {
+    const res = await fetch(`${base}/render`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ document: doc, ...input }),
+    });
+    assert.equal(res.status, 400);
+  }
 });
 
 test("a body over the limit is refused with 413", async () => {
