@@ -220,7 +220,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 ### Wave 2 — Integration Gate 1
 
-- [ ] **G1. Wire Brand Kit, Asset Rail, Presets & Static/Slides Mode into `GraphicsEditor`**
+- [x] **G1. Wire Brand Kit, Asset Rail, Presets & Static/Slides Mode into `GraphicsEditor`**
   - **Goal:** Connect Wave 1's U1–U3, C1–C3, and R1 into the core package and export them cleanly.
   - **Scope:**
     - Add Canva-style left rail tabs (`Brand Kit | Photos | Elements | Settings`) in `GraphicsEditor.tsx` with canvas drag-and-drop image placement.

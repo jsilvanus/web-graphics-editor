@@ -164,21 +164,91 @@ export type { OutputCommand, OutputEvent } from "./output-protocol";
 export { isOutputCommand, outputStateEvent } from "./output-protocol";
 
 export { compositionTime, mapMediaTime, mapWorldTime, map3DViewTime } from "./time";
-export { embedLibraryImages, requestPngExport, parseServiceUrl } from "./png-export";
-export type { LibraryImageEncoder, PngExportRequest, PngExportOptions } from "./png-export";
+export { embedLibraryImages, requestPngExport, parseServiceUrl, rasterScale } from "./png-export";
+export type {
+  LibraryImageEncoder,
+  PngExportRequest,
+  PngExportOptions,
+  RasterExportFormat,
+} from "./png-export";
+export { requestBatchExport, exportBatch, createBatchExportZip, zipBatchExport } from "./batch-export";
+export type {
+  BatchExportItem,
+  BatchExportProgress,
+  BatchExportTarget,
+  BatchExportRequest,
+  BatchExportOptions,
+} from "./batch-export";
+export {
+  documentPresets,
+  DOCUMENT_PRESETS,
+  dimensionsToPixels,
+  presetDocumentPatch,
+  presetPixels,
+} from "./presets";
+export type { DocumentPreset, DocumentPresetCategory } from "./presets";
+export { listSissiScreens, pushToSissi, parseSissiUrl, SissiRequestError } from "./connectors/sissi";
+export type {
+  SissiScreen,
+  SissiSchedule,
+  SissiPushPage,
+  SissiPublishRequest,
+  SissiClientOptions,
+  SissiPublishResult,
+} from "./connectors/sissi";
+export {
+  pushSlidesToPiGateway,
+  getPiGatewayTaskStatus,
+  pollPiGatewayTask,
+  pushPiGatewayDeckAndWait,
+  importPigraphicsTemplate,
+  pushToPiGateway,
+  pollPiGatewayPush,
+  importPiGraphicsTemplate,
+  parsePigraphicsUrl,
+  PigraphicsRequestError,
+} from "./connectors/pigraphics-client";
+export type {
+  PigraphicsClientOptions,
+  PiGatewaySlide,
+  PiGatewayUseRange,
+  PiGatewayPushRequest,
+  PiGatewayTask,
+  PiGatewayPollOptions,
+  PigraphicsImportOptions,
+  PigraphicsImportResult,
+} from "./connectors/pigraphics-client";
+export { DocumentSettingsPanel } from "./components/studio/DocumentSettingsPanel";
+export type {
+  DocumentSettingsPanelProps,
+  DocumentSettingsPatch,
+} from "./components/studio/DocumentSettingsPanel";
+export { BrandColorPicker } from "./components/studio/BrandColorPicker";
+export type { BrandColorPickerProps } from "./components/studio/BrandColorPicker";
+export { BrandKitPanel, MEDIA_LIBRARY_ASSET_DRAG_TYPE } from "./components/studio/BrandKitPanel";
+export type { BrandKitPanelProps, BrandKitLoadResult } from "./components/studio/BrandKitPanel";
+export { AssetBrowserPanel } from "./components/studio/AssetBrowserPanel";
+export type { AssetBrowserPanelProps, AssetKindFilter } from "./components/studio/AssetBrowserPanel";
 export { requestVideoExport } from "./video-export";
 export type { VideoExportRequest } from "./video-export";
 export { uploadImageForLayer } from "./asset-upload";
 export type { AssetUploadHost } from "./asset-upload";
 export {
   createMediaLibraryClient,
+  brandFontCss,
   isMediaLibraryAsset,
   mediaLibraryAssetToGraphicsAsset,
   parseMediaLibraryUrl,
+  resolveBrandFontFamilies,
+  resolveBrandFontFamily,
+  resolveMediaLibraryBrandFontFamilies,
 } from "./media-library";
 export type {
   MediaLibrary,
+  MediaLibraryClient,
   MediaLibraryAsset,
+  MediaLibraryAssetUploadMetadata,
+  MediaLibraryAssetUploadRequest,
   MediaLibraryAssetPage,
   MediaLibraryAssetQuery,
   MediaLibraryAssetVariant,
