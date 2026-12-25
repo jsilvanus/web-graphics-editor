@@ -10,6 +10,15 @@ export const CATEGORY_NAMES = [
   "Monthly Newspaper",
 ];
 
+const STARTER_DIMENSIONS = {
+  "Social Media": [1080, 1080],
+  "Church Projector Slides": [1920, 1080],
+  "Internal Presentation": [1920, 1080],
+  Infoscreen: [1080, 1920],
+  "Poster / Leaflet": [794, 1123],
+  "Monthly Newspaper": [1200, 1724],
+};
+
 const now = () => new Date().toISOString();
 
 const parseRow = row => ({
@@ -38,7 +47,7 @@ export class StudioDatabase {
         id TEXT PRIMARY KEY,
         owner_id TEXT NOT NULL,
         name TEXT NOT NULL,
-        parent_id TEXT,
+        parent_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
         created_at TIMESTAMPTZ NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL
       );
@@ -69,11 +78,12 @@ export class StudioDatabase {
     const timestamp = now();
     for (const [index, category] of CATEGORY_NAMES.entries()) {
       const id = `starter-${index + 1}`;
+      const [width, height] = STARTER_DIMENSIONS[category];
       const document = {
         version: 1,
         name: `${category} starter`,
-        width: category === "Monthly Newspaper" ? 794 : 1920,
-        height: category === "Social Media" ? 1080 : 1080,
+        width,
+        height,
         category,
         layers: [],
       };
@@ -289,10 +299,12 @@ export class StudioDatabase {
 
   async updateFolder(id, ownerId, input) {
     await this.ready;
+    const hasParent = input.parentId !== undefined;
     const result = await this.client.query(
-      `UPDATE folders SET name = COALESCE($3, name), parent_id = COALESCE($4, parent_id),
-       updated_at = $5 WHERE id = $1 AND owner_id = $2 RETURNING *`,
-      [id, ownerId, input.name, input.parentId, now()],
+      `UPDATE folders SET name = COALESCE($3, name),
+       parent_id = CASE WHEN $4 THEN $5 ELSE parent_id END,
+       updated_at = $6 WHERE id = $1 AND owner_id = $2 RETURNING *`,
+      [id, ownerId, input.name, hasParent, input.parentId ?? null, now()],
     );
     if (!result.rows[0]) {
       return undefined;
@@ -313,6 +325,20 @@ export class StudioDatabase {
       [id, ownerId],
     );
     return result.rows.length > 0;
+  }
+
+  async createsFolderCycle(ownerId, folderId, nextParentId) {
+    if (!nextParentId) return false;
+    if (folderId === nextParentId) return true;
+    const folders = await this.listFolders(ownerId);
+    const byId = new Map(folders.map(folder => [folder.id, folder]));
+    const visited = new Set([folderId]);
+    let currentId = nextParentId;
+    while (currentId && !visited.has(currentId)) {
+      visited.add(currentId);
+      currentId = byId.get(currentId)?.parentId;
+    }
+    return currentId === folderId;
   }
 
   async close() {

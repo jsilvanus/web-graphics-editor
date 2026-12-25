@@ -5,18 +5,27 @@ export const SESSION_COOKIE = "studio_session";
 const randomId = () => randomBytes(24).toString("base64url");
 
 export class SessionStore {
+  constructor({ maxSessionAgeMs = 12 * 60 * 60 * 1000, maxPendingAgeMs = 10 * 60 * 1000 } = {}) {
+    this.maxSessionAgeMs = maxSessionAgeMs;
+    this.maxPendingAgeMs = maxPendingAgeMs;
+  }
+
   #sessions = new Map();
   #pending = new Map();
 
   createPending(providerState) {
     const id = randomId();
-    this.#pending.set(id, providerState);
+    this.#pending.set(id, { providerState, createdAt: Date.now() });
     return id;
   }
 
   consumePending(id, state) {
-    const pending = this.#pending.get(id);
+    const pendingRecord = this.#pending.get(id);
     this.#pending.delete(id);
+    const pending =
+      pendingRecord && Date.now() - pendingRecord.createdAt < this.maxPendingAgeMs
+        ? pendingRecord.providerState
+        : undefined;
     if (
       !pending ||
       !state ||
@@ -35,7 +44,16 @@ export class SessionStore {
   }
 
   get(id) {
-    return id ? this.#sessions.get(id) : undefined;
+    const session = id ? this.#sessions.get(id) : undefined;
+    if (!session) return undefined;
+    const expired =
+      Date.now() - session.createdAt >= this.maxSessionAgeMs ||
+      (session.tokens?.expiresAt !== undefined && Date.now() >= session.tokens.expiresAt);
+    if (expired) {
+      this.#sessions.delete(id);
+      return undefined;
+    }
+    return session;
   }
 
   delete(id) {

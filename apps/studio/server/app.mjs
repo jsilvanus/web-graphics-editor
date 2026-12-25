@@ -315,7 +315,8 @@ export function buildApp({
     if (!body) return;
     if (
       (body.name !== undefined && (typeof body.name !== "string" || !body.name.trim())) ||
-      !(await assertFolder(session.user.id, body.parentId))
+      !(await assertFolder(session.user.id, body.parentId)) ||
+      (await database.createsFolderCycle(session.user.id, request.params.id, body.parentId))
     ) {
       return reply.code(400).send({ error: "Invalid folder update" });
     }

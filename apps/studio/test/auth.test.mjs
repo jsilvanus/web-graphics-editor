@@ -138,3 +138,17 @@ test("callback rejects forged OIDC state", async t => {
   });
   assert.equal(callback.statusCode, 400);
 });
+
+test("sessions stop authenticating after token or local expiry", async () => {
+  const localStore = new SessionStore({ maxSessionAgeMs: 1 });
+  const local = localStore.createSession({ user: { id: "local" } });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(localStore.get(local), undefined);
+
+  const tokenStore = new SessionStore();
+  const token = tokenStore.createSession({
+    user: { id: "token" },
+    tokens: { accessToken: "expired", expiresAt: Date.now() - 1 },
+  });
+  assert.equal(tokenStore.get(token), undefined);
+});

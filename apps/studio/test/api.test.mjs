@@ -38,6 +38,26 @@ test("project, folder, template and thumbnail APIs enforce ownership", async t =
   });
   assert.equal(folderResponse.statusCode, 201);
   const folder = folderResponse.json();
+  const childFolder = (
+    await app.inject({
+      method: "POST",
+      url: "/api/folders",
+      headers: alice.headers,
+      payload: { name: "Easter", parentId: folder.id },
+    })
+  ).json();
+  assert.equal(childFolder.parentId, folder.id);
+  assert.equal(
+    (
+      await app.inject({
+        method: "PATCH",
+        url: `/api/folders/${folder.id}`,
+        headers: alice.headers,
+        payload: { parentId: childFolder.id },
+      })
+    ).statusCode,
+    400,
+  );
 
   const createdResponse = await app.inject({
     method: "POST",
@@ -100,6 +120,35 @@ test("project, folder, template and thumbnail APIs enforce ownership", async t =
 
   assert.equal((await app.inject({ url: "/api/projects", headers: alice.headers })).statusCode, 200);
   assert.equal((await app.inject({ url: "/api/projects" })).statusCode, 401);
+  assert.equal(
+    (
+      await app.inject({
+        method: "PATCH",
+        url: `/api/folders/${childFolder.id}`,
+        headers: alice.headers,
+        payload: { parentId: null },
+      })
+    ).json().parentId,
+    null,
+  );
+  await app.inject({
+    method: "PATCH",
+    url: `/api/folders/${childFolder.id}`,
+    headers: alice.headers,
+    payload: { parentId: folder.id },
+  });
+  assert.equal(
+    (
+      await app.inject({
+        method: "DELETE",
+        url: `/api/folders/${folder.id}`,
+        headers: alice.headers,
+      })
+    ).statusCode,
+    204,
+  );
+  const folders = (await app.inject({ url: "/api/folders", headers: alice.headers })).json().folders;
+  assert.equal(folders.find(candidate => candidate.id === childFolder.id).parentId, null);
 });
 
 test("gallery covers all six categories and templates open as projects", async t => {
@@ -121,6 +170,19 @@ test("gallery covers all six categories and templates open as projects", async t
   const gallery = (await app.inject({ url: "/api/templates", headers })).json().templates;
   assert.deepEqual(new Set(gallery.map(template => template.category)), new Set(CATEGORY_NAMES));
   assert.ok(gallery.every(template => template.isShared));
+  assert.deepEqual(
+    Object.fromEntries(
+      gallery.map(template => [template.category, [template.document.width, template.document.height]]),
+    ),
+    {
+      "Social Media": [1080, 1080],
+      "Church Projector Slides": [1920, 1080],
+      "Internal Presentation": [1920, 1080],
+      Infoscreen: [1080, 1920],
+      "Poster / Leaflet": [794, 1123],
+      "Monthly Newspaper": [1200, 1724],
+    },
+  );
 
   const social = gallery.find(template => template.category === "Social Media");
   const opened = await app.inject({
