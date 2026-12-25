@@ -261,12 +261,25 @@ export const TextProperties: FC<{
       </div>
       <div className="ge-two">
         <label>
+          List
+          <select
+            value={ts.listStyle ?? "none"}
+            onChange={e => onTextStyle({ listStyle: e.target.value as "none" | "bullet" | "number" })}
+          >
+            <option value="none">None</option>
+            <option value="bullet">Bullets</option>
+            <option value="number">Numbered</option>
+          </select>
+        </label>
+        <label>
           Line height
           <input
             value={ts.lineHeight ?? styleValue(layer, "line-height", "1.2")}
             onChange={e => onTextStyle({ lineHeight: e.target.value })}
           />
         </label>
+      </div>
+      <div className="ge-two">
         <label>
           Letter spacing
           <input

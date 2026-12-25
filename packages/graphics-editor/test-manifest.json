@@ -28,7 +28,8 @@
             "src/spatial-interpolation.test.ts",
             "src/geometry/boolean.test.ts",
             "src/components/canvas/renderers/ImageLayerRenderer.test.ts",
-            "src/components/properties/TextProperties.test.ts"
+            "src/components/properties/TextProperties.test.ts",
+            "src/components/canvas/renderers/TextLayerRenderer.test.tsx"
           ]
         },
         {

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { Layer, TextRun } from "../../../types";
 import { pathCommandsToD, nodesToD, styleValue, reversePathNodes } from "../../../geometry";
 import { linePath } from "../../../geometry/path";
@@ -32,6 +32,10 @@ function runsToHtml(runs: TextRun[]) {
 }
 function domToRuns(root: HTMLElement): TextRun[] {
   const runs: TextRun[] = [];
+  const blockTags = new Set(["ADDRESS", "ARTICLE", "BLOCKQUOTE", "DIV", "H1", "H2", "H3", "P", "LI"]);
+  const addBoundary = (inherited: Omit<TextRun, "text">) => {
+    if (!runs.length || !runs[runs.length - 1]?.text.endsWith("\n")) runs.push({ text: "\n", ...inherited });
+  };
   const visit = (node: Node, inherited: Omit<TextRun, "text"> = {}) => {
     if (node.nodeType === Node.TEXT_NODE) {
       const text = node.textContent ?? "";
@@ -40,6 +44,9 @@ function domToRuns(root: HTMLElement): TextRun[] {
     }
     if (!(node instanceof HTMLElement)) return;
     if (node.tagName === "BR") {
+      const parent = node.parentElement;
+      if (parent && blockTags.has(parent.tagName) && parent.childNodes.length === 1 && !parent.nextSibling)
+        return;
       runs.push({ text: "\n", ...inherited });
       return;
     }
@@ -60,7 +67,14 @@ function domToRuns(root: HTMLElement): TextRun[] {
     }
     if (style.color) next.color = style.color;
     if (style.letterSpacing) next.letterSpacing = style.letterSpacing;
-    for (const child of Array.from(node.childNodes)) visit(child, next);
+    const children = Array.from(node.childNodes);
+    for (let index = 0; index < children.length; index++) {
+      const child = children[index];
+      const block = child instanceof HTMLElement && blockTags.has(child.tagName);
+      if (block && index > 0) addBoundary(next);
+      visit(child, next);
+      if (block && index < children.length - 1) addBoundary(next);
+    }
   };
   visit(root);
   return runs;
@@ -77,6 +91,22 @@ function normalizeRuns(runs: TextRun[]) {
     else result.push({ ...run });
   }
   return result;
+}
+
+export function textRunLines(runs: TextRun[]): TextRun[][] {
+  const lines: TextRun[][] = [[]];
+  for (const run of runs) {
+    const parts = run.text.split("\n");
+    for (let index = 0; index < parts.length; index++) {
+      if (parts[index]) lines[lines.length - 1].push({ ...run, text: parts[index] });
+      if (index < parts.length - 1) lines.push([]);
+    }
+  }
+  return lines;
+}
+
+export function textRunText(runs: TextRun[]): string {
+  return runs.map(run => run.text).join("");
 }
 
 export function fitTextElement(element: HTMLElement) {
@@ -207,8 +237,8 @@ export function TextLayerRenderer({
   }, [editing]);
 
   const finishEditing = (commit: boolean) => {
-    const value = commit ? (editorRef.current?.textContent ?? draft) : originalRef.current;
     const runs = commit && editorRef.current ? normalizeRuns(domToRuns(editorRef.current)) : undefined;
+    const value = commit ? (runs ? textRunText(runs) : draft) : originalRef.current;
     setDraft(value);
     setEditing(false);
     if (commit) {
@@ -234,31 +264,42 @@ export function TextLayerRenderer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editRequest]);
 
+  const displayedRuns = layer.textRuns?.length ? layer.textRuns : [{ text: layer.text ?? "" }];
+  const ListElement = text.listStyle === "number" ? "ol" : "ul";
+  const renderRuns = (runs: TextRun[]) =>
+    runs.map((run, index) => {
+      const runStyle: CSSProperties = {
+        fontFamily: run.fontFamily,
+        fontSize: run.fontSize === undefined ? undefined : `calc(${run.fontSize}px * var(--text-fit, 1))`,
+        fontWeight: run.fontWeight,
+        fontStyle: run.fontStyle,
+        color: run.color,
+        letterSpacing: run.letterSpacing === undefined ? undefined : fittedCssLength(run.letterSpacing),
+        textDecoration: run.textDecoration,
+      };
+      return Object.values(runStyle).some(value => value !== undefined) ? (
+        <span key={index} style={runStyle}>
+          {run.text}
+        </span>
+      ) : (
+        <Fragment key={index}>{run.text}</Fragment>
+      );
+    });
+
   if (editing || !pathLayer) {
     if (!editing)
       return (
         <div ref={fitRef} style={style} onDoubleClick={beginEdit}>
-          {layer.textRuns?.length ? (
-            <span>
-              {layer.textRuns.map((run, index) => (
-                <span
-                  key={index}
-                  style={{
-                    fontFamily: run.fontFamily,
-                    fontSize:
-                      run.fontSize === undefined ? undefined : `calc(${run.fontSize}px * var(--text-fit, 1))`,
-                    fontWeight: run.fontWeight,
-                    fontStyle: run.fontStyle,
-                    color: run.color,
-                    letterSpacing:
-                      run.letterSpacing === undefined ? undefined : fittedCssLength(run.letterSpacing),
-                    textDecoration: run.textDecoration,
-                  }}
-                >
-                  {run.text}
-                </span>
+          {text.listStyle && text.listStyle !== "none" ? (
+            <ListElement
+              style={{ boxSizing: "border-box", margin: 0, paddingInlineStart: "1.5em", width: "100%" }}
+            >
+              {textRunLines(displayedRuns).map((line, index) => (
+                <li key={index}>{line.length ? renderRuns(line) : "\u00a0"}</li>
               ))}
-            </span>
+            </ListElement>
+          ) : layer.textRuns?.length ? (
+            <span>{renderRuns(layer.textRuns)}</span>
           ) : (
             layer.text
           )}

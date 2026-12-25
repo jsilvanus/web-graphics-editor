@@ -125,6 +125,8 @@ export interface Layer {
     whiteSpace?: "nowrap" | "pre-wrap";
     wrap?: "none" | "word" | "character";
     overflow?: TextOverflow;
+    /** Newlines define list items; list markers are rendered by the text layer. */
+    listStyle?: "none" | "bullet" | "number";
     fontAssetId?: string;
   };
   view3dId?: string;
