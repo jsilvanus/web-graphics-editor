@@ -463,5 +463,7 @@ export interface GraphicsEditorProps {
   mediaLibrary?: MediaLibrary;
   onMediaLibraryStatusChange?: (status: MediaLibraryStatus) => void;
   onUploadAsset?: AssetUploadHost;
+  /** Base URL of the trusted render host used for server-side background removal. */
+  backgroundRemovalUrl?: string;
   onChange: (document: GraphicsDocument) => void;
 }

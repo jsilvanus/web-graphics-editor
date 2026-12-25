@@ -125,6 +125,32 @@ test("image panel picks and uploads assets from mocked hosts", async ({ page }) 
   expect(errors).toEqual([]);
 });
 
+test("image panel uses the render host for background removal", async ({ page }) => {
+  test.skip(!process.env.VITE_RENDER_URL, "set VITE_RENDER_URL to show background removal");
+  const errors = trackErrors(page);
+  const transparentPng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  await page.route("**/cutout", route =>
+    route.fulfill({ status: 200, contentType: "image/png", body: transparentPng }),
+  );
+  await page.goto("/?editor=2d");
+  await page.locator(".ge-toolbar button", { hasText: "Image" }).first().click();
+  await page.getByRole("button", { name: "Choose image" }).click();
+  await page.getByRole("button", { name: "Demo landscape" }).click();
+  await page.getByRole("button", { name: "Remove background" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await documentJson(page)).layers.find((layer: { type: string }) => layer.type === "image").src,
+    )
+    .toContain("data:image/png;base64");
+  await page.getByRole("button", { name: "Export PNG" }).click();
+  await expect(page.locator("img[alt='Exported PNG']")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("editor remains usable when the mocked media library is offline", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/?editor=2d&media-library=offline");

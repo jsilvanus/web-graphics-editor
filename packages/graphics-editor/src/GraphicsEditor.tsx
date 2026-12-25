@@ -51,6 +51,7 @@ export function GraphicsEditor({
   mediaLibrary,
   onMediaLibraryStatusChange,
   onUploadAsset,
+  backgroundRemovalUrl,
   onChange,
 }: GraphicsEditorProps) {
   const {
@@ -892,6 +893,7 @@ export function GraphicsEditor({
                 )
               }
               onUploadAsset={onUploadAsset}
+              backgroundRemovalUrl={backgroundRemovalUrl}
               mediaLibraryStatus={mediaLibraryStatus}
               onOffset={(_id, distance) => commands.applyOffset(distance)}
             />

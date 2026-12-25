@@ -25,6 +25,7 @@ export const LayerProperties: FC<{
   onAsset?: (asset: GraphicsAsset) => void;
   onUploadedAsset?: (asset: GraphicsAsset) => void;
   onUploadAsset?: AssetUploadHost;
+  backgroundRemovalUrl?: string;
   mediaLibraryStatus?: MediaLibraryStatus;
 }> = ({
   layer,
@@ -40,6 +41,7 @@ export const LayerProperties: FC<{
   onAsset,
   onUploadedAsset,
   onUploadAsset,
+  backgroundRemovalUrl,
   mediaLibraryStatus,
   onOffset,
 }) => {
@@ -117,6 +119,7 @@ export const LayerProperties: FC<{
           onAsset={onAsset}
           onUploadedAsset={onUploadedAsset}
           onUploadAsset={onUploadAsset}
+          backgroundRemovalUrl={backgroundRemovalUrl}
           pickerOpen={assetPicker}
           mediaLibraryStatus={mediaLibraryStatus}
         />

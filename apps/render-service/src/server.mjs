@@ -13,6 +13,8 @@
  *   RENDER_TIMEOUT_MS         per-render timeout (default 15000)
  *   RENDER_MAX_CONCURRENCY    renders at once (default 2)
  *   RENDER_CORS_ORIGINS       comma-separated browser origins allowed to call /render and /video (default none)
+ *   CUTOUT_MODEL_PATH         local u2netp.onnx path; the model is never downloaded or stored in git
+ *   CUTOUT_MAX_PIXELS         largest decoded PNG pixel count (default 16777216)
  *   RENDER_VIDEO_TIMEOUT_MS   whole-video timeout (default 300000)
  *   RENDER_VIDEO_MAX_SECONDS  longest video allowed (default 30)
  *   FFMPEG_PATH               ffmpeg binary (default "ffmpeg" on PATH)
@@ -23,6 +25,7 @@ import { extname, join, basename } from "node:path";
 import { documentToHtml, fontFamiliesOf, missingRequiredFields, oversizedImage } from "./html.mjs";
 import { launchBrowser, renderPng } from "./render.mjs";
 import { DEFAULT_FPS, MAX_FPS, renderVideo } from "./video.mjs";
+import { createCutoutProcessor } from "./cutout.mjs";
 
 const FONT_TYPES = { ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf" };
 
@@ -90,8 +93,32 @@ async function readBody(req, maxBytes) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+async function readBinaryBody(req, maxBytes) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBytes) {
+      const error = new Error("request body too large");
+      error.status = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 /** Builds the server. `deps` lets tests supply a browser and fonts. */
-export function createRenderServer({ env = process.env, browser, fontFaces, launch = launchBrowser } = {}) {
+export function createRenderServer({
+  env = process.env,
+  browser,
+  fontFaces,
+  launch = launchBrowser,
+  cutout = createCutoutProcessor({
+    modelPath: env.CUTOUT_MODEL_PATH,
+    maxPixels: readLimit(env, "CUTOUT_MAX_PIXELS", 16_777_216),
+  }),
+} = {}) {
   // The whole request, images included. Each embedded image has its own cap.
   const maxBody = readLimit(env, "RENDER_MAX_BODY_BYTES", 20_000_000);
   const maxImageBytes = readLimit(env, "RENDER_MAX_IMAGE_BYTES", 5_000_000);
@@ -136,6 +163,12 @@ export function createRenderServer({ env = process.env, browser, fontFaces, laun
     try {
       if (req.method === "GET" && req.url === "/health") {
         return sendJson(res, 200, { ok: true });
+      }
+      if (req.method === "POST" && req.url === "/cutout") {
+        const raw = await readBinaryBody(req, maxBody);
+        const png = await limit(() => cutout(raw));
+        res.writeHead(200, { "content-type": "image/png", "content-length": png.length });
+        return res.end(png);
       }
       if (req.method === "POST" && req.url === "/video") {
         const raw = await readBody(req, maxBody);

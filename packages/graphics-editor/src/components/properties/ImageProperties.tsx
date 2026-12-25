@@ -1,6 +1,7 @@
-import { useState, type FC } from "react";
+import { useRef, useState, type FC } from "react";
 import { isMediaLibraryAsset, type MediaLibraryStatus } from "../../media-library";
 import { uploadImageForLayer, type AssetUploadHost } from "../../asset-upload";
+import { removeImageBackground } from "../../background-removal";
 import type { GraphicsAsset, Layer } from "../../types";
 
 export const ImageProperties: FC<{
@@ -12,6 +13,7 @@ export const ImageProperties: FC<{
   onAsset?: (asset: GraphicsAsset) => void;
   onUploadedAsset?: (asset: GraphicsAsset) => void;
   onUploadAsset?: AssetUploadHost;
+  backgroundRemovalUrl?: string;
   pickerOpen: boolean;
   mediaLibraryStatus?: MediaLibraryStatus;
 }> = ({
@@ -23,11 +25,15 @@ export const ImageProperties: FC<{
   onAsset,
   onUploadedAsset,
   onUploadAsset,
+  backgroundRemovalUrl,
   pickerOpen,
   mediaLibraryStatus,
 }) => {
   const [uploading, setUploading] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const currentSource = useRef(layer.src);
+  currentSource.current = layer.src;
   const choose = async (asset: GraphicsAsset) => {
     setError(null);
     try {
@@ -53,12 +59,26 @@ export const ImageProperties: FC<{
       setUploading(false);
     }
   };
+  const removeBackground = async () => {
+    if (!layer.src || !backgroundRemovalUrl) return;
+    const source = layer.src;
+    setRemoving(true);
+    setError(null);
+    try {
+      const src = await removeImageBackground(backgroundRemovalUrl, source);
+      if (currentSource.current === source) onLayer({ src, assetId: undefined });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "The image background could not be removed.");
+    } finally {
+      setRemoving(false);
+    }
+  };
 
   return (
     <>
       <div className="ge-section">
         <b>Image</b>
-        <button type="button" onClick={onTogglePicker}>
+        <button type="button" disabled={removing} onClick={onTogglePicker}>
           {layer.src ? "Change image" : "Choose image"}
         </button>
         {onUploadAsset ? (
@@ -67,7 +87,7 @@ export const ImageProperties: FC<{
             <input
               type="file"
               accept="image/*"
-              disabled={uploading}
+              disabled={uploading || removing}
               onChange={event => void upload(event.target.files?.[0])}
             />
           </label>
@@ -79,6 +99,11 @@ export const ImageProperties: FC<{
             style={{ maxWidth: "100%", maxHeight: 120, objectFit: "contain" }}
           />
         )}
+        {layer.src && backgroundRemovalUrl ? (
+          <button type="button" disabled={removing} onClick={() => void removeBackground()}>
+            {removing ? "Removing background…" : "Remove background"}
+          </button>
+        ) : null}
         <label>
           Crop / fit
           <select
@@ -191,7 +216,7 @@ export const ImageProperties: FC<{
             <button
               type="button"
               key={asset.id}
-              disabled={mediaLibraryStatus === "unavailable" && isMediaLibraryAsset(asset)}
+              disabled={removing || (mediaLibraryStatus === "unavailable" && isMediaLibraryAsset(asset))}
               onClick={() => void choose(asset)}
             >
               {asset.name}
