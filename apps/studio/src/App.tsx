@@ -23,8 +23,8 @@ const dimensions: Record<DesignCategory, [number, number]> = {
   "Church Projector Slides": [1920, 1080],
   "Internal Presentation": [1920, 1080],
   Infoscreen: [1080, 1920],
-  "Poster / Leaflet": [794, 1123],
-  "Monthly Newspaper": [1200, 1724],
+  "Poster / Leaflet": [2480, 3508],
+  "Monthly Newspaper": [3000, 4311],
 };
 
 function navigate(path: string) {

@@ -3,9 +3,11 @@ import type { GraphicsDocument } from "@jsilvanus/graphics-editor";
 import { studioApi } from "./api";
 import {
   SOCIAL_TARGETS,
+  downloadPrintPdf,
   exportPresentationPdf,
   exportSocialPack,
   orderedPageDocument,
+  publishParishLeafletToSipsi,
   publishSissiMedia,
   pushProjectorDeck,
 } from "./workflows";
@@ -241,5 +243,66 @@ describe("Studio editor workflows", () => {
         fetch: fetcher as unknown as typeof fetch,
       }),
     ).resolves.toMatchObject({ status: "queued" });
+  });
+
+  it("downloads a 300 DPI PDF with bleed, crop marks and selected color profile", async () => {
+    const fetcher = vi.fn(async (_url: URL | RequestInfo, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { document: GraphicsDocument };
+      expect(body.document.print).toMatchObject({
+        unit: "mm",
+        dpi: 300,
+        bleedMm: 3,
+        colorProfile: "rgb",
+      });
+      return new Response(new Blob(["%PDF-1.7"], { type: "application/pdf" }));
+    });
+    const download = vi.fn();
+
+    await downloadPrintPdf(
+      "https://render.example.test",
+      document,
+      "advent-poster.pdf",
+      { bleedAndCropMarks: true, bleedMm: 3, colorProfile: "rgb" },
+      { fetch: fetcher as unknown as typeof fetch, download },
+    );
+
+    expect(download).toHaveBeenCalledWith(expect.any(Blob), "advent-poster.pdf");
+  });
+
+  it("renders and publishes a parish leaflet PDF through SiPSi with C4", async () => {
+    let published: FormData | undefined;
+    const fetcher = vi.fn(async (url: URL | RequestInfo, init?: RequestInit) => {
+      if (new URL(String(url)).pathname === "/pdf") {
+        const body = JSON.parse(String(init?.body)) as { document: GraphicsDocument };
+        expect(body.document.print).toMatchObject({
+          dpi: 300,
+          bleedMm: 3,
+          colorProfile: "cmyk",
+        });
+        return new Response(new Blob(["%PDF-1.7"], { type: "application/pdf" }));
+      }
+      expect(new URL(String(url)).pathname).toBe("/api/v1");
+      expect(init?.headers).toMatchObject({ Authorization: "Bearer tunnus-token" });
+      published = init?.body as FormData;
+      return json({ id: "leaflet-1", status: "published" });
+    });
+
+    await expect(
+      publishParishLeafletToSipsi({
+        sipsiUrl: "https://sipsi.example.test",
+        renderServiceUrl: "https://render.example.test",
+        token: "tunnus-token",
+        title: "Advent leaflet",
+        description: "Parish programme",
+        document,
+        printOptions: { bleedAndCropMarks: true, bleedMm: 3, colorProfile: "cmyk" },
+        fetch: fetcher as unknown as typeof fetch,
+      }),
+    ).resolves.toMatchObject({ id: "leaflet-1" });
+
+    expect(published?.get("title")).toBe("Advent leaflet");
+    expect(published?.get("description")).toBe("Parish programme");
+    expect(published?.get("category")).toBe("parish-leaflets");
+    expect((published?.get("file") as File).type).toBe("application/pdf");
   });
 });

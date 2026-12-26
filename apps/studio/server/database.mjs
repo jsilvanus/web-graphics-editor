@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
+import { STARTER_TEMPLATES } from "./starter-templates.mjs";
 
 export const CATEGORY_NAMES = [
   "Social Media",
@@ -9,15 +10,6 @@ export const CATEGORY_NAMES = [
   "Poster / Leaflet",
   "Monthly Newspaper",
 ];
-
-const STARTER_DIMENSIONS = {
-  "Social Media": [1080, 1080],
-  "Church Projector Slides": [1920, 1080],
-  "Internal Presentation": [1920, 1080],
-  Infoscreen: [1080, 1920],
-  "Poster / Leaflet": [794, 1123],
-  "Monthly Newspaper": [1200, 1724],
-};
 
 const now = () => new Date().toISOString();
 
@@ -76,30 +68,22 @@ export class StudioDatabase {
       );
     `);
     const timestamp = now();
-    for (const [index, category] of CATEGORY_NAMES.entries()) {
-      const id = `starter-${index + 1}`;
-      const [width, height] = STARTER_DIMENSIONS[category];
-      const document = {
-        version: 1,
-        name: `${category} starter`,
-        width,
-        height,
-        category,
-        layers: [],
-      };
+    await this.client.query(
+      "DELETE FROM templates WHERE owner_id IS NULL AND id IN ('starter-1', 'starter-2', 'starter-3', 'starter-4', 'starter-5', 'starter-6')",
+    );
+    for (const template of STARTER_TEMPLATES) {
       await this.client.query(
         `INSERT INTO templates (
           id, owner_id, name, category, description, document, created_at, updated_at
         ) VALUES ($1, NULL, $2, $3, $4, $5, $6, $6)
-        ON CONFLICT (id) DO NOTHING`,
-        [
-          id,
-          `${category} starter`,
-          category,
-          `Start a new ${category.toLowerCase()} design.`,
-          document,
-          timestamp,
-        ],
+        ON CONFLICT (id) DO UPDATE SET
+          name = EXCLUDED.name,
+          category = EXCLUDED.category,
+          description = EXCLUDED.description,
+          document = EXCLUDED.document,
+          updated_at = EXCLUDED.updated_at
+        WHERE templates.owner_id IS NULL`,
+        [template.id, template.name, template.category, template.description, template.document, timestamp],
       );
     }
   }
