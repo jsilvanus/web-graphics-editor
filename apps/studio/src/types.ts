@@ -29,6 +29,7 @@ export interface StudioConfig {
   valopankkiUrl?: string;
   piGatewayUrl?: string;
   sissiUrl?: string;
+  sipsiUrl?: string;
 }
 
 export interface DesignRecord {

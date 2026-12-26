@@ -7,9 +7,11 @@ import {
   SOCIAL_TARGETS,
   createBatchExportZip,
   downloadBlob,
+  downloadPrintPdf,
   exportPresentationPdf,
   exportSocialPack,
   importProjectorTemplate,
+  publishParishLeafletToSipsi,
   publishSissiMedia,
   pushProjectorDeck,
   renderAndUploadCurrentSlide,
@@ -139,6 +141,102 @@ function SocialExportModal({
         </button>
         <button className="primary" disabled={busy || !selected.length} onClick={run} type="button">
           {busy ? "Rendering…" : "Download ZIP"}
+        </button>
+      </footer>
+    </Modal>
+  );
+}
+
+function PrintPdfModal({
+  document,
+  projectName,
+  renderServiceUrl,
+  mediaLibrary,
+  onClose,
+}: {
+  document: GraphicsDocument;
+  projectName: string;
+  renderServiceUrl: string;
+  mediaLibrary?: MediaLibrary;
+  onClose: () => void;
+}) {
+  const [bleedAndCropMarks, setBleedAndCropMarks] = useState(true);
+  const [bleedMm, setBleedMm] = useState(3);
+  const [colorProfile, setColorProfile] = useState<"rgb" | "cmyk">("cmyk");
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const download = async () => {
+    setBusy(true);
+    setStatus("Preparing print PDF…");
+    setError("");
+    try {
+      await downloadPrintPdf(
+        renderServiceUrl,
+        document,
+        `${projectName || "print-design"}.pdf`,
+        { bleedAndCropMarks, bleedMm, colorProfile },
+        { mediaLibrary },
+      );
+      setStatus("Print PDF downloaded");
+    } catch (cause) {
+      setStatus("");
+      setError(message(cause, "The print PDF could not be exported."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal onClose={onClose} title="Print PDF">
+      <p>Production PDF with a 300 DPI physical print profile.</p>
+      <div className="print-summary">
+        <span>Resolution</span>
+        <strong>300 DPI</strong>
+        <span>Output</span>
+        <strong>PDF</strong>
+      </div>
+      <label className="check-field">
+        <input
+          checked={bleedAndCropMarks}
+          disabled={busy}
+          onChange={event => setBleedAndCropMarks(event.target.checked)}
+          type="checkbox"
+        />
+        Add bleed and crop marks
+      </label>
+      {bleedAndCropMarks && (
+        <label className="field">
+          Bleed (mm)
+          <input
+            min="0"
+            step="0.5"
+            type="number"
+            value={bleedMm}
+            onChange={event => setBleedMm(Math.max(0, Number(event.target.value)))}
+          />
+        </label>
+      )}
+      <label className="field">
+        Color profile
+        <select
+          value={colorProfile}
+          onChange={event => setColorProfile(event.target.value as typeof colorProfile)}
+        >
+          <option value="rgb">RGB (digital proof)</option>
+          <option value="cmyk">CMYK (professional print)</option>
+        </select>
+      </label>
+      <p className="field-help">CMYK output requires the render service's configured ICC profile.</p>
+      <ActionStatus value={status} />
+      {error && <p className="error">{error}</p>}
+      <footer>
+        <button disabled={busy} onClick={onClose} type="button">
+          Cancel
+        </button>
+        <button className="primary" disabled={busy} onClick={download} type="button">
+          {busy ? "Preparing…" : "Download PDF"}
         </button>
       </footer>
     </Modal>
@@ -344,6 +442,7 @@ function SissiModal({
         setStatus("Rendering and uploading slide…");
         url = await renderAndUploadCurrentSlide(renderServiceUrl, document, mediaLibrary, projectName);
       }
+
       setStatus("Publishing to SiSSi…");
       await publishSissiMedia({ baseUrl, token, screenId, title: projectName, mediaUrl: url, kind });
       setStatus("Published to SiSSi");
@@ -410,6 +509,78 @@ function SissiModal({
   );
 }
 
+function SipsiPublishModal({
+  baseUrl,
+  document,
+  projectName,
+  renderServiceUrl,
+  token,
+  mediaLibrary,
+  onClose,
+}: {
+  baseUrl: string;
+  document: GraphicsDocument;
+  projectName: string;
+  renderServiceUrl: string;
+  token: string;
+  mediaLibrary?: MediaLibrary;
+  onClose: () => void;
+}) {
+  const [title, setTitle] = useState(projectName);
+  const [description, setDescription] = useState("");
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const publish = async () => {
+    setBusy(true);
+    setStatus("Rendering print PDF…");
+    setError("");
+    try {
+      await publishParishLeafletToSipsi({
+        sipsiUrl: baseUrl,
+        renderServiceUrl,
+        token,
+        title,
+        description,
+        document,
+        printOptions: { bleedAndCropMarks: true, bleedMm: 3, colorProfile: "cmyk" },
+        mediaLibrary,
+      });
+      setStatus("Published to SiPSi parish leaflets");
+    } catch (cause) {
+      setStatus("");
+      setError(message(cause, "The leaflet could not be published to SiPSi."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal onClose={onClose} title="Publish to SiPSi">
+      <p>Publish a 300 DPI CMYK PDF with 3 mm bleed to the Parish Leaflets library.</p>
+      <label className="field">
+        Title
+        <input value={title} onChange={event => setTitle(event.target.value)} />
+      </label>
+      <label className="field">
+        Description
+        <textarea value={description} onChange={event => setDescription(event.target.value)} />
+      </label>
+      <ActionStatus value={status} />
+      {error && <p className="error">{error}</p>}
+      <footer>
+        <button disabled={busy} onClick={onClose} type="button">
+          Cancel
+        </button>
+        <button className="primary" disabled={busy || !title.trim()} onClick={publish} type="button">
+          {busy ? "Publishing…" : "Publish to SiPSi"}
+        </button>
+      </footer>
+    </Modal>
+  );
+}
+
 export function EditorScreen({
   projectId,
   token,
@@ -423,7 +594,7 @@ export function EditorScreen({
   const [document, setDocument] = useState<GraphicsDocument>();
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [error, setError] = useState("");
-  const [modal, setModal] = useState<"social" | "projector" | "sissi" | undefined>();
+  const [modal, setModal] = useState<"social" | "projector" | "sissi" | "print" | "sipsi" | undefined>();
   const [presentation, setPresentation] = useState<Blob[]>();
   const latestSave = useRef<Promise<void>>(Promise.resolve());
   const projectRef = useRef<DesignRecord | undefined>(undefined);
@@ -541,6 +712,7 @@ export function EditorScreen({
 
   const isDeck =
     project?.category === "Church Projector Slides" || project?.category === "Internal Presentation";
+  const isPrint = project?.category === "Poster / Leaflet" || project?.category === "Monthly Newspaper";
 
   return (
     <main className="editor-shell">
@@ -562,6 +734,11 @@ export function EditorScreen({
         {project?.category === "Infoscreen" && (
           <button type="button" className="tool" onClick={() => setModal("sissi")}>
             Publish
+          </button>
+        )}
+        {isPrint && (
+          <button type="button" className="tool" onClick={() => setModal("print")}>
+            Print
           </button>
         )}
       </aside>
@@ -602,6 +779,16 @@ export function EditorScreen({
             {project?.category === "Infoscreen" && (
               <button onClick={() => setModal("sissi")} type="button">
                 Publish SiSSi
+              </button>
+            )}
+            {isPrint && (
+              <button onClick={() => setModal("print")} type="button">
+                Print PDF
+              </button>
+            )}
+            {project?.category === "Poster / Leaflet" && (
+              <button onClick={() => setModal("sipsi")} type="button">
+                Publish SiPSi
               </button>
             )}
           </div>
@@ -663,10 +850,31 @@ export function EditorScreen({
           onClose={() => setModal(undefined)}
         />
       )}
+      {document && project && modal === "print" && config.renderServiceUrl && (
+        <PrintPdfModal
+          document={document}
+          mediaLibrary={mediaLibrary}
+          projectName={project.name}
+          renderServiceUrl={config.renderServiceUrl}
+          onClose={() => setModal(undefined)}
+        />
+      )}
+      {document && project && token && modal === "sipsi" && config.renderServiceUrl && config.sipsiUrl && (
+        <SipsiPublishModal
+          baseUrl={config.sipsiUrl}
+          document={document}
+          mediaLibrary={mediaLibrary}
+          projectName={project.name}
+          renderServiceUrl={config.renderServiceUrl}
+          token={token}
+          onClose={() => setModal(undefined)}
+        />
+      )}
       {modal &&
         (!config.renderServiceUrl ||
           (modal === "projector" && (!config.piGatewayUrl || !token)) ||
-          (modal === "sissi" && (!config.sissiUrl || !token))) && (
+          (modal === "sissi" && (!config.sissiUrl || !token)) ||
+          (modal === "sipsi" && (!config.sipsiUrl || !token))) && (
           <Modal onClose={() => setModal(undefined)} title="Publishing unavailable">
             <p className="error">Configure the Studio render, connector and Tunnus URLs before publishing.</p>
           </Modal>

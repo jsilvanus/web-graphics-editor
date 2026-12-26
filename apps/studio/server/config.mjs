@@ -15,6 +15,7 @@ export function readConfig(environment = process.env) {
     valopankkiUrl: value(environment, "STUDIO_VALOPANKKI_URL"),
     piGatewayUrl: value(environment, "STUDIO_PIGATEWAY_URL"),
     sissiUrl: value(environment, "STUDIO_SISSI_URL"),
+    sipsiUrl: value(environment, "STUDIO_SIPSI_URL"),
     secureCookies: value(environment, "NODE_ENV") === "production",
     oidc: {
       issuer: value(environment, "STUDIO_OIDC_ISSUER"),

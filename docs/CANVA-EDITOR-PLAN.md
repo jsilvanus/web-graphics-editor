@@ -337,14 +337,14 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 #### Lane P — Repeating Event List & Multi-Column Flow (Phase 4)
 
-- [ ] **P3. Repeating `EventListRenderer` & multi-column text flow (`event-flow.ts`)**
+- [x] **P3. Repeating `EventListRenderer` & multi-column text flow (`event-flow.ts`)**
   - **Goal:** Render structured monthly event lists across N columns (`column-count`, `column-gap`, `break-inside: avoid` per event/date block, `lang="fi"`, `hyphens: auto`) with customizable typography roles (Date Heading, Time, Title, Venue, Body) and an **overflow indicator** when events exceed the box height.
   - **Owned files:** `packages/graphics-editor/src/event-flow.ts`, `packages/graphics-editor/src/event-flow.test.ts`, `packages/graphics-editor/src/components/canvas/renderers/EventListRenderer.tsx`, `packages/graphics-editor/src/components/canvas/renderers/EventListRenderer.test.tsx`.
   - **Off-limits:** `GraphicsEditor.tsx`, `apps/render-service/*`.
   - **Dependencies:** G2.
   - **Done when:** Unit & DOM tests verify 50+ events flow cleanly across 3–4 columns, avoid mid-event splits, and flag overflow accurately.
 
-- [ ] **P4. `EventsPanel` UI (SiEvE + Anno API picker & local copy curator)**
+- [x] **P4. `EventsPanel` UI (SiEvE + Anno API picker & local copy curator)**
   - **Goal:** Left-rail "Events & Church Year" tab where staff pick a month/date range, filter by category/venue, toggle church-year headings/hymns/readings from Anno API, exclude/tweak individual event texts locally, and insert/update an `event-list` layer, SiEvE event map SVG, or pre-filled service slide fields on the canvas.
   - **Owned files:** `packages/graphics-editor/src/components/studio/EventsPanel.tsx`, `packages/graphics-editor/src/components/studio/EventsPanel.test.tsx`.
   - **Off-limits:** `GraphicsEditor.tsx`.
@@ -353,7 +353,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 #### Lane R — Newspaper Render Parity (Phase 4)
 
-- [ ] **R4. Render-service `event-list` multi-column HTML & PDF parity**
+- [x] **R4. Render-service `event-list` multi-column HTML & PDF parity**
   - **Goal:** Render `type: "event-list"` layers identically in `apps/render-service/src/html.mjs` (same CSS columns, Finnish hyphenation, typography roles) for both PNG preview and print PDF (`POST /pdf`).
   - **Owned files:** `apps/render-service/src/html.mjs`, `apps/render-service/test/event-list.test.mjs`.
   - **Off-limits:** `packages/*`.
@@ -362,7 +362,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 #### Lane H — Studio Print, SiPSi & Starter Templates (Phases 3 & 4)
 
-- [ ] **H4. `apps/studio` Print PDF export, SiPSi Publish & Built-In Starter Templates**
+- [x] **H4. `apps/studio` Print PDF export, SiPSi Publish & Built-In Starter Templates**
   - **Goal:** Add Print PDF export dialog (300 DPI, bleed/crop marks, RGB vs. CMYK), "Publish to SiPSi (Parish Leaflets)" modal, and built-in starter templates covering every parish workflow:
     - Multi-Platform Social Campaign (IG Square + Portrait + Story + FB Event)
     - Church Service / Hymn Projector Deck (16:9 fill-in slides)

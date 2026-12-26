@@ -180,29 +180,25 @@ test("gallery covers all six categories and templates open as projects", async t
   const gallery = (await app.inject({ url: "/api/templates", headers })).json().templates;
   assert.deepEqual(new Set(gallery.map(template => template.category)), new Set(CATEGORY_NAMES));
   assert.ok(gallery.every(template => template.isShared));
-  assert.deepEqual(
-    Object.fromEntries(
-      gallery.map(template => [template.category, [template.document.width, template.document.height]]),
-    ),
-    {
-      "Social Media": [1080, 1080],
-      "Church Projector Slides": [1920, 1080],
-      "Internal Presentation": [1920, 1080],
-      Infoscreen: [1080, 1920],
-      "Poster / Leaflet": [794, 1123],
-      "Monthly Newspaper": [1200, 1724],
-    },
-  );
+  assert.equal(gallery.length, 8);
+  assert.ok(gallery.some(template => template.name === "Infoscreen 16:9"));
+  assert.ok(gallery.some(template => template.name === "Infoscreen 9:16"));
+  assert.ok(gallery.some(template => template.name === "A4 Poster"));
+  assert.ok(gallery.some(template => template.name === "A5 Bi-Fold Leaflet"));
 
-  const social = gallery.find(template => template.category === "Social Media");
-  const opened = await app.inject({
-    method: "POST",
-    url: `/api/templates/${social.id}/use`,
-    headers,
-  });
-  assert.equal(opened.statusCode, 201);
-  assert.equal(opened.json().category, "Social Media");
-  assert.deepEqual(opened.json().document, social.document);
+  for (const template of gallery) {
+    const opened = await app.inject({
+      method: "POST",
+      url: `/api/templates/${template.id}/use`,
+      headers,
+    });
+    assert.equal(opened.statusCode, 201, template.name);
+    assert.equal(opened.json().category, template.category);
+    assert.deepEqual(opened.json().document, template.document);
+    assert.ok(opened.json().document.width > 0);
+    assert.ok(opened.json().document.height > 0);
+    assert.ok(Array.isArray(opened.json().document.layers));
+  }
 
   assert.equal(
     (
@@ -226,7 +222,7 @@ test("gallery covers all six categories and templates open as projects", async t
     (
       await app.inject({
         method: "DELETE",
-        url: `/api/templates/starter-1`,
+        url: `/api/templates/starter-social-campaign`,
         headers,
       })
     ).statusCode,

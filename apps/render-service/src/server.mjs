@@ -164,6 +164,9 @@ export function createRenderServer({
 
   const server = createServer(async (req, res) => {
     const origin = req.headers.origin;
+    if (origin && !allowedOrigins.has(origin)) {
+      return sendJson(res, 403, { error: "origin is not allowed" });
+    }
     if (origin && allowedOrigins.has(origin)) {
       res.setHeader("access-control-allow-origin", origin);
       res.setHeader("vary", "origin");

@@ -497,7 +497,8 @@ a {
 }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
   width: 100%;
   border: 1px solid #cbd9cf;
   border-radius: 8px;
@@ -505,6 +506,31 @@ a {
   color: #18322b;
   background: white;
   font: inherit;
+}
+
+.field textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.field-help {
+  margin: -4px 0 12px;
+  color: #718078;
+  font-size: 0.8rem;
+}
+
+.print-summary {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 20px;
+  margin: 18px 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: #f1f5f1;
+}
+
+.print-summary span {
+  color: #718078;
 }
 
 .check-field {
