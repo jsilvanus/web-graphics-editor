@@ -90,7 +90,7 @@ const GENERIC_FAMILIES = new Set(["serif", "sans-serif", "monospace", "cursive",
 /** The first named family of each text layer's font stack, plus its runs. Generic names are skipped. */
 export function fontFamiliesOf(doc) {
   const names = new Set();
-  for (const layer of doc.layers ?? []) {
+  for (const layer of allDocumentLayers(doc)) {
     if (!layer || layer.type !== "text") continue;
     const stack = [layer.textStyle?.fontFamily, ...(layer.textRuns ?? []).map(run => run.fontFamily)];
     for (const entry of stack) {
@@ -103,6 +103,10 @@ export function fontFamiliesOf(doc) {
     }
   }
   return [...names];
+}
+
+function allDocumentLayers(doc) {
+  return [...(doc.layers ?? []), ...(doc.pages ?? []).flatMap(page => page?.layers ?? [])];
 }
 
 function textDeclarations(layer) {
@@ -456,12 +460,119 @@ html,body{margin:0;padding:0;overflow:hidden;}
 <body><div id="stage">${layers}</div></body></html>`;
 }
 
+const MM_PER_INCH = 25.4;
+const CSS_PX_PER_INCH = 96;
+
+function pdfPagesOf(doc) {
+  const pages = Array.isArray(doc.pages) && doc.pages.length ? doc.pages : [doc];
+  return pages.map(page => {
+    const width = Number(page.width ?? doc.width);
+    const height = Number(page.height ?? doc.height);
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+      throw new TypeError("every PDF page needs a positive width and height");
+    }
+    return {
+      width,
+      height,
+      background: page.background ?? doc.background,
+      layers: Array.isArray(page.layers) ? page.layers : (doc.layers ?? []),
+    };
+  });
+}
+
+function pageLayersHtml(page, values) {
+  return (page.layers ?? [])
+    .filter(layer => layer && layer.visible !== false && !layer.parentId)
+    .map(layer => layerHtml(layer, values, page.layers ?? []))
+    .join("");
+}
+
+function fontFaceCss(fontFaces) {
+  return fontFaces
+    .map(face => `@font-face{font-family:"${escapeHtml(face.family)}";src:url(${face.dataUrl});}`)
+    .join("");
+}
+
+function safeBackground(value) {
+  return typeof value === "string" && /^#[0-9a-fA-F]{3,8}$/.test(value) ? value : "#000000";
+}
+
+function pdfPhysicalSize(page, print) {
+  if (print?.unit === "mm") {
+    const dpi = Number(print.dpi);
+    if (!Number.isFinite(dpi) || dpi <= 0) throw new TypeError("PDF print DPI must be positive");
+    const bleed = Number(print.bleedMm ?? 0);
+    if (!Number.isFinite(bleed) || bleed < 0) throw new TypeError("PDF bleed must not be negative");
+    return {
+      unit: "mm",
+      width: (page.width * MM_PER_INCH) / dpi,
+      height: (page.height * MM_PER_INCH) / dpi,
+      bleed,
+      scale: CSS_PX_PER_INCH / dpi,
+    };
+  }
+  return { unit: "px", width: page.width, height: page.height, bleed: 0, scale: 1 };
+}
+
+function cropMarks(width, height, bleedPx) {
+  const left = bleedPx;
+  const top = bleedPx;
+  const right = left + width;
+  const bottom = top + height;
+  const mark = Math.max(0.5, bleedPx * 0.7);
+  return `<svg class="crop-marks" data-crop-marks aria-hidden="true" viewBox="0 0 ${width + bleedPx * 2} ${height + bleedPx * 2}" preserveAspectRatio="none">
+<g>
+<path d="M ${left} ${top - mark} V ${top} H ${left - mark} M ${right} ${top - mark} V ${top} H ${right + mark} M ${left} ${bottom + mark} V ${bottom} H ${left - mark} M ${right} ${bottom + mark} V ${bottom} H ${right + mark}"/>
+</g></svg>`;
+}
+
+/**
+ * A print-safe multi-page document. CSS page sizes are emitted per page so
+ * browser output preserves ordering and optional per-page dimensions.
+ */
+export function documentToPdfHtml(doc, { values = {}, fontFaces = [] } = {}) {
+  const pages = pdfPagesOf(doc);
+  const print = doc.print;
+  const pageRules = [];
+  const pageHtml = pages.map((page, index) => {
+    const size = pdfPhysicalSize(page, print);
+    const physicalWidth = size.width + size.bleed * 2;
+    const physicalHeight = size.height + size.bleed * 2;
+    const cssUnit = size.unit === "mm" ? "mm" : "px";
+    pageRules.push(
+      `@page pdf-${index}{size:${physicalWidth}${cssUnit} ${physicalHeight}${cssUnit};margin:0;}`,
+    );
+    const bleedPx = size.unit === "mm" ? (size.bleed * Number(print.dpi)) / MM_PER_INCH : 0;
+    const scaledWidth = page.width + bleedPx * 2;
+    const scaledHeight = page.height + bleedPx * 2;
+    const content = pageLayersHtml(page, values);
+    const marks = bleedPx > 0 ? cropMarks(page.width, page.height, bleedPx) : "";
+    return `<section class="pdf-page pdf-page-${index}" style="page:pdf-${index};width:${physicalWidth}${cssUnit};height:${physicalHeight}${cssUnit}">
+<div class="pdf-stage" style="width:${scaledWidth}px;height:${scaledHeight}px;transform:scale(${size.scale});background:${safeBackground(page.background)}"><div class="pdf-content" style="left:${bleedPx}px;top:${bleedPx}px;width:${page.width}px;height:${page.height}px">${content}</div>${marks}</div>
+</section>`;
+  });
+
+  return `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>${fontFaceCss(fontFaces)}
+${pageRules.join("\n")}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+html,body{margin:0;padding:0;background:#fff;}
+body{margin:0;}
+.pdf-page{position:relative;margin:0;overflow:hidden;break-after:page;page-break-after:always;}
+.pdf-page:last-child{break-after:auto;page-break-after:auto;}
+.pdf-stage{position:absolute;left:0;top:0;overflow:hidden;transform-origin:top left;}
+.pdf-content{position:absolute;overflow:visible;}
+.layer{box-sizing:border-box;}
+.crop-marks{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke:#000;stroke-width:1;vector-effect:non-scaling-stroke;}
+</style></head><body>${pageHtml.join("")}</body></html>`;
+}
+
 /**
  * The image layers whose data is larger than `maxImageBytes`, as a message for the caller, or null.
  * The size is the decoded size of the base64 data, not its text length.
  */
 export function oversizedImage(doc, maxImageBytes) {
-  for (const layer of doc.layers ?? []) {
+  for (const layer of allDocumentLayers(doc)) {
     if (layer?.type !== "image" || !DATA_IMAGE.test(layer.src ?? "")) continue;
     const base64 = layer.src.slice(layer.src.indexOf(",") + 1);
     const bytes = Math.floor((base64.length * 3) / 4);
