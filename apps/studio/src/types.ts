@@ -24,6 +24,13 @@ export interface MeResponse {
   };
 }
 
+export interface StudioConfig {
+  renderServiceUrl?: string;
+  valopankkiUrl?: string;
+  piGatewayUrl?: string;
+  sissiUrl?: string;
+}
+
 export interface DesignRecord {
   id: string;
   name: string;
@@ -42,3 +49,5 @@ export interface ProjectInput {
   document: Record<string, unknown>;
   folderId?: string | null;
 }
+
+export type ProjectUpdate = Partial<ProjectInput>;

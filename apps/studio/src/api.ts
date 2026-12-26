@@ -1,4 +1,4 @@
-import type { DesignRecord, MeResponse, ProjectInput } from "./types";
+import type { DesignRecord, MeResponse, ProjectInput, ProjectUpdate, StudioConfig } from "./types";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -17,12 +17,18 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const studioApi = {
   me: () => request<MeResponse>("/api/me"),
+  config: () => request<StudioConfig>("/api/config"),
   projects: () => request<{ projects: DesignRecord[] }>("/api/projects").then(result => result.projects),
   project: (id: string) => request<DesignRecord>(`/api/projects/${encodeURIComponent(id)}`),
   templates: () => request<{ templates: DesignRecord[] }>("/api/templates").then(result => result.templates),
   createProject: (project: ProjectInput) =>
     request<DesignRecord>("/api/projects", {
       method: "POST",
+      body: JSON.stringify(project),
+    }),
+  updateProject: (id: string, project: ProjectUpdate) =>
+    request<DesignRecord>(`/api/projects/${encodeURIComponent(id)}`, {
+      method: "PATCH",
       body: JSON.stringify(project),
     }),
   useTemplate: (id: string) =>

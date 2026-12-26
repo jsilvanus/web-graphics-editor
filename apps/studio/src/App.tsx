@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
+import { EditorScreen } from "./EditorScreen";
 import { studioApi } from "./api";
-import { DESIGN_CATEGORIES, type DesignCategory, type DesignRecord, type MeResponse } from "./types";
+import {
+  DESIGN_CATEGORIES,
+  type DesignCategory,
+  type DesignRecord,
+  type MeResponse,
+  type StudioConfig,
+} from "./types";
 
 const icons: Record<DesignCategory, string> = {
   "Social Media": "▦",
@@ -124,54 +131,6 @@ export function HomeScreen({
   );
 }
 
-function EditorScreen({ projectId }: { projectId: string }) {
-  const [project, setProject] = useState<DesignRecord>();
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    studioApi
-      .project(projectId)
-      .then(setProject)
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not load project"));
-  }, [projectId]);
-
-  return (
-    <main className="editor-shell">
-      <aside className="editor-rail">
-        <a href="/" className="brand-link">
-          Studio
-        </a>
-        <button type="button" className="tool active">
-          Design
-        </button>
-        <button type="button" className="tool">
-          Templates
-        </button>
-        <button type="button" className="tool">
-          Assets
-        </button>
-      </aside>
-      <section className="editor-stage">
-        <header className="editor-toolbar">
-          <strong>{project?.name || "Loading project…"}</strong>
-          <span>{project?.category}</span>
-        </header>
-        <div className="canvas-placeholder">
-          {error ? (
-            <p className="error">{error}</p>
-          ) : (
-            <div>
-              <span className="document-icon">{project ? icons[project.category] : "…"}</span>
-              <h1>{project?.name || "Opening document"}</h1>
-              <p>The editor canvas will be connected by the Wave 1 integration gate.</p>
-            </div>
-          )}
-        </div>
-      </section>
-    </main>
-  );
-}
-
 export default function App() {
   const [path, setPath] = useState(window.location.pathname);
   const [me, setMe] = useState<MeResponse & { user: NonNullable<MeResponse["user"]> }>();
@@ -179,6 +138,7 @@ export default function App() {
   const [templates, setTemplates] = useState<DesignRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [config, setConfig] = useState<StudioConfig>({});
 
   useEffect(() => {
     const updatePath = () => setPath(window.location.pathname);
@@ -192,9 +152,14 @@ export default function App() {
       .then(async profile => {
         if (!profile.user) return;
         setMe({ ...profile, user: profile.user });
-        const [recent, gallery] = await Promise.all([studioApi.projects(), studioApi.templates()]);
+        const [recent, gallery, studioConfig] = await Promise.all([
+          studioApi.projects(),
+          studioApi.templates(),
+          studioApi.config(),
+        ]);
         setProjects(recent);
         setTemplates(gallery);
+        setConfig(studioConfig);
       })
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Studio could not load"))
       .finally(() => setLoading(false));
@@ -230,7 +195,13 @@ export default function App() {
 
   const editorMatch = /^\/editor\/([^/]+)$/.exec(path);
   if (editorMatch && me) {
-    return <EditorScreen projectId={decodeURIComponent(editorMatch[1])} />;
+    return (
+      <EditorScreen
+        config={config}
+        projectId={decodeURIComponent(editorMatch[1])}
+        token={me.tokenBridge?.accessToken}
+      />
+    );
   }
 
   return (

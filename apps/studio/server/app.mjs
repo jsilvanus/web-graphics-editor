@@ -124,6 +124,16 @@ export function buildApp({
     };
   });
 
+  app.get("/api/config", async (request, reply) => {
+    if (!requireUser(request, reply)) return;
+    return {
+      renderServiceUrl: config.renderServiceUrl || undefined,
+      valopankkiUrl: config.valopankkiUrl || undefined,
+      piGatewayUrl: config.piGatewayUrl || undefined,
+      sissiUrl: config.sissiUrl || undefined,
+    };
+  });
+
   const assertFolder = async (ownerId, folderId) => {
     if (!folderId) {
       return true;

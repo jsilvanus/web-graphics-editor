@@ -84,9 +84,19 @@ test("project, folder, template and thumbnail APIs enforce ownership", async t =
     method: "PATCH",
     url: `/api/projects/${project.id}`,
     headers: alice.headers,
-    payload: { name: "Easter service" },
+    payload: {
+      name: "Easter service",
+      document: {
+        version: 1,
+        width: 1920,
+        height: 1080,
+        layers: [],
+        pages: [{ id: "page-1", name: "Opening", layers: [] }],
+      },
+    },
   });
   assert.equal(renamed.json().name, "Easter service");
+  assert.equal(renamed.json().document.pages[0].name, "Opening");
 
   const duplicate = await app.inject({
     method: "POST",
