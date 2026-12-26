@@ -11,6 +11,10 @@ export function readConfig(environment = process.env) {
     s3Endpoint: value(environment, "STUDIO_S3_ENDPOINT"),
     s3PublicUrl: value(environment, "STUDIO_S3_PUBLIC_URL"),
     s3Token: value(environment, "STUDIO_S3_TOKEN"),
+    renderServiceUrl: value(environment, "STUDIO_RENDER_SERVICE_URL"),
+    valopankkiUrl: value(environment, "STUDIO_VALOPANKKI_URL"),
+    piGatewayUrl: value(environment, "STUDIO_PIGATEWAY_URL"),
+    sissiUrl: value(environment, "STUDIO_SISSI_URL"),
     secureCookies: value(environment, "NODE_ENV") === "production",
     oidc: {
       issuer: value(environment, "STUDIO_OIDC_ISSUER"),

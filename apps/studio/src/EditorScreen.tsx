@@ -1,0 +1,667 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { GraphicsEditor, createMediaLibraryClient, listSissiScreens } from "@jsilvanus/graphics-editor";
+import type { GraphicsDocument, MediaLibrary, SissiScreen } from "@jsilvanus/graphics-editor";
+import { studioApi } from "./api";
+import type { DesignRecord } from "./types";
+import {
+  SOCIAL_TARGETS,
+  createBatchExportZip,
+  downloadBlob,
+  exportPresentationPdf,
+  exportSocialPack,
+  importProjectorTemplate,
+  orderedPageDocument,
+  publishSissiMedia,
+  pushProjectorDeck,
+  renderAndUploadCurrentSlide,
+  renderPageItems,
+  type StudioConfig,
+} from "./workflows";
+
+type SaveState = "saved" | "saving" | "unsaved" | "error";
+
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={event => event.target === event.currentTarget && onClose()}
+    >
+      <section aria-labelledby="modal-title" aria-modal="true" className="studio-modal" role="dialog">
+        <header>
+          <h2 id="modal-title">{title}</h2>
+          <button aria-label="Close" className="icon-button" onClick={onClose} type="button">
+            ×
+          </button>
+        </header>
+        {children}
+      </section>
+    </div>
+  );
+}
+
+function message(cause: unknown, fallback: string) {
+  return cause instanceof Error ? cause.message : fallback;
+}
+
+function normaliseDocument(project: DesignRecord): GraphicsDocument {
+  const source = project.document;
+  return orderedPageDocument({
+    ...(source as unknown as GraphicsDocument),
+    width: typeof source.width === "number" ? source.width : 1920,
+    height: typeof source.height === "number" ? source.height : 1080,
+    background: typeof source.background === "string" ? source.background : "#ffffff",
+    layers: Array.isArray(source.layers) ? (source.layers as GraphicsDocument["layers"]) : [],
+  });
+}
+
+function ActionStatus({ value }: { value: string }) {
+  return value ? (
+    <p className="workflow-status" role="status">
+      {value}
+    </p>
+  ) : null;
+}
+
+function SocialExportModal({
+  document,
+  renderServiceUrl,
+  mediaLibrary,
+  onClose,
+}: {
+  document: GraphicsDocument;
+  renderServiceUrl: string;
+  mediaLibrary?: MediaLibrary;
+  onClose: () => void;
+}) {
+  const [selected, setSelected] = useState(() => SOCIAL_TARGETS.map(target => target.id));
+  const [format, setFormat] = useState<"png" | "jpeg" | "mp4">("png");
+  const [progress, setProgress] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const toggle = (id: string) =>
+    setSelected(current =>
+      current.includes(id) ? current.filter(candidate => candidate !== id) : [...current, id],
+    );
+
+  const run = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await exportSocialPack(renderServiceUrl, document, selected, format, {
+        mediaLibrary,
+        onProgress: (completed, total) => setProgress(`Rendered ${completed} of ${total}`),
+      });
+      downloadBlob(result.blob, "studio-social-pack.zip");
+      setProgress(`Downloaded ${result.items.length} files`);
+    } catch (cause) {
+      setError(message(cause, "The social pack could not be exported."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal onClose={onClose} title="Social batch export">
+      <p>Select the platforms to include in the ZIP pack.</p>
+      <div className="target-list">
+        {SOCIAL_TARGETS.map(target => (
+          <label key={target.id}>
+            <input
+              checked={selected.includes(target.id)}
+              disabled={busy}
+              onChange={() => toggle(target.id)}
+              type="checkbox"
+            />
+            <span>{target.name}</span>
+            <small>
+              {target.width} × {target.height}
+            </small>
+          </label>
+        ))}
+      </div>
+      <label className="field">
+        Format
+        <select value={format} onChange={event => setFormat(event.target.value as typeof format)}>
+          <option value="png">PNG</option>
+          <option value="jpeg">JPEG</option>
+          <option value="mp4">MP4</option>
+        </select>
+      </label>
+      <ActionStatus value={progress} />
+      {error && <p className="error">{error}</p>}
+      <footer>
+        <button disabled={busy} onClick={onClose} type="button">
+          Cancel
+        </button>
+        <button className="primary" disabled={busy || !selected.length} onClick={run} type="button">
+          {busy ? "Rendering…" : "Download ZIP"}
+        </button>
+      </footer>
+    </Modal>
+  );
+}
+
+function ProjectorModal({
+  baseUrl,
+  document,
+  projectName,
+  renderServiceUrl,
+  token,
+  onClose,
+}: {
+  baseUrl: string;
+  document: GraphicsDocument;
+  projectName: string;
+  renderServiceUrl: string;
+  token: string;
+  onClose: () => void;
+}) {
+  const [date, setDate] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const push = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await pushProjectorDeck({
+        baseUrl,
+        renderServiceUrl,
+        document,
+        token,
+        useDate: date || undefined,
+        useRange: from && to ? { from, to } : undefined,
+        onRenderProgress: (completed, total) => setStatus(`Rendered ${completed} of ${total} slides`),
+        onTaskProgress: task => {
+          const progress =
+            typeof task.progress === "number"
+              ? `${Math.round(task.progress <= 1 ? task.progress * 100 : task.progress)}%`
+              : "";
+          setStatus(`PiGateway: ${task.status}${progress ? ` (${progress})` : ""}`);
+        },
+      });
+      setStatus("Projector deck published");
+    } catch (cause) {
+      setError(message(cause, "The projector deck could not be published."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const importTemplate = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await importProjectorTemplate(baseUrl, renderServiceUrl, document, projectName, token);
+      setStatus("Template imported into PiGraphics");
+    } catch (cause) {
+      setError(message(cause, "The template could not be imported."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal onClose={onClose} title="Church projector">
+      <p>Slides are rendered and sent to PiGateway in document order.</p>
+      <div className="form-grid">
+        <label className="field">
+          Use date
+          <input type="date" value={date} onChange={event => setDate(event.target.value)} />
+        </label>
+        <label className="field">
+          From
+          <input type="time" value={from} onChange={event => setFrom(event.target.value)} />
+        </label>
+        <label className="field">
+          To
+          <input type="time" value={to} onChange={event => setTo(event.target.value)} />
+        </label>
+      </div>
+      <ActionStatus value={status} />
+      {error && <p className="error">{error}</p>}
+      <footer>
+        <button disabled={busy} onClick={importTemplate} type="button">
+          Import to PiGraphics
+        </button>
+        <button className="primary" disabled={busy} onClick={push} type="button">
+          {busy ? "Publishing…" : "Push to PiGateway"}
+        </button>
+      </footer>
+    </Modal>
+  );
+}
+
+function PresentationOverlay({
+  blobs,
+  title,
+  onClose,
+}: {
+  blobs: Blob[];
+  title: string;
+  onClose: () => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const urls = useMemo(() => blobs.map(blob => URL.createObjectURL(blob)), [blobs]);
+
+  useEffect(() => () => urls.forEach(URL.revokeObjectURL), [urls]);
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+      if (event.key === "ArrowRight" || event.key === " ")
+        setIndex(value => Math.min(blobs.length - 1, value + 1));
+      if (event.key === "ArrowLeft") setIndex(value => Math.max(0, value - 1));
+    };
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  }, [blobs.length, onClose]);
+
+  return (
+    <div className="presentation">
+      <button aria-label="Close presentation" className="presentation-close" onClick={onClose}>
+        ×
+      </button>
+      <img alt={`${title}, slide ${index + 1}`} src={urls[index]} />
+      <div className="presentation-controls">
+        <button disabled={index === 0} onClick={() => setIndex(value => value - 1)}>
+          Previous
+        </button>
+        <span>
+          {index + 1} / {blobs.length}
+        </span>
+        <button disabled={index === blobs.length - 1} onClick={() => setIndex(value => value + 1)}>
+          Next
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SissiModal({
+  baseUrl,
+  document,
+  renderServiceUrl,
+  projectName,
+  token,
+  mediaLibrary,
+  onClose,
+}: {
+  baseUrl: string;
+  document: GraphicsDocument;
+  renderServiceUrl: string;
+  projectName: string;
+  token: string;
+  mediaLibrary?: MediaLibrary;
+  onClose: () => void;
+}) {
+  const [screens, setScreens] = useState<SissiScreen[]>([]);
+  const [screenId, setScreenId] = useState("");
+  const [mediaUrl, setMediaUrl] = useState("");
+  const [kind, setKind] = useState<"image" | "video">("image");
+  const [useCurrent, setUseCurrent] = useState(true);
+  const [status, setStatus] = useState("Loading screens…");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    listSissiScreens(baseUrl, { accessToken: token })
+      .then(result => {
+        setScreens(result);
+        setScreenId(result.find(screen => screen.writable !== false)?.id ?? result[0]?.id ?? "");
+        setStatus("");
+      })
+      .catch(cause => {
+        setStatus("");
+        setError(message(cause, "SiSSi screens could not be loaded."));
+      });
+  }, [baseUrl, token]);
+
+  const publish = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      let url = mediaUrl;
+      if (useCurrent) {
+        if (!mediaLibrary) throw new Error("Valopankki is not configured, so the slide cannot be uploaded.");
+        setStatus("Rendering and uploading slide…");
+        url = await renderAndUploadCurrentSlide(renderServiceUrl, document, mediaLibrary, projectName);
+      }
+      setStatus("Publishing to SiSSi…");
+      await publishSissiMedia({ baseUrl, token, screenId, title: projectName, mediaUrl: url, kind });
+      setStatus("Published to SiSSi");
+    } catch (cause) {
+      setStatus("");
+      setError(message(cause, "The infoscreen content could not be published."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal onClose={onClose} title="Publish to infoscreens">
+      <label className="field">
+        Screen
+        <select value={screenId} onChange={event => setScreenId(event.target.value)}>
+          {screens.map(screen => (
+            <option key={screen.id} value={screen.id}>
+              {screen.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="check-field">
+        <input checked={useCurrent} onChange={event => setUseCurrent(event.target.checked)} type="checkbox" />{" "}
+        Render and upload the first slide with Valopankki
+      </label>
+      {!useCurrent && (
+        <>
+          <label className="field">
+            Media type
+            <select value={kind} onChange={event => setKind(event.target.value as typeof kind)}>
+              <option value="image">PNG image</option>
+              <option value="video">MP4 video</option>
+            </select>
+          </label>
+          <label className="field">
+            Published media URL
+            <input
+              type="url"
+              value={mediaUrl}
+              onChange={event => setMediaUrl(event.target.value)}
+              placeholder="https://…"
+            />
+          </label>
+        </>
+      )}
+      <ActionStatus value={status} />
+      {error && <p className="error">{error}</p>}
+      <footer>
+        <button disabled={busy} onClick={onClose} type="button">
+          Cancel
+        </button>
+        <button
+          className="primary"
+          disabled={busy || !screenId || (!useCurrent && !mediaUrl)}
+          onClick={publish}
+          type="button"
+        >
+          {busy ? "Publishing…" : "Publish to SiSSi"}
+        </button>
+      </footer>
+    </Modal>
+  );
+}
+
+export function EditorScreen({
+  projectId,
+  token,
+  config,
+}: {
+  projectId: string;
+  token?: string;
+  config: StudioConfig;
+}) {
+  const [project, setProject] = useState<DesignRecord>();
+  const [document, setDocument] = useState<GraphicsDocument>();
+  const [saveState, setSaveState] = useState<SaveState>("saved");
+  const [error, setError] = useState("");
+  const [modal, setModal] = useState<"social" | "projector" | "sissi" | undefined>();
+  const [presentation, setPresentation] = useState<Blob[]>();
+  const latestSave = useRef<Promise<void>>(Promise.resolve());
+  const projectRef = useRef<DesignRecord | undefined>(undefined);
+  const documentRef = useRef<GraphicsDocument | undefined>(undefined);
+
+  const mediaLibrary = useMemo(() => {
+    if (!config.valopankkiUrl || !token) return undefined;
+    return createMediaLibraryClient({
+      baseUrl: config.valopankkiUrl,
+      getAccessToken: () => token,
+    });
+  }, [config.valopankkiUrl, token]);
+
+  useEffect(() => {
+    studioApi
+      .project(projectId)
+      .then(result => {
+        const nextDocument = normaliseDocument(result);
+        setProject(result);
+        projectRef.current = result;
+        setDocument(nextDocument);
+        documentRef.current = nextDocument;
+      })
+      .catch(cause => setError(message(cause, "Could not load project")));
+  }, [projectId]);
+
+  const save = useCallback(async () => {
+    const currentProject = projectRef.current;
+    const currentDocument = documentRef.current;
+    if (!currentProject || !currentDocument) return;
+    setSaveState("saving");
+    const queued = latestSave.current.then(async () => {
+      const saved = await studioApi.updateProject(currentProject.id, {
+        document: currentDocument as unknown as Record<string, unknown>,
+      });
+      projectRef.current = saved;
+      if (documentRef.current === currentDocument) {
+        setProject(saved);
+        setSaveState("saved");
+      } else {
+        setSaveState("unsaved");
+      }
+    });
+    latestSave.current = queued.catch(() => undefined);
+    try {
+      await queued;
+    } catch (cause) {
+      setSaveState("error");
+      setError(message(cause, "Could not save project"));
+    }
+  }, []);
+
+  const updateDocument = useCallback((next: GraphicsDocument) => {
+    setDocument(next);
+    documentRef.current = next;
+    setSaveState("unsaved");
+  }, []);
+
+  useEffect(() => {
+    if (saveState !== "unsaved") return;
+    const timer = window.setTimeout(() => void save(), 1_000);
+    return () => window.clearTimeout(timer);
+  }, [document, saveState, save]);
+
+  const requireService = (url: string | undefined, name: string) => {
+    if (!url) throw new Error(`${name} is not configured. Add its Studio environment URL.`);
+    return url;
+  };
+
+  const present = async () => {
+    if (!document) return;
+    setError("");
+    try {
+      const items = await renderPageItems(
+        requireService(config.renderServiceUrl, "Render service"),
+        document,
+        { mediaLibrary },
+      );
+      setPresentation(items.map(item => item.blob));
+    } catch (cause) {
+      setError(message(cause, "Could not render the presentation."));
+    }
+  };
+
+  const exportPdf = async () => {
+    if (!document) return;
+    setError("");
+    try {
+      const pdf = await exportPresentationPdf(
+        requireService(config.renderServiceUrl, "Render service"),
+        document,
+      );
+      downloadBlob(pdf, `${project?.name ?? "presentation"}.pdf`);
+    } catch (cause) {
+      setError(message(cause, "Could not export the presentation PDF."));
+    }
+  };
+
+  const exportPng = async () => {
+    if (!document) return;
+    setError("");
+    try {
+      const items = await renderPageItems(
+        requireService(config.renderServiceUrl, "Render service"),
+        document,
+        { mediaLibrary },
+      );
+      downloadBlob(await createBatchExportZip(items), `${project?.name ?? "presentation"}-slides.zip`);
+    } catch (cause) {
+      setError(message(cause, "Could not export the slide bundle."));
+    }
+  };
+
+  const isDeck =
+    project?.category === "Church Projector Slides" || project?.category === "Internal Presentation";
+
+  return (
+    <main className="editor-shell">
+      <aside className="editor-rail">
+        <a href="/" className="brand-link">
+          Studio
+        </a>
+        <button type="button" className="tool active">
+          Design
+        </button>
+        <button type="button" className="tool" onClick={() => setModal("social")}>
+          Export
+        </button>
+        {project?.category === "Church Projector Slides" && (
+          <button type="button" className="tool" onClick={() => setModal("projector")}>
+            Projector
+          </button>
+        )}
+        {project?.category === "Infoscreen" && (
+          <button type="button" className="tool" onClick={() => setModal("sissi")}>
+            Publish
+          </button>
+        )}
+      </aside>
+      <section className="editor-stage">
+        <header className="editor-toolbar">
+          <div className="editor-title">
+            <strong>{project?.name || "Loading project…"}</strong>
+            <span>{project?.category}</span>
+          </div>
+          <div className="editor-actions">
+            <span className={`save-state ${saveState}`}>
+              {saveState === "saving" ? "Saving…" : saveState === "error" ? "Save failed" : saveState}
+            </span>
+            <button disabled={saveState === "saving"} onClick={() => void save()} type="button">
+              Save
+            </button>
+            <button onClick={() => setModal("social")} type="button">
+              Social pack
+            </button>
+            {isDeck && (
+              <>
+                <button onClick={present} type="button">
+                  Present
+                </button>
+                <button onClick={exportPdf} type="button">
+                  PDF
+                </button>
+                <button onClick={exportPng} type="button">
+                  PNG slides
+                </button>
+              </>
+            )}
+            {project?.category === "Church Projector Slides" && (
+              <button onClick={() => setModal("projector")} type="button">
+                PiGateway
+              </button>
+            )}
+            {project?.category === "Infoscreen" && (
+              <button onClick={() => setModal("sissi")} type="button">
+                Publish SiSSi
+              </button>
+            )}
+          </div>
+        </header>
+        {error && <div className="global-error">{error}</div>}
+        <div className="graphics-editor-host">
+          {project && document ? (
+            <GraphicsEditor
+              document={document}
+              mediaLibrary={mediaLibrary}
+              mode={isDeck ? "slides" : "design"}
+              onChange={updateDocument}
+              onUploadAsset={
+                mediaLibrary?.uploadAsset
+                  ? async file => {
+                      const asset = await mediaLibrary.uploadAsset!(file);
+                      return mediaLibrary.toGraphicsAsset(asset);
+                    }
+                  : undefined
+              }
+            />
+          ) : (
+            <div className="loading">Opening document…</div>
+          )}
+        </div>
+      </section>
+      {document && modal === "social" && config.renderServiceUrl && (
+        <SocialExportModal
+          document={document}
+          mediaLibrary={mediaLibrary}
+          renderServiceUrl={config.renderServiceUrl}
+          onClose={() => setModal(undefined)}
+        />
+      )}
+      {document &&
+        project &&
+        token &&
+        modal === "projector" &&
+        config.renderServiceUrl &&
+        config.piGatewayUrl && (
+          <ProjectorModal
+            baseUrl={config.piGatewayUrl}
+            document={document}
+            projectName={project.name}
+            renderServiceUrl={config.renderServiceUrl}
+            token={token}
+            onClose={() => setModal(undefined)}
+          />
+        )}
+      {document && project && token && modal === "sissi" && config.renderServiceUrl && config.sissiUrl && (
+        <SissiModal
+          baseUrl={config.sissiUrl}
+          document={document}
+          mediaLibrary={mediaLibrary}
+          projectName={project.name}
+          renderServiceUrl={config.renderServiceUrl}
+          token={token}
+          onClose={() => setModal(undefined)}
+        />
+      )}
+      {modal &&
+        (!config.renderServiceUrl ||
+          (modal === "projector" && (!config.piGatewayUrl || !token)) ||
+          (modal === "sissi" && (!config.sissiUrl || !token))) && (
+          <Modal onClose={() => setModal(undefined)} title="Publishing unavailable">
+            <p className="error">Configure the Studio render, connector and Tunnus URLs before publishing.</p>
+          </Modal>
+        )}
+      {presentation && (
+        <PresentationOverlay
+          blobs={presentation}
+          title={project?.name ?? "Presentation"}
+          onClose={() => setPresentation(undefined)}
+        />
+      )}
+    </main>
+  );
+}
