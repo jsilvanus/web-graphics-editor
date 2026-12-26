@@ -76,14 +76,22 @@
             "src/background-removal.test.ts",
             "src/png-export.test.ts",
             "src/batch-export.test.ts",
+            "src/pdf-export.test.ts",
             "src/presets.test.ts",
+            "src/pages.test.ts",
+            "src/print-units.test.ts",
+            "src/template-lock.test.ts",
+            "src/viewport-reflow.test.ts",
             "src/video-export.test.ts",
             "src/wegra-to-pigraphics.test.ts",
             "src/fill-in-preview.test.ts",
             "src/connectors/sissi.test.ts",
             "src/connectors/pigraphics-client.test.ts",
+            "src/connectors/sipsi.test.ts",
+            "src/connectors/events.test.ts",
             "src/components/studio/BrandKitPanel.test.tsx",
-            "src/components/studio/AssetBrowserPanel.test.tsx"
+            "src/components/studio/AssetBrowserPanel.test.tsx",
+            "src/components/studio/PageStrip.test.tsx"
           ]
         },
         {
