@@ -1,6 +1,8 @@
 import { useState, type FC } from "react";
 import { styleValue } from "../../geometry";
+import type { MediaLibraryBrandFont } from "../../media-library";
 import type { GraphicsAsset, Layer, TextAlign, TextRun, VerticalAlign } from "../../types";
+import { BrandColorPicker } from "../studio/BrandColorPicker";
 
 export function toggleTextRunDecoration(
   layer: Layer,
@@ -45,7 +47,9 @@ export const TextProperties: FC<{
   onTextStyle: (patch: Partial<NonNullable<Layer["textStyle"]>>) => void;
   onFont: (asset: GraphicsAsset) => void;
   onRuns: (runs: TextRun[]) => void;
-}> = ({ layer, assets, onStyle, onText, onTextStyle, onFont, onRuns }) => {
+  brandColors?: readonly string[];
+  brandFonts?: readonly MediaLibraryBrandFont[];
+}> = ({ layer, assets, onStyle, onText, onTextStyle, onFont, onRuns, brandColors, brandFonts }) => {
   const [selectedRun, setSelectedRun] = useState(0);
   const ts = layer.textStyle ?? {};
   const fonts = assets.filter(a => a.type === "font");
@@ -68,11 +72,11 @@ export const TextProperties: FC<{
         size: file.size,
         metadata: { family },
       });
-      setTextStyle("font-family", family);
     };
     reader.readAsDataURL(file);
   };
   const selectedFont = fonts.find(a => a.id === ts.fontAssetId);
+  const brandFamilies = [...new Set((brandFonts ?? []).map(font => font.family.trim()).filter(Boolean))];
   const weight = String(ts.fontWeight ?? styleValue(layer, "font-weight", "400"));
   const fontStyle =
     ts.fontStyle ?? (styleValue(layer, "font-style", "normal") === "italic" ? "italic" : "normal");
@@ -183,13 +187,14 @@ export const TextProperties: FC<{
       <label>
         Font family
         <select
-          value={ts.fontAssetId ?? ""}
+          value={ts.fontAssetId ?? ts.fontFamily ?? String(styleValue(layer, "font-family", ""))}
           onChange={e => {
             const a = fonts.find(x => x.id === e.target.value);
             if (a) {
               onFont(a);
-              setTextStyle("font-family", String(a.metadata?.family ?? a.name));
-            } else setTextStyle("font-family", e.target.value);
+            } else {
+              onTextStyle({ fontFamily: e.target.value, fontAssetId: undefined });
+            }
           }}
         >
           <option value="">{ts.fontFamily ?? styleValue(layer, "font-family", "Arial, sans-serif")}</option>
@@ -198,6 +203,15 @@ export const TextProperties: FC<{
           <option value="Georgia, serif">Georgia</option>
           <option value="Times New Roman, serif">Times New Roman</option>
           <option value="Verdana, sans-serif">Verdana</option>
+          {brandFamilies.length ? (
+            <optgroup label="Brand fonts">
+              {brandFamilies.map(family => (
+                <option key={family} value={family}>
+                  {family}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
           {fonts.map(a => (
             <option key={a.id} value={a.id}>
               {String(a.metadata?.family ?? a.name)}
@@ -350,6 +364,14 @@ export const TextProperties: FC<{
         Color
         <input value={styleValue(layer, "color", "#fff")} onChange={e => onStyle("color", e.target.value)} />
       </label>
+      {brandColors?.length ? (
+        <BrandColorPicker
+          colors={brandColors}
+          value={String(styleValue(layer, "color", ""))}
+          label="Brand text colors"
+          onChange={color => onStyle("color", color)}
+        />
+      ) : null}
       <label>
         Text shadow
         <input

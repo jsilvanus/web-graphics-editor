@@ -8,6 +8,9 @@ import { LayerList } from "./components/LayerList";
 import { LayerProperties } from "./components/properties/LayerProperties";
 import { CompositionProperties } from "./components/properties/CompositionProperties";
 import { Graphics3DRenderSettingsPanel } from "./components/Graphics3DRenderSettingsPanel";
+import { AssetBrowserPanel } from "./components/studio/AssetBrowserPanel";
+import { BrandKitPanel, MEDIA_LIBRARY_ASSET_DRAG_TYPE } from "./components/studio/BrandKitPanel";
+import { DocumentSettingsPanel } from "./components/studio/DocumentSettingsPanel";
 import { KEYFRAMES } from "./constants";
 import { EDITOR_STYLES } from "./styles";
 import { useCanvasInteraction } from "./hooks/useCanvasInteraction";
@@ -28,11 +31,17 @@ import { useAnimatedLayers } from "./hooks/useAnimatedLayers";
 import { useAnimatedLayerEditing } from "./hooks/useAnimatedLayerEditing";
 import { useEditorDrawing } from "./hooks/useEditorDrawing";
 import { useProjectAssets } from "./hooks/useProjectAssets";
-import { isMediaLibraryAsset, type MediaLibraryStatus } from "./media-library";
+import {
+  isMediaLibraryAsset,
+  type MediaLibraryAsset,
+  type MediaLibraryBrandKit,
+  type MediaLibraryStatus,
+} from "./media-library";
 import { use3DViews } from "./hooks/use3DViews";
 import { useWegraIO } from "./hooks/useWegraIO";
 import { timelineDuration } from "./timeline";
 import { deserializeGraphicsDocument, serializeGraphicsDocument } from "./serialization";
+import { groupLayers, ungroupLayer } from "./document/operations";
 import { composeDocumentAtTime } from "./compositor";
 import { evaluateCompositionAtTime } from "./composition-evaluator";
 import { enterCompositionPath, exitCompositionPath } from "./composition-navigation";
@@ -42,11 +51,101 @@ import type {
   GraphicsDocument,
   Graphics3DView,
   Graphics3DCamera,
+  Layer,
+  LayerType,
   TextRun,
 } from "./types";
 
+function elementLayer(type: LayerType): Layer {
+  const id = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  if (type === "text")
+    return {
+      id,
+      type,
+      x: 160,
+      y: 300,
+      width: 1600,
+      height: 180,
+      text: "Text",
+      style: { "font-size": "92px", "font-weight": 700, color: "#fff", "text-align": "center" },
+    };
+  if (type === "image") return { id, type, x: 460, y: 300, width: 1000, height: 500 };
+  if (type === "line")
+    return {
+      id,
+      type,
+      x: 660,
+      y: 500,
+      width: 600,
+      height: 0,
+      style: { stroke: "#fff", "stroke-width": 4, "stroke-linecap": "round" },
+      path: "M 0 0 L 600 0",
+    };
+  if (type === "path")
+    return {
+      id,
+      type,
+      x: 660,
+      y: 400,
+      width: 600,
+      height: 300,
+      pathCommands: [
+        { type: "M", x: 0, y: 0 },
+        { type: "L", x: 300, y: 0 },
+        { type: "L", x: 600, y: 300 },
+      ],
+      style: {
+        fill: "none",
+        stroke: "#fff",
+        "stroke-width": 4,
+        "stroke-linejoin": "round",
+        "stroke-linecap": "round",
+      },
+    };
+  return {
+    id,
+    type,
+    x: 460,
+    y: 300,
+    width: 1000,
+    height: type === "ellipse" ? 440 : 500,
+    style: { background: type === "ellipse" ? "#fff" : "#111" },
+  };
+}
+
+function reconcileCompositionMembership(
+  current: GraphicsDocument,
+  next: GraphicsDocument,
+  compositionId: string | undefined,
+): GraphicsDocument {
+  if (!compositionId) return next;
+  const composition = current.compositions?.find(item => item.id === compositionId);
+  if (!composition) return next;
+  const previousMembers = new Set(composition.layerIds);
+  const previousLayers = new Map(current.layers.map(layer => [layer.id, layer]));
+  const nextLayers = new Map(next.layers.map(layer => [layer.id, layer]));
+  const members = composition.layerIds.filter(id => {
+    const layer = nextLayers.get(id);
+    return Boolean(layer && !layer.parentId);
+  });
+  for (const layer of next.layers) {
+    if (layer.parentId || members.includes(layer.id)) continue;
+    const previous = previousLayers.get(layer.id);
+    const wasAdded = !previous;
+    const wasUngrouped = previous?.parentId !== undefined && previousMembers.has(previous.parentId);
+    if (wasAdded || wasUngrouped) members.push(layer.id);
+  }
+  return {
+    ...next,
+    compositions: (next.compositions ?? []).map(item =>
+      item.id === compositionId ? { ...item, layerIds: [...new Set(members)] } : item,
+    ),
+  };
+}
+
 export function GraphicsEditor({
   document: initialDocument,
+  mode = "motion",
   assets = [],
   mediaLibrary,
   onMediaLibraryStatusChange,
@@ -54,6 +153,7 @@ export function GraphicsEditor({
   backgroundRemovalUrl,
   onChange,
 }: GraphicsEditorProps) {
+  const showMotionControls = mode === "motion";
   const {
     document,
     setDocument,
@@ -73,6 +173,10 @@ export function GraphicsEditor({
   );
   useEditorKeyboard(undo, redo);
   const [compositionPath, setCompositionPath] = useState<string[]>([]);
+  const [leftRailTab, setLeftRailTab] = useState<"brand" | "photos" | "elements" | "settings">("brand");
+  const [leftRailOpen, setLeftRailOpen] = useState(false);
+  const [brandKit, setBrandKit] = useState<MediaLibraryBrandKit | null>(null);
+  const [unavailableBrandFonts, setUnavailableBrandFonts] = useState<ReadonlySet<string>>(new Set());
   const [compositionTime, setCompositionTime] = useState(0);
   const activeCompositionId = compositionPath[compositionPath.length - 1];
   const activeComposition = activeCompositionId
@@ -128,7 +232,7 @@ export function GraphicsEditor({
   );
   const viewport = useCanvasViewport(document.width, document.height);
   const canvasPoint = useCallback(
-    (event: React.PointerEvent) => {
+    (event: { clientX: number; clientY: number }) => {
       const rect = artboardRef.current?.getBoundingClientRect();
       if (!rect) return null;
       return {
@@ -184,6 +288,66 @@ export function GraphicsEditor({
       active = false;
     };
   }, [mediaLibrary]);
+  useEffect(() => {
+    const links: HTMLLinkElement[] = [];
+    const removers: Array<() => void> = [];
+    setUnavailableBrandFonts(new Set());
+    for (const font of brandKit?.fonts ?? []) {
+      if (!font.cssUrl) continue;
+      let url: URL;
+      try {
+        url = new URL(font.cssUrl);
+      } catch {
+        setUnavailableBrandFonts(previous => new Set(previous).add(font.family));
+        continue;
+      }
+      if (url.protocol !== "http:" && url.protocol !== "https:") {
+        setUnavailableBrandFonts(previous => new Set(previous).add(font.family));
+        continue;
+      }
+      const link = globalThis.document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = url.href;
+      const onError = () => setUnavailableBrandFonts(previous => new Set(previous).add(font.family));
+      const onLoad = () =>
+        setUnavailableBrandFonts(previous => {
+          if (!previous.has(font.family)) return previous;
+          const next = new Set(previous);
+          next.delete(font.family);
+          return next;
+        });
+      link.addEventListener("error", onError);
+      link.addEventListener("load", onLoad);
+      globalThis.document.head.append(link);
+      links.push(link);
+      removers.push(() => {
+        link.removeEventListener("error", onError);
+        link.removeEventListener("load", onLoad);
+      });
+    }
+    return () => {
+      removers.forEach(remove => remove());
+      links.forEach(link => link.remove());
+    };
+  }, [brandKit]);
+  useEffect(() => {
+    if (!mediaLibrary) {
+      setBrandKit(null);
+      return;
+    }
+    let active = true;
+    mediaLibrary
+      .getBrandKit()
+      .then(kit => {
+        if (active) setBrandKit(kit);
+      })
+      .catch(() => {
+        if (active) setBrandKit(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [mediaLibrary]);
   const projectAssets = useProjectAssets(document, [...assets, ...mediaAssets]);
   const newDocument = useCallback(() => {
     if (!window.confirm("Create a new graphics document? Unsaved changes will be lost.")) return;
@@ -217,7 +381,11 @@ export function GraphicsEditor({
     },
     [resetHistory, clear, viewport],
   );
-  const commit = useCallback((next: GraphicsDocument) => setDocument(next, true), [setDocument]);
+  const commit = useCallback(
+    (next: GraphicsDocument) =>
+      setDocument(reconcileCompositionMembership(getDocument(), next, activeCompositionId), true),
+    [activeCompositionId, getDocument, setDocument],
+  );
   const transientChange = transientDocumentChange;
   const transaction = useEditorTransaction(getDocument, commitFrom);
   const { updateLayer, updateStyle } = useLayerOperations(executeCommand, getDocument);
@@ -229,6 +397,74 @@ export function GraphicsEditor({
     select,
     clear,
     getDocument,
+  );
+  const duplicateLayers = useCallback(
+    (ids: Set<string>) => {
+      if (!activeCompositionId) return commands.duplicate(ids);
+      const current = getDocument();
+      const copies = current.layers
+        .filter(layer => ids.has(layer.id))
+        .map(layer => ({
+          ...layer,
+          id: `${layer.type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          x: layer.x + 30,
+          y: layer.y + 30,
+          style: layer.style ? { ...layer.style } : undefined,
+          pathCommands: layer.pathCommands?.map(command => ({ ...command })),
+          nodes: layer.nodes?.map(node => ({
+            ...node,
+            handleIn: node.handleIn && { ...node.handleIn },
+            handleOut: node.handleOut && { ...node.handleOut },
+          })),
+        }));
+      const next = { ...current, layers: [...current.layers, ...copies] };
+      setDocument(reconcileCompositionMembership(current, next, activeCompositionId), true);
+      return copies.map(layer => layer.id);
+    },
+    [activeCompositionId, commands, getDocument, setDocument],
+  );
+  const removeLayers = useCallback(
+    (ids: Set<string>) => {
+      if (!activeCompositionId) {
+        commands.remove(ids);
+        return;
+      }
+      const current = getDocument();
+      const next: GraphicsDocument = {
+        ...current,
+        layers: current.layers
+          .filter(layer => !ids.has(layer.id))
+          .map(layer => ({
+            ...layer,
+            children: layer.children?.filter(id => !ids.has(id)),
+            parentId: layer.parentId && ids.has(layer.parentId) ? undefined : layer.parentId,
+          })),
+      };
+      setDocument(reconcileCompositionMembership(current, next, activeCompositionId), true);
+    },
+    [activeCompositionId, commands, getDocument, setDocument],
+  );
+  const groupActiveLayers = useCallback(() => {
+    if (!activeCompositionId) return commands.group(selectedIds);
+    const current = getDocument();
+    const result = groupLayers(current, selectedIds);
+    if (!result.groupId) return "";
+    setDocument(reconcileCompositionMembership(current, result.document, activeCompositionId), true);
+    return result.groupId;
+  }, [activeCompositionId, commands, getDocument, selectedIds, setDocument]);
+  const ungroupActiveLayer = useCallback(
+    (id: string) => {
+      if (!activeCompositionId) {
+        commands.ungroup(id);
+        return;
+      }
+      const current = getDocument();
+      setDocument(
+        reconcileCompositionMembership(current, ungroupLayer(current, id), activeCompositionId),
+        true,
+      );
+    },
+    [activeCompositionId, commands, getDocument, setDocument],
   );
   const interaction = useCanvasInteraction(
     document,
@@ -246,12 +482,14 @@ export function GraphicsEditor({
       if (target?.matches("input, textarea, select, [contenteditable=true]")) return;
       if ((event.key === "Delete" || event.key === "Backspace") && selectedIds.size) {
         event.preventDefault();
-        commands.deleteSelected();
+        removeLayers(selectedIds);
+        clear();
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d" && selectedIds.size) {
         event.preventDefault();
-        commands.duplicateSelected();
+        const copies = duplicateLayers(selectedIds);
+        if (copies[0]) select(copies[0]);
         return;
       }
       if (event.key === "Enter" && drawing.drawingRef.current) {
@@ -288,7 +526,7 @@ export function GraphicsEditor({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawing, viewport, commands, selectedIds]);
+  }, [clear, drawing, duplicateLayers, removeLayers, select, selectedIds, viewport]);
   const { add3DView, update3DView } = use3DViews(document, commit, select);
   const { saveWegra, openWegra } = useWegraIO(document, timeline, history, resetHistory, clear);
   const transientSeek = useCallback(
@@ -409,16 +647,127 @@ export function GraphicsEditor({
   const addFont = useCallback(
     (asset: GraphicsAsset) => {
       if (!primaryId) return;
-      setDocument(d => ({ ...d, assets: [...(d.assets ?? []).filter(a => a.id !== asset.id), asset] }));
-      updateLayer(primaryId, {
-        textStyle: {
-          ...(selectedLayer?.textStyle ?? {}),
-          fontAssetId: asset.id,
-          fontFamily: String(asset.metadata?.family ?? asset.name),
-        },
-      });
+      const family = String(asset.metadata?.family ?? asset.name);
+      setDocument(
+        current => ({
+          ...current,
+          assets: [...(current.assets ?? []).filter(item => item.id !== asset.id), asset],
+          layers: current.layers.map(layer =>
+            layer.id === primaryId
+              ? {
+                  ...layer,
+                  style: { ...(layer.style ?? {}), "font-family": family },
+                  textStyle: {
+                    ...(layer.textStyle ?? {}),
+                    fontAssetId: asset.id,
+                    fontFamily: family,
+                  },
+                }
+              : layer,
+          ),
+        }),
+        true,
+      );
     },
-    [primaryId, selectedLayer, setDocument, updateLayer],
+    [primaryId, setDocument],
+  );
+  const addMediaAsset = useCallback(
+    async (asset: MediaLibraryAsset, position?: { x: number; y: number }) => {
+      if (!mediaLibrary) return;
+      const detail = await mediaLibrary.getAsset(asset.id);
+      const graphicsAsset = mediaLibrary.toGraphicsAsset(detail);
+      if (!graphicsAsset.url) throw new Error(`The library asset "${asset.title}" has no download URL.`);
+      const id = `image-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setDocument(current => {
+        const width = Math.min(480, Math.max(160, current.width * 0.3));
+        const ratio =
+          detail.width && detail.height ? Math.min(4, Math.max(0.25, detail.width / detail.height)) : 1;
+        const layerWidth = ratio >= 1 ? width : width * ratio;
+        const layerHeight = ratio >= 1 ? width / ratio : width;
+        const layer = {
+          id,
+          type: "image" as const,
+          x: Math.round((position?.x ?? current.width / 2) - layerWidth / 2),
+          y: Math.round((position?.y ?? current.height / 2) - layerHeight / 2),
+          width: Math.round(layerWidth),
+          height: Math.round(layerHeight),
+          src: graphicsAsset.url,
+          assetId: graphicsAsset.id,
+          name: detail.title,
+        };
+        return {
+          ...current,
+          assets: [...(current.assets ?? []).filter(item => item.id !== graphicsAsset.id), graphicsAsset],
+          layers: [...current.layers, layer],
+          compositions: activeCompositionId
+            ? (current.compositions ?? []).map(composition =>
+                composition.id === activeCompositionId
+                  ? { ...composition, layerIds: [...composition.layerIds, id] }
+                  : composition,
+              )
+            : current.compositions,
+        };
+      }, true);
+      select(id);
+    },
+    [activeCompositionId, mediaLibrary, select, setDocument],
+  );
+  const addElementLayer = useCallback(
+    (type: LayerType) => {
+      if (!activeCompositionId) {
+        commands.addLayer(type);
+        return;
+      }
+      const layer = elementLayer(type);
+      setDocument(
+        current => ({
+          ...current,
+          layers: [...current.layers, layer],
+          compositions: (current.compositions ?? []).map(composition =>
+            composition.id === activeCompositionId
+              ? { ...composition, layerIds: [...composition.layerIds, layer.id] }
+              : composition,
+          ),
+        }),
+        true,
+      );
+      select(layer.id);
+    },
+    [activeCompositionId, commands, select, setDocument],
+  );
+  const uploadAssets = useCallback(
+    async (files: File[]) => {
+      if (!mediaLibrary?.uploadAsset) throw new Error("This media library does not support uploads.");
+      for (const file of files) {
+        const uploaded = await mediaLibrary.uploadAsset(file, {
+          title: file.name.replace(/\.[^.]+$/, ""),
+          fileName: file.name,
+          kind: "photo",
+        });
+        await addMediaAsset(uploaded);
+      }
+    },
+    [addMediaAsset, mediaLibrary],
+  );
+  const dropMediaAsset = useCallback(
+    (event: React.DragEvent) => {
+      event.preventDefault();
+      const payload =
+        event.dataTransfer.getData(MEDIA_LIBRARY_ASSET_DRAG_TYPE) ||
+        event.dataTransfer.getData("application/json");
+      if (!payload) return;
+      try {
+        const parsed = JSON.parse(payload) as { type?: unknown; asset?: MediaLibraryAsset };
+        if (parsed.type !== "media-library-asset" || !parsed.asset?.id) return;
+        const point = canvasPoint(event);
+        void addMediaAsset(parsed.asset, point ?? undefined).catch(error => {
+          window.alert(error instanceof Error ? error.message : "The asset could not be added.");
+        });
+      } catch {
+        window.alert("The dropped media-library asset is invalid.");
+      }
+    },
+    [addMediaAsset, canvasPoint],
   );
   const commitText = useCallback(
     (id: string, text: string) => {
@@ -553,20 +902,27 @@ export function GraphicsEditor({
         canRedo={canRedo}
         onUndo={undo}
         onRedo={redo}
-        onAdd={commands.addLayer}
+        onAdd={type => (activeCompositionId ? addElementLayer(type) : commands.addLayer(type))}
         onAdd3DView={add3DView}
-        onDuplicate={commands.duplicateSelected}
-        onDelete={commands.deleteSelected}
+        show3DControls={showMotionControls}
+        onDuplicate={() => {
+          const copies = duplicateLayers(selectedIds);
+          if (copies[0]) select(copies[0]);
+        }}
+        onDelete={() => {
+          removeLayers(selectedIds);
+          clear();
+        }}
         onToggleGrid={() => setGrid(v => !v)}
         onToggleSafe={() => setSafe(v => !v)}
         activeTool={drawing.activeTool}
         onTool={drawing.resetTool}
         onGroup={() => {
-          const id = commands.group(selectedIds);
+          const id = groupActiveLayers();
           if (id) select(id);
         }}
         onUngroup={() => {
-          if (primaryId) commands.ungroup(primaryId);
+          if (primaryId) ungroupActiveLayer(primaryId);
         }}
         onForward={() => selectedIds.forEach(commands.bringForward)}
         onBackward={() => selectedIds.forEach(commands.sendBackward)}
@@ -608,47 +964,195 @@ export function GraphicsEditor({
         onImportJson={importJson}
       />
       <div className="ge-layout">
-        <GraphicsEditorCanvas
-          frame={compositorFrame}
-          marquee={marquee ?? undefined}
-          artboardRef={artboardRef}
-          viewportRef={viewport.hostRef}
-          zoom={viewport.viewport.zoom}
-          panX={viewport.viewport.panX}
-          panY={viewport.viewport.panY}
-          onViewportPointerDown={viewport.onPointerDown}
-          onViewportPointerMove={viewport.onPointerMove}
-          onViewportPointerUp={viewport.onPointerUp}
-          onFit={viewport.fit}
-          onZoomIn={viewport.zoomIn}
-          onZoomOut={viewport.zoomOut}
-          onZoomReset={() => viewport.setZoom(1)}
-          layers={
-            activeComposition
-              ? animatedLayers.filter(layer => activeComposition.layerIds.includes(layer.id))
-              : animatedLayers
-          }
-          selectedIds={selectedIds}
-          grid={grid}
-          safe={safe}
-          background={document.background ?? "#111"}
-          width={document.width}
-          height={document.height}
-          worlds3d={document.worlds3d ?? []}
-          views3d={document.views3d ?? []}
-          assets={projectAssets}
-          currentTime={editorTime}
-          onSelectLayer={select}
-          onPointerMove={onCanvasPointerMove}
-          onPointerUp={onCanvasPointerUp}
-          onCanvasPointerDown={onCanvasPointerDown}
-          onLayerPointerDown={onLayerPointerDown}
-          onTextCommit={commitText}
-          onTextRunsCommit={commitTextRuns}
-          drawing={drawing.drawing}
-          onDrawingDoubleClick={drawing.finishDrawing}
-          onPathNodes={(id, nodes) => updateLayer(id, { nodes, path: undefined })}
-        />
+        <div style={{ display: "grid", gridTemplateColumns: "48px minmax(0, 1fr)", minWidth: 0 }}>
+          <aside
+            aria-label="Design library"
+            style={{
+              position: "relative",
+              borderRight: "1px solid var(--ge-border)",
+              minWidth: 0,
+              background: "var(--ge-bg)",
+            }}
+          >
+            <nav aria-label="Design rail" style={{ display: "grid", gridTemplateColumns: "1fr" }}>
+              {(
+                [
+                  ["brand", "Brand Kit"],
+                  ["photos", "Photos"],
+                  ["elements", "Elements"],
+                  ["settings", "Settings"],
+                ] as const
+              ).map(([tab, label]) => (
+                <button
+                  key={tab}
+                  type="button"
+                  aria-pressed={leftRailTab === tab}
+                  aria-expanded={leftRailTab === tab && leftRailOpen}
+                  aria-label={label}
+                  style={{ borderRadius: 0, padding: "10px 2px", fontSize: 9 }}
+                  onClick={() => {
+                    setLeftRailOpen(open => leftRailTab !== tab || !open);
+                    setLeftRailTab(tab);
+                  }}
+                >
+                  {label === "Brand Kit" ? "Brand" : label === "Settings" ? "Setup" : label}
+                </button>
+              ))}
+            </nav>
+            <div
+              hidden={!leftRailOpen}
+              style={{
+                position: "absolute",
+                zIndex: 20,
+                left: 48,
+                top: 0,
+                bottom: 0,
+                width: 260,
+                overflow: "auto",
+                padding: "0 10px",
+                background: "var(--ge-bg)",
+                borderRight: "1px solid var(--ge-border)",
+                boxShadow: "6px 0 18px rgba(0,0,0,.2)",
+              }}
+            >
+              {leftRailTab === "brand" && mediaLibrary ? (
+                <BrandKitPanel
+                  mediaLibrary={mediaLibrary}
+                  onApplyLayerColor={
+                    selectedLayer
+                      ? color => {
+                          if (selectedLayer.type === "text") changeStyle(selectedLayer.id, "color", color);
+                          else if (selectedLayer.type === "rectangle" || selectedLayer.type === "ellipse")
+                            changeStyle(selectedLayer.id, "background", color);
+                        }
+                      : undefined
+                  }
+                  onApplyBackgroundColor={color => {
+                    setDocument(current => ({ ...current, background: color }), true);
+                  }}
+                  onApplyFont={
+                    selectedLayer?.type === "text"
+                      ? font => {
+                          if (unavailableBrandFonts.has(font.family)) {
+                            window.alert(`The brand font "${font.family}" could not be loaded.`);
+                            return;
+                          }
+                          changeLayer(selectedLayer.id, {
+                            textStyle: {
+                              ...(selectedLayer.textStyle ?? {}),
+                              fontFamily: font.family,
+                              fontAssetId: undefined,
+                            },
+                          });
+                        }
+                      : undefined
+                  }
+                  onAddAsset={asset => addMediaAsset(asset)}
+                />
+              ) : leftRailTab === "brand" ? (
+                <div className="ge-section">Connect a media library to load the parish brand kit.</div>
+              ) : null}
+              {leftRailTab === "photos" && mediaLibrary ? (
+                <AssetBrowserPanel
+                  mediaLibrary={mediaLibrary}
+                  onSelectAsset={asset => addMediaAsset(asset)}
+                  onUpload={mediaLibrary.uploadAsset ? uploadAssets : undefined}
+                  onStatusChange={status => {
+                    setMediaLibraryStatus(status);
+                    mediaLibraryStatusCallbackRef.current?.(status);
+                  }}
+                />
+              ) : leftRailTab === "photos" ? (
+                <div className="ge-section">Connect a media library to browse photos and upload assets.</div>
+              ) : null}
+              {leftRailTab === "elements" ? (
+                <section className="ge-section" aria-labelledby="elements-title">
+                  <h2 id="elements-title">Elements</h2>
+                  <div className="ge-property-buttons">
+                    <button type="button" onClick={() => addElementLayer("text")}>
+                      Text
+                    </button>
+                    <button type="button" onClick={() => addElementLayer("rectangle")}>
+                      Rectangle
+                    </button>
+                    <button type="button" onClick={() => addElementLayer("ellipse")}>
+                      Ellipse
+                    </button>
+                    <button type="button" onClick={() => addElementLayer("line")}>
+                      Line
+                    </button>
+                    <button type="button" onClick={() => addElementLayer("path")}>
+                      Path
+                    </button>
+                  </div>
+                </section>
+              ) : null}
+              {leftRailTab === "settings" ? (
+                <DocumentSettingsPanel
+                  width={document.width}
+                  height={document.height}
+                  background={document.background}
+                  print={document.print}
+                  onChange={patch => setDocument(current => ({ ...current, ...patch }), true)}
+                />
+              ) : null}
+            </div>
+          </aside>
+          <div
+            style={{ minWidth: 0 }}
+            onDragOver={event => {
+              if (
+                event.dataTransfer.types.includes(MEDIA_LIBRARY_ASSET_DRAG_TYPE) ||
+                event.dataTransfer.types.includes("application/json")
+              ) {
+                event.preventDefault();
+              }
+            }}
+            onDrop={dropMediaAsset}
+          >
+            <GraphicsEditorCanvas
+              frame={compositorFrame}
+              marquee={marquee ?? undefined}
+              artboardRef={artboardRef}
+              viewportRef={viewport.hostRef}
+              zoom={viewport.viewport.zoom}
+              panX={viewport.viewport.panX}
+              panY={viewport.viewport.panY}
+              onViewportPointerDown={viewport.onPointerDown}
+              onViewportPointerMove={viewport.onPointerMove}
+              onViewportPointerUp={viewport.onPointerUp}
+              onFit={viewport.fit}
+              onZoomIn={viewport.zoomIn}
+              onZoomOut={viewport.zoomOut}
+              onZoomReset={() => viewport.setZoom(1)}
+              layers={
+                activeComposition
+                  ? animatedLayers.filter(layer => activeComposition.layerIds.includes(layer.id))
+                  : animatedLayers
+              }
+              selectedIds={selectedIds}
+              grid={grid}
+              safe={safe}
+              background={document.background ?? "#111"}
+              width={document.width}
+              height={document.height}
+              worlds3d={document.worlds3d ?? []}
+              views3d={document.views3d ?? []}
+              assets={projectAssets}
+              currentTime={editorTime}
+              onSelectLayer={select}
+              onPointerMove={onCanvasPointerMove}
+              onPointerUp={onCanvasPointerUp}
+              onCanvasPointerDown={onCanvasPointerDown}
+              onLayerPointerDown={onLayerPointerDown}
+              onTextCommit={commitText}
+              onTextRunsCommit={commitTextRuns}
+              drawing={drawing.drawing}
+              onDrawingDoubleClick={drawing.finishDrawing}
+              onPathNodes={(id, nodes) => updateLayer(id, { nodes, path: undefined })}
+            />
+          </div>
+        </div>
         <aside className="ge-properties">
           {mediaLibraryStatus === "unavailable" ? (
             <div className="ge-section" role="alert">
@@ -704,11 +1208,11 @@ export function GraphicsEditor({
             onMove={commands.move}
             onDuplicate={id => {
               const ids = new Set([id]);
-              const copies = commands.duplicate(ids);
+              const copies = duplicateLayers(ids);
               if (copies[0]) select(copies[0]);
             }}
             onDelete={id => {
-              commands.remove(new Set([id]));
+              removeLayers(new Set([id]));
               if (selectedIds.has(id)) clear();
             }}
             onForward={commands.bringForward}
@@ -716,10 +1220,10 @@ export function GraphicsEditor({
             onFront={commands.bringToFront}
             onBack={commands.sendToBack}
             onGroup={() => {
-              const id = commands.group(selectedIds);
+              const id = groupActiveLayers();
               if (id) select(id);
             }}
-            onUngroup={commands.ungroup}
+            onUngroup={ungroupActiveLayer}
             onToggleVisibility={id =>
               setDocument(
                 d => ({
@@ -773,7 +1277,7 @@ export function GraphicsEditor({
               }}
               onEnter={() => selectedLayer.compositionId && enterComposition(selectedLayer.compositionId)}
             />
-          ) : selected3DView && selected3DWorld ? (
+          ) : showMotionControls && selected3DView && selected3DWorld ? (
             <div className="ge-section">
               <strong>{selected3DView.name ?? "3D View"}</strong>
               <label style={{ display: "block", marginTop: 8 }}>
@@ -895,6 +1399,9 @@ export function GraphicsEditor({
               onUploadAsset={onUploadAsset}
               backgroundRemovalUrl={backgroundRemovalUrl}
               mediaLibraryStatus={mediaLibraryStatus}
+              brandColors={brandKit?.primaryColors}
+              brandFonts={brandKit?.fonts.filter(font => !unavailableBrandFonts.has(font.family))}
+              showMotionControls={showMotionControls}
               onOffset={(_id, distance) => commands.applyOffset(distance)}
             />
           ) : (
@@ -904,67 +1411,73 @@ export function GraphicsEditor({
           )}
         </aside>
       </div>
-      {context.kind === "world" && world ? (
-        <WorldTimelinePanel
-          world={world}
-          timeline={worldTimeline}
-          currentTime={worldCurrentTime}
-          onSeek={seek}
-          onChange={updateWorldTimeline}
-          onExit={exitWorld}
-        />
-      ) : activeComposition ? (
-        <CompositionTimelinePanel
-          composition={activeComposition}
-          layers={document.layers.filter(layer => activeComposition.layerIds.includes(layer.id))}
-          compositions={document.compositions ?? []}
-          assets={document.assets ?? []}
-          onLayerChange={layer =>
-            setDocument(
-              { ...document, layers: document.layers.map(item => (item.id === layer.id ? layer : item)) },
-              true,
-            )
-          }
-          currentTime={compositionTime}
-          onSeek={time => setCompositionTime(Math.max(0, Math.min(activeComposition.duration ?? 10, time)))}
-          onChange={composition =>
-            setDocument(
-              {
-                ...document,
-                compositions: (document.compositions ?? []).map(c =>
-                  c.id === composition.id ? composition : c,
-                ),
-              },
-              true,
-            )
-          }
-        />
-      ) : (
-        <SceneTimelinePanel
-          timeline={timeline}
-          layers={document.layers}
-          worlds3d={document.worlds3d ?? []}
-          views3d={document.views3d ?? []}
-          onChange={changeTimeline}
-          onSeek={seek}
-        />
-      )}
-      <div className="ge-playback">
-        <button onClick={() => (activeCompositionId ? setCompositionTime(0) : seek(0))}>⏮</button>
-        <button
-          onClick={() => (activeCompositionId ? setCompositionPlaying(v => !v) : setPlaying(v => !v))}
-          disabled={context.kind !== "main"}
-        >
-          {activeCompositionId ? (compositionPlaying ? "⏸" : "▶") : playing ? "⏸" : "▶"}
-        </button>
-        <span>
-          {context.kind === "world"
-            ? `${worldCurrentTime.toFixed(2)}s / ${(worldTimeline.duration ?? 0).toFixed(2)}s`
-            : activeCompositionId
-              ? `${compositionTime.toFixed(2)}s / ${(activeComposition?.duration ?? 10).toFixed(2)}s`
-              : `${timeline.currentTime.toFixed(2)}s / ${total.toFixed(2)}s`}
-        </span>
-      </div>
+      {showMotionControls ? (
+        <>
+          {context.kind === "world" && world ? (
+            <WorldTimelinePanel
+              world={world}
+              timeline={worldTimeline}
+              currentTime={worldCurrentTime}
+              onSeek={seek}
+              onChange={updateWorldTimeline}
+              onExit={exitWorld}
+            />
+          ) : activeComposition ? (
+            <CompositionTimelinePanel
+              composition={activeComposition}
+              layers={document.layers.filter(layer => activeComposition.layerIds.includes(layer.id))}
+              compositions={document.compositions ?? []}
+              assets={document.assets ?? []}
+              onLayerChange={layer =>
+                setDocument(
+                  { ...document, layers: document.layers.map(item => (item.id === layer.id ? layer : item)) },
+                  true,
+                )
+              }
+              currentTime={compositionTime}
+              onSeek={time =>
+                setCompositionTime(Math.max(0, Math.min(activeComposition.duration ?? 10, time)))
+              }
+              onChange={composition =>
+                setDocument(
+                  {
+                    ...document,
+                    compositions: (document.compositions ?? []).map(c =>
+                      c.id === composition.id ? composition : c,
+                    ),
+                  },
+                  true,
+                )
+              }
+            />
+          ) : (
+            <SceneTimelinePanel
+              timeline={timeline}
+              layers={document.layers}
+              worlds3d={document.worlds3d ?? []}
+              views3d={document.views3d ?? []}
+              onChange={changeTimeline}
+              onSeek={seek}
+            />
+          )}
+          <div className="ge-playback">
+            <button onClick={() => (activeCompositionId ? setCompositionTime(0) : seek(0))}>⏮</button>
+            <button
+              onClick={() => (activeCompositionId ? setCompositionPlaying(v => !v) : setPlaying(v => !v))}
+              disabled={context.kind !== "main"}
+            >
+              {activeCompositionId ? (compositionPlaying ? "⏸" : "▶") : playing ? "⏸" : "▶"}
+            </button>
+            <span>
+              {context.kind === "world"
+                ? `${worldCurrentTime.toFixed(2)}s / ${(worldTimeline.duration ?? 0).toFixed(2)}s`
+                : activeCompositionId
+                  ? `${compositionTime.toFixed(2)}s / ${(activeComposition?.duration ?? 10).toFixed(2)}s`
+                  : `${timeline.currentTime.toFixed(2)}s / ${total.toFixed(2)}s`}
+            </span>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

@@ -2,12 +2,14 @@ import type { FC } from "react";
 import { styleValue } from "../../geometry";
 import type { Gradient, Layer } from "../../types";
 import { GradientProperties } from "./GradientProperties";
+import { BrandColorPicker } from "../studio/BrandColorPicker";
 
 export const ShapeProperties: FC<{
   layer: Layer;
   onStyle: (key: string, value: string) => void;
   onGradient?: (gradient: Gradient | undefined) => void;
-}> = ({ layer, onStyle, onGradient }) => (
+  brandColors?: readonly string[];
+}> = ({ layer, onStyle, onGradient, brandColors }) => (
   <div className="ge-section">
     <b>{layer.type === "ellipse" ? "Ellipse" : "Rectangle"}</b>
     <label>
@@ -17,6 +19,14 @@ export const ShapeProperties: FC<{
         onChange={e => onStyle("background", e.target.value)}
       />
     </label>
+    {brandColors?.length ? (
+      <BrandColorPicker
+        colors={brandColors}
+        value={String(styleValue(layer, "background", ""))}
+        label="Brand fills"
+        onChange={color => onStyle("background", color)}
+      />
+    ) : null}
     {onGradient && <GradientProperties gradient={layer.gradient} onGradient={onGradient} />}
     <label>
       Stroke

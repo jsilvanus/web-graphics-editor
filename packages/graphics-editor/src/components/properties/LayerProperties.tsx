@@ -1,6 +1,6 @@
 import type { FC } from "react";
 import type { AssetUploadHost } from "../../asset-upload";
-import type { MediaLibraryStatus } from "../../media-library";
+import type { MediaLibraryBrandFont, MediaLibraryStatus } from "../../media-library";
 import type { GraphicsAsset, Layer } from "../../types";
 import { AnimationProperties } from "./AnimationProperties";
 import { VideoProperties } from "./VideoProperties";
@@ -27,6 +27,9 @@ export const LayerProperties: FC<{
   onUploadAsset?: AssetUploadHost;
   backgroundRemovalUrl?: string;
   mediaLibraryStatus?: MediaLibraryStatus;
+  brandColors?: readonly string[];
+  brandFonts?: readonly MediaLibraryBrandFont[];
+  showMotionControls?: boolean;
 }> = ({
   layer,
   assets,
@@ -44,6 +47,9 @@ export const LayerProperties: FC<{
   backgroundRemovalUrl,
   mediaLibraryStatus,
   onOffset,
+  brandColors,
+  brandFonts,
+  showMotionControls = true,
 }) => {
   const patch = (value: Partial<Layer>) => onLayer(layer.id, value);
   const style = (key: string, value: string) => onStyle(layer.id, key, value);
@@ -83,6 +89,7 @@ export const LayerProperties: FC<{
           onText={text => patch({ text, textRuns: replaceTextRunContent(layer, text) })}
           onTextStyle={textStyle => {
             const style = { ...(layer.style ?? {}) };
+            if ("fontFamily" in textStyle) style["font-family"] = textStyle.fontFamily ?? "";
             if ("lineHeight" in textStyle) delete style["line-height"];
             if ("letterSpacing" in textStyle) delete style["letter-spacing"];
             if ("fontStyle" in textStyle) delete style["font-style"];
@@ -92,10 +99,17 @@ export const LayerProperties: FC<{
             patch({ textRuns, style: { ...(layer.style ?? {}), "text-decoration": "none" } })
           }
           onFont={onFont}
+          brandColors={brandColors}
+          brandFonts={brandFonts}
         />
       )}{" "}
       {(layer.type === "rectangle" || layer.type === "ellipse") && (
-        <ShapeProperties layer={layer} onStyle={style} onGradient={gradient => patch({ gradient })} />
+        <ShapeProperties
+          layer={layer}
+          onStyle={style}
+          onGradient={gradient => patch({ gradient })}
+          brandColors={brandColors}
+        />
       )}{" "}
       {(layer.type === "line" || layer.type === "path") && (
         <PathProperties
@@ -124,7 +138,9 @@ export const LayerProperties: FC<{
           mediaLibraryStatus={mediaLibraryStatus}
         />
       )}
-      <AnimationProperties layer={layer} onAnimation={animation => patch({ animation })} />
+      {showMotionControls ? (
+        <AnimationProperties layer={layer} onAnimation={animation => patch({ animation })} />
+      ) : null}
     </>
   );
 };

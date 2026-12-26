@@ -11,6 +11,7 @@ export const GraphicsEditorToolbar: FC<{
   onRedo: () => void;
   onAdd: (type: LayerType) => void;
   onAdd3DView: () => void;
+  show3DControls?: boolean;
   onDuplicate: () => void;
   onDelete: () => void;
   onToggleGrid: () => void;
@@ -197,7 +198,7 @@ export const GraphicsEditorToolbar: FC<{
     <button onClick={() => p.onAdd("rectangle")}>＋ Rectangle</button>
     <button onClick={() => p.onAdd("ellipse")}>＋ Ellipse</button>
     <button onClick={() => p.onAdd("image")}>＋ Image</button>
-    <button onClick={p.onAdd3DView}>＋ 3D View</button>
+    {p.show3DControls !== false ? <button onClick={p.onAdd3DView}>＋ 3D View</button> : null}
     <button onClick={p.onDuplicate}>Duplicate</button>
     <button onClick={p.onDelete}>Delete</button>
     <button className={p.grid ? "ge-active" : ""} onClick={p.onToggleGrid}>
