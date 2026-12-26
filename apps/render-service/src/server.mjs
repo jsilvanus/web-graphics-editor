@@ -12,7 +12,7 @@
  *   RENDER_MAX_IMAGE_BYTES    largest embedded image, decoded (default 5000000)
  *   RENDER_TIMEOUT_MS         per-render timeout (default 15000)
  *   RENDER_MAX_CONCURRENCY    renders at once (default 2)
- *   RENDER_CORS_ORIGINS       comma-separated browser origins allowed to call /render and /video (default none)
+ *   RENDER_CORS_ORIGINS       comma-separated browser origins allowed to call export endpoints (default none)
  *   CUTOUT_MODEL_PATH         local u2netp.onnx path; the model is never downloaded or stored in git
  *   CUTOUT_MAX_PIXELS         largest decoded PNG pixel count (default 16777216)
  *   RENDER_VIDEO_TIMEOUT_MS   whole-video timeout (default 300000)
@@ -22,10 +22,18 @@
 import { createServer } from "node:http";
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, basename } from "node:path";
-import { documentToHtml, fontFamiliesOf, missingRequiredFields, oversizedImage } from "./html.mjs";
+import {
+  documentToHtml,
+  documentToPdfHtml,
+  fontFamiliesOf,
+  missingRequiredFields,
+  oversizedImage,
+} from "./html.mjs";
 import { launchBrowser, renderImage } from "./render.mjs";
+import { pdfPageSize, renderPdf } from "./pdf.mjs";
 import { DEFAULT_FPS, MAX_FPS, renderVideo } from "./video.mjs";
 import { createCutoutProcessor } from "./cutout.mjs";
+import { applyPrintProfile, printProfileConfiguration } from "./print-profile.mjs";
 
 const FONT_TYPES = { ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf" };
 
@@ -114,6 +122,7 @@ export function createRenderServer({
   browser,
   fontFaces,
   launch = launchBrowser,
+  printProfile = applyPrintProfile,
   cutout = createCutoutProcessor({
     modelPath: env.CUTOUT_MODEL_PATH,
     maxPixels: readLimit(env, "CUTOUT_MAX_PIXELS", 16_777_216),
@@ -127,6 +136,9 @@ export function createRenderServer({
   const timeoutMs = readLimit(env, "RENDER_TIMEOUT_MS", 15_000);
   const videoTimeoutMs = readLimit(env, "RENDER_VIDEO_TIMEOUT_MS", 300_000);
   const videoMaxSeconds = readLimit(env, "RENDER_VIDEO_MAX_SECONDS", 30);
+  const maxPdfPages = readLimit(env, "RENDER_MAX_PDF_PAGES", 100);
+  const maxPdfBytes = readLimit(env, "RENDER_MAX_PDF_BYTES", 50_000_000);
+  const printProfileTimeoutMs = readLimit(env, "RENDER_PRINT_PROFILE_TIMEOUT_MS", 30_000);
   const limit = createLimiter(readLimit(env, "RENDER_MAX_CONCURRENCY", 2));
   const faces = fontFaces ?? loadFontFaces(env.FONT_DIR);
   // The browser starts on the first render, so a missing browser is a render error, not a crash at startup.
@@ -210,6 +222,55 @@ export function createRenderServer({
         });
         res.writeHead(200, { "content-type": "video/mp4", "content-length": mp4.length });
         return res.end(mp4);
+      }
+      if (req.method === "POST" && req.url === "/pdf") {
+        const raw = await readBody(req, maxBody);
+        let input;
+        try {
+          input = JSON.parse(raw);
+        } catch {
+          return sendJson(res, 400, { error: "body must be JSON" });
+        }
+        const doc = input?.document;
+        const values = input?.values ?? {};
+        if (!doc || typeof doc !== "object" || typeof values !== "object") {
+          return sendJson(res, 400, { error: "expected { document, values? }" });
+        }
+        if (doc.pages !== undefined && !Array.isArray(doc.pages)) {
+          return sendJson(res, 400, { error: "document pages must be an array" });
+        }
+        const pageCount = doc.pages?.length || 1;
+        if (pageCount > maxPdfPages) {
+          return sendJson(res, 413, { error: `PDF exceeds the ${maxPdfPages} page limit` });
+        }
+        if (doc.print?.unit !== undefined && !["px", "mm"].includes(doc.print.unit)) {
+          return sendJson(res, 400, { error: 'print unit must be "px" or "mm"' });
+        }
+        const tooBig = oversizedImage(doc, maxImageBytes);
+        if (tooBig) return sendJson(res, 413, { error: tooBig });
+        const missing = missingRequiredFields(doc, values);
+        if (missing.length) return sendJson(res, 422, { error: `required field "${missing[0]}" is empty` });
+        printProfileConfiguration(doc.print, env);
+        const html = documentToPdfHtml(doc, { values, fontFaces: faces });
+        const size = pdfPageSize(doc);
+        const pdf = await limit(async () => {
+          const b = await getBrowser();
+          const chromiumPdf = await renderPdf(b, html, {
+            size,
+            timeoutMs,
+            families: fontFamiliesOf(doc),
+          });
+          return printProfile(chromiumPdf, doc.print, {
+            env,
+            timeoutMs: printProfileTimeoutMs,
+            maxOutputBytes: maxPdfBytes,
+          });
+        });
+        if (pdf.length > maxPdfBytes) {
+          return sendJson(res, 413, { error: `PDF exceeds the ${maxPdfBytes} byte limit` });
+        }
+        res.writeHead(200, { "content-type": "application/pdf", "content-length": pdf.length });
+        return res.end(pdf);
       }
       if (req.method !== "POST" || req.url !== "/render") {
         return sendJson(res, 404, { error: "not found" });
