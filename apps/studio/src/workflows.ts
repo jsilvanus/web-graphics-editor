@@ -3,9 +3,11 @@ import {
   embedLibraryImages,
   getPiGatewayTaskStatus,
   importPiGraphicsTemplate,
+  publishPdfToSipsi,
   pushSlidesToPiGateway,
   pushToSissi,
   requestBatchExport,
+  requestPdfExport,
   requestPngExport,
   requestVideoExport,
 } from "@jsilvanus/graphics-editor";
@@ -24,6 +26,7 @@ export interface StudioConfig {
   valopankkiUrl?: string;
   piGatewayUrl?: string;
   sissiUrl?: string;
+  sipsiUrl?: string;
 }
 
 export interface SocialTarget {
@@ -47,6 +50,12 @@ export interface RenderDependencies {
   fetch?: typeof fetch;
   mediaLibrary?: MediaLibrary;
   encodeLibraryImage?: LibraryImageEncoder;
+}
+
+export interface StudioPrintOptions {
+  bleedAndCropMarks?: boolean;
+  bleedMm?: number;
+  colorProfile?: "rgb" | "cmyk";
 }
 
 export { createBatchExportZip };
@@ -333,6 +342,7 @@ export async function exportPresentationPdf(
     );
     pages.push({ ...page, layers: pageDocument.layers });
   }
+
   const response = await fetcher(new URL("pdf", base.href.endsWith("/") ? base.href : `${base.href}/`), {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -343,6 +353,93 @@ export async function exportPresentationPdf(
     throw new Error((failure as { error?: string }).error ?? `PDF export failed (${response.status})`);
   }
   return response.blob();
+}
+
+export function printDocument(
+  document: GraphicsDocument,
+  { bleedAndCropMarks = true, bleedMm = 3, colorProfile = "cmyk" }: StudioPrintOptions = {},
+): GraphicsDocument {
+  return {
+    ...document,
+    print: {
+      ...document.print,
+      unit: "mm",
+      dpi: 300,
+      bleedMm: bleedAndCropMarks ? Math.max(0, bleedMm) : 0,
+      marginMm: document.print?.marginMm ?? 5,
+      colorProfile,
+    },
+  };
+}
+
+export async function exportPrintPdf(
+  renderServiceUrl: string,
+  document: GraphicsDocument,
+  printOptions: StudioPrintOptions,
+  options: RenderDependencies = {},
+) {
+  return requestPdfExport(
+    renderServiceUrl,
+    { document: printDocument(orderedPageDocument(document), printOptions) },
+    {
+      fetch: options.fetch,
+      mediaLibrary: options.mediaLibrary,
+      encodeLibraryImage: options.encodeLibraryImage,
+    },
+  );
+}
+
+export async function downloadPrintPdf(
+  renderServiceUrl: string,
+  document: GraphicsDocument,
+  filename: string,
+  printOptions: StudioPrintOptions,
+  options: RenderDependencies & { download?: typeof downloadBlob } = {},
+) {
+  const blob = await exportPrintPdf(renderServiceUrl, document, printOptions, options);
+  (options.download ?? downloadBlob)(blob, filename);
+  return blob;
+}
+
+export async function publishParishLeafletToSipsi({
+  sipsiUrl,
+  renderServiceUrl,
+  token,
+  title,
+  description,
+  document,
+  printOptions,
+  fetch: fetcher = globalThis.fetch,
+  mediaLibrary,
+  encodeLibraryImage,
+}: {
+  sipsiUrl: string;
+  renderServiceUrl: string;
+  token: string;
+  title: string;
+  description?: string;
+  document: GraphicsDocument;
+  printOptions: StudioPrintOptions;
+  fetch?: typeof fetch;
+  mediaLibrary?: MediaLibrary;
+  encodeLibraryImage?: LibraryImageEncoder;
+}) {
+  const file = await exportPrintPdf(renderServiceUrl, document, printOptions, {
+    fetch: fetcher,
+    mediaLibrary,
+    encodeLibraryImage,
+  });
+  return publishPdfToSipsi(
+    sipsiUrl,
+    {
+      file,
+      fileName: `${title.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "parish-leaflet"}.pdf`,
+      title,
+      description,
+      category: "parish-leaflets",
+    },
+    { accessToken: token, fetch: fetcher },
+  );
 }
 
 export async function publishSissiMedia({

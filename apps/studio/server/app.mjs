@@ -131,6 +131,7 @@ export function buildApp({
       valopankkiUrl: config.valopankkiUrl || undefined,
       piGatewayUrl: config.piGatewayUrl || undefined,
       sissiUrl: config.sissiUrl || undefined,
+      sipsiUrl: config.sipsiUrl || undefined,
     };
   });
 
