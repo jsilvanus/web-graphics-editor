@@ -9,7 +9,7 @@
 const CSS_PROPERTY = /^[a-z-]{1,40}$/;
 const SAFE_CSS_VALUE = /^[^;{}<>"'\\]{0,200}$/;
 // The render browser loads nothing from the network. Images are data URLs only, and CSS may not name a URL or an at-rule.
-const DATA_IMAGE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const DATA_IMAGE = /^data:image\/(?:(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+|svg\+xml;charset=utf-8,[^#]*)$/;
 const REMOTE_CSS = /url\s*\(|@|image-set|image\s*\(/i;
 
 export function escapeHtml(value) {
@@ -93,6 +93,11 @@ export function fontFamiliesOf(doc) {
   for (const layer of allDocumentLayers(doc)) {
     if (!layer || !["text", "event-list"].includes(layer.type)) continue;
     const stack = [layer.textStyle?.fontFamily, ...(layer.textRuns ?? []).map(run => run.fontFamily)];
+    if (layer.type === "event-list") {
+      for (const role of ["date", "time", "title", "venue", "body"]) {
+        stack.push(layer.style?.[`event-${role}-font-family`]);
+      }
+    }
     for (const entry of stack) {
       if (typeof entry !== "string" || !entry.trim()) continue;
       const first = entry
@@ -401,32 +406,142 @@ function layerBounds(layers, layer, visiting = new Set()) {
 // This is the shared render/editor contract: event-list-item never fragments, and typography
 // roles are overridable with --event-{role}-{font, size, weight, style, line-height, spacing, color}.
 const EVENT_LIST_CSS = `
-.event-list{position:absolute;box-sizing:border-box;column-fill:balance;hyphens:auto;-webkit-hyphens:auto;overflow:hidden;overflow-wrap:break-word;isolation:isolate;}
-.event-list-items{display:block;}
-.event-list-item{box-sizing:border-box;break-inside:avoid;page-break-inside:avoid;-webkit-column-break-inside:avoid;margin:0 0 var(--event-item-gap,1.2em);}
+.event-list{position:absolute;box-sizing:border-box;column-fill:auto;hyphens:auto;-webkit-hyphens:auto;overflow:hidden;overflow-wrap:break-word;isolation:isolate;}
+.event-list-items{display:grid;grid-template-columns:repeat(var(--event-columns,4),minmax(0,1fr));column-gap:var(--event-column-gap,24px);column-span:all;height:100%;}
+.event-list-column{min-width:0;}
+.event-list-item{box-sizing:border-box;break-inside:avoid;page-break-inside:avoid;-webkit-column-break-inside:avoid;margin:0 0 0;}
 .event-list-item:last-child{margin-bottom:0;}
 .event-list-date,.event-list-time,.event-list-title,.event-list-venue,.event-list-body,.event-list-category{box-sizing:border-box;margin:0;padding:0;}
-.event-list-date{font-family:var(--event-date-font-family,inherit);font-size:var(--event-date-font-size,1.08em);font-weight:var(--event-date-font-weight,700);font-style:var(--event-date-font-style,normal);line-height:var(--event-date-line-height,1.1);letter-spacing:var(--event-date-letter-spacing,0);color:var(--event-date-color,inherit);}
-.event-list-time{font-family:var(--event-time-font-family,inherit);font-size:var(--event-time-font-size,.86em);font-weight:var(--event-time-font-weight,700);font-style:var(--event-time-font-style,normal);line-height:var(--event-time-line-height,1.2);letter-spacing:var(--event-time-letter-spacing,0);color:var(--event-time-color,inherit);}
-.event-list-title{font-family:var(--event-title-font-family,inherit);font-size:var(--event-title-font-size,1em);font-weight:var(--event-title-font-weight,700);font-style:var(--event-title-font-style,normal);line-height:var(--event-title-line-height,1.15);letter-spacing:var(--event-title-letter-spacing,0);color:var(--event-title-color,inherit);}
-.event-list-venue{font-family:var(--event-venue-font-family,inherit);font-size:var(--event-venue-font-size,.88em);font-weight:var(--event-venue-font-weight,400);font-style:var(--event-venue-font-style,italic);line-height:var(--event-venue-line-height,1.2);letter-spacing:var(--event-venue-letter-spacing,0);color:var(--event-venue-color,inherit);}
-.event-list-body{font-family:var(--event-body-font-family,inherit);font-size:var(--event-body-font-size,.88em);font-weight:var(--event-body-font-weight,400);font-style:var(--event-body-font-style,normal);line-height:var(--event-body-line-height,1.2);letter-spacing:var(--event-body-letter-spacing,0);color:var(--event-body-color,inherit);}
-.event-list-category{font-size:var(--event-body-font-size,.88em);font-weight:600;line-height:1.2;}
+.event-list-date{font-family:var(--event-date-font-family,inherit);font-size:var(--event-date-font-size,18px);font-weight:var(--event-date-font-weight,700);font-style:var(--event-date-font-style,normal);line-height:var(--event-date-line-height,1.12);letter-spacing:var(--event-date-letter-spacing,0);color:var(--event-date-color,inherit);margin-bottom:6px;}
+.event-list-time{font-family:var(--event-time-font-family,inherit);font-size:var(--event-time-font-size,12px);font-weight:var(--event-time-font-weight,700);font-style:var(--event-time-font-style,normal);line-height:var(--event-time-line-height,1.15);letter-spacing:var(--event-time-letter-spacing,0);color:var(--event-time-color,inherit);display:inline;}
+.event-list-title{font-family:var(--event-title-font-family,inherit);font-size:var(--event-title-font-size,14px);font-weight:var(--event-title-font-weight,700);font-style:var(--event-title-font-style,normal);line-height:var(--event-title-line-height,1.2);letter-spacing:var(--event-title-letter-spacing,0);color:var(--event-title-color,inherit);display:inline;margin-bottom:2px;}
+.event-list-venue{font-family:var(--event-venue-font-family,inherit);font-size:var(--event-venue-font-size,11px);font-weight:var(--event-venue-font-weight,400);font-style:var(--event-venue-font-style,italic);line-height:var(--event-venue-line-height,1.2);letter-spacing:var(--event-venue-letter-spacing,0);color:var(--event-venue-color,inherit);}
+.event-list-body{font-family:var(--event-body-font-family,inherit);font-size:var(--event-body-font-size,11px);font-weight:var(--event-body-font-weight,400);font-style:var(--event-body-font-style,normal);line-height:var(--event-body-line-height,1.28);letter-spacing:var(--event-body-letter-spacing,0);color:var(--event-body-color,inherit);margin-bottom:7px;}
+.event-list-category{display:inline;font-size:var(--event-venue-font-size,11px);font-weight:400;font-style:italic;line-height:1.2;}
 .event-list-date+.event-list-time,.event-list-time+.event-list-title,.event-list-title+.event-list-venue,.event-list-venue+.event-list-body,.event-list-title+.event-list-body,.event-list-date+.event-list-title{margin-top:.12em;}
 .event-list-overflow{display:none;position:absolute;right:0;bottom:0;z-index:1;padding:0 .3em;background:inherit;font-weight:700;line-height:1;}
 .event-list[data-overflow="true"] .event-list-overflow{display:block;}
 `;
 
+function eventListDate(date) {
+  const parsed = new Date(`${date}T12:00:00+02:00`);
+  if (Number.isNaN(parsed.getTime())) return date;
+  return new Intl.DateTimeFormat("fi-FI", {
+    timeZone: "Europe/Helsinki",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).format(parsed);
+}
+
 function eventListItemsHtml(layer) {
-  return (Array.isArray(layer.eventItems) ? layer.eventItems : [])
+  const groups = new Map();
+  const items = (Array.isArray(layer.eventItems) ? layer.eventItems : [])
     .filter(item => item && item.excluded !== true)
-    .map(item => {
-      const date = item.date ?? "";
-      const time = [item.time, item.endTime].filter(Boolean).join("–");
-      const dateHeading = [date, item.holyDayName].filter(Boolean).join(" · ");
-      return `<article class="event-list-item" data-event-id="${escapeHtml(item.id)}" role="listitem"><div class="event-list-date"><time datetime="${escapeHtml(date)}">${escapeHtml(dateHeading)}</time></div>${time ? `<div class="event-list-time">${escapeHtml(time)}</div>` : ""}<h3 class="event-list-title">${escapeHtml(item.title)}</h3>${item.venue ? `<div class="event-list-venue">${escapeHtml(item.venue)}</div>` : ""}${item.category ? `<div class="event-list-category">${escapeHtml(item.category)}</div>` : ""}${item.description ? `<p class="event-list-body">${escapeHtml(item.description)}</p>` : ""}</article>`;
-    })
+    .slice()
+    .sort((left, right) =>
+      `${left.date}T${left.time ?? "00:00"}`.localeCompare(`${right.date}T${right.time ?? "00:00"}`),
+    );
+  for (const item of items) {
+    const date = String(item.date ?? "").slice(0, 10);
+    const group = groups.get(date) ?? [];
+    group.push(item);
+    groups.set(date, group);
+  }
+  const blocks = [...groups].map(([date, events]) => {
+    const heading = [eventListDate(date), events.find(event => event.holyDayName)?.holyDayName]
+      .filter(Boolean)
+      .join(" · ");
+    const body = events
+      .map(item => {
+        const time = [item.time, item.endTime].filter(Boolean).join("–");
+        const venue = [item.venue, item.category].filter(Boolean).join(" · ");
+        return `<article class="event-list-entry" data-event-id="${escapeHtml(item.id)}" role="listitem">${time ? `<div class="event-list-time">${escapeHtml(time)}</div>` : ""}<h3 class="event-list-title">${escapeHtml(item.title)}</h3>${venue ? `<div class="event-list-venue">${escapeHtml(venue)}</div>` : ""}${item.description ? `<p class="event-list-body">${escapeHtml(item.description)}</p>` : ""}</article>`;
+      })
+      .join("");
+    return {
+      height: eventListBlockHeight(layer, {
+        date,
+        dateLabel: heading,
+        events,
+      }),
+      html: `<section class="event-list-item" data-event-date="${escapeHtml(date)}"><div class="event-list-date"><time datetime="${escapeHtml(date)}">${escapeHtml(heading)}</time></div>${body}</section>`,
+    };
+  });
+  const columns = Array.from(
+    { length: Math.min(12, Math.max(1, Math.round(Number(layer.columns) || 4))) },
+    () => [],
+  );
+  const heights = columns.map(() => 0);
+  const capacity = Number(layer.height) || 1000;
+  for (const block of blocks) {
+    const minimum = Math.min(...heights);
+    let target = heights.findIndex(height => height === minimum && height + block.height <= capacity);
+    if (target < 0) target = heights.indexOf(minimum);
+    columns[target].push(block.html);
+    heights[target] += block.height;
+  }
+  return columns
+    .map(
+      (column, index) =>
+        `<div class="event-list-column" data-event-column="${index + 1}">${column.join("")}</div>`,
+    )
     .join("");
+}
+
+function eventListBlockHeight(layer, block) {
+  const roles = ["date", "time", "title", "venue", "body"];
+  const defaults = {
+    date: { fontSize: 18, lineHeight: 1.12, marginBottom: 6 },
+    time: { fontSize: 12, lineHeight: 1.15 },
+    title: { fontSize: 14, lineHeight: 1.2, marginBottom: 2 },
+    venue: { fontSize: 11, lineHeight: 1.2 },
+    body: { fontSize: 11, lineHeight: 1.28, marginBottom: 7 },
+  };
+  const typography = Object.fromEntries(
+    roles.map(role => {
+      const fallback = defaults[role];
+      const number = value => {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : undefined;
+      };
+      return [
+        role,
+        {
+          ...fallback,
+          fontSize:
+            number(layer.style?.[`event-${role}-font-size`] ?? layer.style?.[`--event-${role}-font-size`]) ??
+            fallback.fontSize,
+          lineHeight:
+            number(
+              layer.style?.[`event-${role}-line-height`] ?? layer.style?.[`--event-${role}-line-height`],
+            ) ?? fallback.lineHeight,
+        },
+      ];
+    }),
+  );
+  const columns = Math.min(12, Math.max(1, Math.round(Number(layer.columns) || 4)));
+  const gap = Number(layer.columnGap);
+  const width =
+    ((Number(layer.width) || 900) - Math.max(0, Number.isFinite(gap) ? gap : 16) * (columns - 1)) / columns;
+  const lines = (style, text) =>
+    String(text ?? "")
+      .split("\n")
+      .reduce((count, line) => {
+        const average = style.fontSize * 0.55;
+        return count + Math.max(1, Math.ceil(line.length / Math.max(1, Math.floor(width / average))));
+      }, 0);
+  const roleHeight = (role, text) =>
+    text ? lines(typography[role], text) * typography[role].fontSize * typography[role].lineHeight : 0;
+  let height = roleHeight("date", block.dateLabel) + (typography.date.marginBottom ?? 0);
+  for (const event of block.events) {
+    height += roleHeight("time", [event.time, event.endTime].filter(Boolean).join("–"));
+    height += roleHeight("title", event.title);
+    height += roleHeight("venue", [event.venue, event.category].filter(Boolean).join(" · "));
+    height += roleHeight("body", event.description);
+    height += typography.title.marginBottom ?? 0;
+  }
+  return Math.max(1, Math.ceil(height + (typography.body.marginBottom ?? 0)));
 }
 
 function eventListHtml(layer) {
@@ -440,6 +555,8 @@ function eventListHtml(layer) {
     ...extra,
     `column-count:${columns}`,
     `column-gap:${gap}px`,
+    `--event-columns:${columns}`,
+    `--event-column-gap:${gap}px`,
     `font-family:${escapeHtml(textStyle.fontFamily ?? layer.style?.["font-family"] ?? "Arial, sans-serif")}`,
     `font-size:${parsedFontSize(textStyle.fontSize ?? 18)}px`,
     `font-weight:${escapeHtml(textStyle.fontWeight ?? 400)}`,
@@ -448,6 +565,26 @@ function eventListHtml(layer) {
     `letter-spacing:${escapeHtml(fittedCssLength(textStyle.letterSpacing ?? 0))}`,
     `color:${escapeHtml(layer.style?.color ?? "#000")}`,
   ];
+  for (const role of ["date", "time", "title", "venue", "body"]) {
+    for (const property of [
+      "font-family",
+      "font-size",
+      "font-weight",
+      "font-style",
+      "line-height",
+      "letter-spacing",
+      "color",
+    ]) {
+      const value = layer.style?.[`event-${role}-${property}`];
+      if (value !== undefined) {
+        const suffix =
+          ["font-size", "letter-spacing"].includes(property) && typeof value === "number"
+            ? `${value}px`
+            : value;
+        declarations.push(`--event-${role}-${property}:${escapeHtml(suffix)}`);
+      }
+    }
+  }
   const linked = layer.linkedNextLayerId
     ? ` data-linked-next-layer-id="${escapeHtml(layer.linkedNextLayerId)}"`
     : "";

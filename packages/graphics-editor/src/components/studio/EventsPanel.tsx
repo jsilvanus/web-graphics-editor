@@ -66,6 +66,7 @@ export interface EventsPanelLoadOptions {
 
 export interface EventsPanelData {
   events: CuratedEvent[];
+  sourceEvents: CuratedEvent[];
   anno: Record<string, AnnoDateInfo>;
 }
 
@@ -125,6 +126,7 @@ export async function loadEventsPanelData(options: EventsPanelLoadOptions): Prom
   const dates = [...new Set(events.map(event => event.date.slice(0, 10)).filter(Boolean))].sort();
   if (!options.annoClient || dates.length === 0) {
     return {
+      sourceEvents: events,
       events: events.map(event => applyChurchYearToggles(event, options.toggles)),
       anno: {},
     };
@@ -134,9 +136,11 @@ export async function loadEventsPanelData(options: EventsPanelLoadOptions): Prom
     dates.map(async date => [date, await options.annoClient!.getDate(date)] as const),
   );
   const anno = Object.fromEntries(info);
+  const sourceEvents = enrichEventsWithAnno(events, anno);
   return {
     anno,
-    events: enrichEventsWithAnno(events, anno).map(event => applyChurchYearToggles(event, options.toggles)),
+    sourceEvents,
+    events: sourceEvents.map(event => applyChurchYearToggles(event, options.toggles)),
   };
 }
 
@@ -405,7 +409,7 @@ export const EventsPanel: FC<EventsPanelProps> = props => {
   const [from, setFrom] = useState(props.initialFrom ?? initialRange.from);
   const [to, setTo] = useState(props.initialTo ?? initialRange.to);
   const [events, setEvents] = useState<CuratedEvent[]>([]);
-  const [anno, setAnno] = useState<Record<string, AnnoDateInfo>>({});
+  const [sourceEvents, setSourceEvents] = useState<CuratedEvent[]>([]);
   const [category, setCategory] = useState("");
   const [venue, setVenue] = useState("");
   const [toggles, setToggles] = useState<ChurchYearToggles>(DEFAULT_TOGGLES);
@@ -430,7 +434,7 @@ export const EventsPanel: FC<EventsPanelProps> = props => {
       result => {
         if (!active) return;
         setEvents(result.events);
-        setAnno(result.anno);
+        setSourceEvents(result.sourceEvents);
         setStatus("ready");
       },
       failure => {
@@ -469,15 +473,39 @@ export const EventsPanel: FC<EventsPanelProps> = props => {
 
   const changeEvents = (next: CuratedEvent[]) => {
     setEvents(next);
+    setSourceEvents(current =>
+      current.map(source => {
+        const edited = next.find(event => event.id === source.id);
+        return edited
+          ? {
+              ...source,
+              excluded: edited.excluded,
+              localTitle: edited.localTitle,
+              localDescription: edited.localDescription,
+            }
+          : source;
+      }),
+    );
     emitEventList(next);
   };
   const onToggle = (key: keyof ChurchYearToggles, checked: boolean) => {
     const nextToggles = { ...toggles, [key]: checked };
     setToggles(nextToggles);
-    if (anno && events.length) {
-      const restored = events.map(event => {
-        const raw = enrichEventsWithAnno([event], anno)[0] ?? event;
-        return applyChurchYearToggles(raw, nextToggles);
+    if (sourceEvents.length) {
+      const restored = sourceEvents.map(source => {
+        const curated = events.find(event => event.id === source.id);
+        const preserved: CuratedEvent = {
+          ...source,
+          excluded: curated?.excluded,
+          localTitle: curated?.localTitle,
+          localDescription: curated?.localDescription,
+        };
+        const toggled = applyChurchYearToggles(preserved, nextToggles);
+        return {
+          ...toggled,
+          localTitle: preserved.localTitle,
+          localDescription: preserved.localDescription,
+        };
       });
       setEvents(restored);
       emitEventList(restored, category, venue, nextToggles);

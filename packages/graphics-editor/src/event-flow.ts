@@ -221,7 +221,7 @@ function roleHeight(style: EventTypographyStyle, text: string, width: number): n
 }
 
 function numberStyle(layer: Layer, key: string, fallback: number | undefined): number | undefined {
-  const value = layer.style?.[key] ?? fallback;
+  const value = layer.style?.[key] ?? layer.style?.[`--${key}`] ?? fallback;
   const number = Number(value);
   return Number.isFinite(number) ? number : fallback;
 }
@@ -232,10 +232,15 @@ function weightStyle(
   fallback: number | string | undefined,
 ): number | string | undefined {
   const value = layer.style?.[key];
-  return typeof value === "number" || typeof value === "string" ? value : fallback;
+  const alternate = layer.style?.[`--${key}`];
+  return typeof value === "number" || typeof value === "string"
+    ? value
+    : typeof alternate === "number" || typeof alternate === "string"
+      ? alternate
+      : fallback;
 }
 
 function stringStyle(layer: Layer, key: string, fallback: string): string {
-  const value = layer.style?.[key];
+  const value = layer.style?.[key] ?? layer.style?.[`--${key}`];
   return typeof value === "string" && value ? value : fallback;
 }

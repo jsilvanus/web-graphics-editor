@@ -201,6 +201,7 @@ test("CORS is granted only to listed origins", async () => {
     const allowed = await fetch(url, { headers: { origin: "http://allowed.test" } });
     assert.equal(allowed.headers.get("access-control-allow-origin"), "http://allowed.test");
     const other = await fetch(url, { headers: { origin: "http://evil.test" } });
+    assert.equal(other.status, 403);
     assert.equal(other.headers.get("access-control-allow-origin"), null);
     const preflight = await fetch(`http://127.0.0.1:${corsServer.address().port}/render`, {
       method: "OPTIONS",

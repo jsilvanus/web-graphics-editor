@@ -3,7 +3,7 @@ import {
   eventColumnCount,
   eventColumnGap,
   eventTypographyForLayer,
-  groupEventFlow,
+  layoutEventFlow,
   type EventTypographyRole,
   type EventTypographyStyle,
 } from "../../../event-flow";
@@ -46,6 +46,8 @@ export function eventListRootStyle(layer: Layer): CSSProperties {
     columnCount: eventColumnCount(layer.columns),
     columnGap: `${eventColumnGap(layer.columnGap)}px`,
     columnFill: "auto",
+    display: "grid",
+    gridTemplateColumns: `repeat(${eventColumnCount(layer.columns)}, minmax(0, 1fr))`,
     overflow: "hidden",
     color: "#111",
     hyphens: "auto",
@@ -58,8 +60,14 @@ export function eventListRootStyle(layer: Layer): CSSProperties {
 export function EventListRenderer({ layer, onOverflowChange }: EventListRendererProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState(false);
-  const blocks = groupEventFlow(layer.eventItems ?? []);
   const typography = eventTypographyForLayer(layer);
+  const layout = layoutEventFlow(layer.eventItems ?? [], {
+    columns: eventColumnCount(layer.columns),
+    columnGap: eventColumnGap(layer.columnGap),
+    containerHeight: layer.height,
+    containerWidth: layer.width,
+    typography,
+  });
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -97,29 +105,33 @@ export function EventListRenderer({ layer, onOverflowChange }: EventListRenderer
         aria-label="Tapahtumat"
         style={eventListRootStyle(layer)}
       >
-        {blocks.map(block => (
-          <section
-            className="wegra-event-list__date"
-            key={block.id}
-            data-event-date={block.date}
-            style={{
-              display: "block",
-              breakInside: "avoid",
-              pageBreakInside: "avoid",
-            }}
-          >
-            <div
-              className="wegra-event-list__date-heading"
-              data-typography-role="date"
-              style={{
-                ...eventRoleStyle(typography.date),
-                margin: `0 0 ${typography.date.marginBottom ?? 0}px`,
-              }}
-            >
-              {block.dateLabel}
-            </div>
-            {block.events.map(item => renderEvent(item, typography))}
-          </section>
+        {layout.columns.map((column, index) => (
+          <div className="wegra-event-list__column" data-event-column={index + 1} key={index}>
+            {column.map(block => (
+              <section
+                className="wegra-event-list__date"
+                key={block.id}
+                data-event-date={block.date}
+                style={{
+                  display: "block",
+                  breakInside: "avoid",
+                  pageBreakInside: "avoid",
+                }}
+              >
+                <div
+                  className="wegra-event-list__date-heading"
+                  data-typography-role="date"
+                  style={{
+                    ...eventRoleStyle(typography.date),
+                    margin: `0 0 ${typography.date.marginBottom ?? 0}px`,
+                  }}
+                >
+                  {block.dateLabel}
+                </div>
+                {block.events.map(item => renderEvent(item, typography))}
+              </section>
+            ))}
+          </div>
         ))}
       </div>
       {overflow ? (

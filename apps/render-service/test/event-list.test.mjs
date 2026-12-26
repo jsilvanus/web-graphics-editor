@@ -221,10 +221,12 @@ test(
         overflow: getComputedStyle(element).overflow,
         clientWidth: element.clientWidth,
         scrollWidth: element.scrollWidth,
+        clientHeight: element.clientHeight,
+        scrollHeight: element.scrollHeight,
         indicator: getComputedStyle(element.querySelector(".event-list-overflow")).display,
       }));
       assert.equal(state.overflow, "hidden");
-      assert.ok(state.scrollWidth > state.clientWidth);
+      assert.ok(state.scrollWidth > state.clientWidth || state.scrollHeight > state.clientHeight);
       assert.notEqual(state.indicator, "none");
     } finally {
       await page.close();
