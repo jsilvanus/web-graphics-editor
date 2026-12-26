@@ -279,3 +279,123 @@ export type { TemplateField, TemplateFieldKind } from "./types";
 
 export { FillInPreviewContext, previewLayer } from "./fill-in-preview";
 export type { FillInPreview } from "./fill-in-preview";
+
+export {
+  addPage,
+  duplicatePage,
+  removePage,
+  reorderPages,
+  updatePageNotes,
+  activePageLayers,
+  documentPages,
+} from "./pages";
+export type { PageReference } from "./pages";
+export {
+  mmToPx,
+  pxToMm,
+  foldPanelCount,
+  foldPanelGeometry,
+  foldLinePositions,
+  foldPanels,
+  getFoldLines,
+} from "./print-units";
+export type { FoldType, FoldPanel } from "./print-units";
+export { requestPdfExport } from "./pdf-export";
+export type { PdfExportRequest, PdfExportOptions } from "./pdf-export";
+export {
+  viewportReflowTransform,
+  reflowViewportOverride,
+  reflowLayer,
+  reflowLayerForViewport,
+  reflowLayersForViewport,
+  reflowDocumentViewports,
+  applyViewportReflow,
+} from "./viewport-reflow";
+export type { ViewportDimensions, ReflowViewportOptions } from "./viewport-reflow";
+export {
+  isLayerTemplateLocked,
+  canEditTemplateLayer,
+  canTransformLayer,
+  canStyleLayer,
+  canDeleteLayer,
+  guardTemplateLayerCommand,
+} from "./template-lock";
+export type { TemplateEditAction } from "./template-lock";
+export {
+  SipsiRequestError,
+  parseSipsiUrl,
+  uploadPdfToSipsi,
+  createSipsiClient,
+  publishPdfToSipsi,
+  uploadToSipsi,
+} from "./connectors/sipsi";
+export type {
+  SipsiUploadRequest,
+  SipsiUploadResult,
+  SipsiClientOptions,
+  SipsiClient,
+  CreateSipsiClientOptions,
+} from "./connectors/sipsi";
+export {
+  EventConnectorRequestError,
+  parseEventServiceUrl,
+  fetchSieveEvents,
+  fetchSieveMapSvg,
+  fetchAnnoDate,
+  createSieveClient,
+  createAnnoClient,
+  eventDate,
+  eventTime,
+  filterEventsByDateRange,
+  groupEventsByDate,
+  groupEventsByCategory,
+  groupEventsByDateAndCategory,
+  filterSieveEvents,
+  formatFinnishDate,
+  formatFinnishWeekdayDate,
+  formatFinnishTime,
+  formatFinnishEventDateTime,
+  enrichEventsWithAnno,
+  filterEventsInRange,
+  filterEvents,
+  groupEventsByDay,
+  formatEventDateFi,
+  formatEventDateTimeFi,
+  enrichEventsWithLiturgy,
+  fetchEventMapSvg,
+  listEvents,
+  getEventMapSvg,
+  getAnnoDate,
+  getAnnoLiturgyDate,
+  createSiEveClient,
+  createSiEvEClient,
+} from "./connectors/events";
+export type {
+  SieveEventQuery,
+  SieveEvent,
+  AnnoDateInfo,
+  EnrichedEvent,
+  EventClientRequestOptions,
+  SieveClientOptions,
+  SieveClient,
+  AnnoClientOptions,
+  AnnoClient,
+} from "./connectors/events";
+export { PageStrip, createStripPage } from "./components/studio/PageStrip";
+export type { PageStripProps } from "./components/studio/PageStrip";
+export { PrintGuidesOverlay, printGuideGeometry } from "./components/studio/PrintGuidesOverlay";
+export type { PrintGuidesOverlayProps, PrintGuideGeometry } from "./components/studio/PrintGuidesOverlay";
+export {
+  PresentationViewer,
+  PresentationViewerView,
+  presentationKeyboardAction,
+} from "./components/studio/PresentationViewer";
+export type {
+  PresentationViewerProps,
+  PresentationViewerViewProps,
+  PresentationKeyboardAction,
+} from "./components/studio/PresentationViewer";
+export { ViewportSwitcher } from "./components/studio/ViewportSwitcher";
+export type { ViewportSwitcherProps } from "./components/studio/ViewportSwitcher";
+export { TemplateLockBanner } from "./components/studio/TemplateLockBanner";
+export type { TemplateLockBannerProps } from "./components/studio/TemplateLockBanner";

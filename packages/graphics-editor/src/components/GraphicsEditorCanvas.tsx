@@ -6,8 +6,17 @@ import {
   type RefObject,
 } from "react";
 import { WIDTH, HEIGHT } from "../constants";
-import type { Graphics3DView, Graphics3DWorld, GraphicsAsset, Layer, PathNode, TextRun } from "../types";
+import type {
+  Graphics3DView,
+  Graphics3DWorld,
+  GraphicsAsset,
+  Layer,
+  PathNode,
+  PrintSpec,
+  TextRun,
+} from "../types";
 import { CanvasLayerStack, CanvasSelectionOverlay } from "./canvas/CanvasLayerStack";
+import { PrintGuidesOverlay } from "./studio/PrintGuidesOverlay";
 import type { CompositorFrame } from "../compositor";
 
 export interface DrawingPreview {
@@ -63,6 +72,9 @@ export const GraphicsEditorCanvas: FC<{
   views3d?: Graphics3DView[];
   assets?: GraphicsAsset[];
   currentTime?: number;
+  print?: PrintSpec;
+  guideKind?: "page" | "slide";
+  showPrintGuides?: boolean;
 }> = ({
   artboardRef,
   frame,
@@ -99,6 +111,9 @@ export const GraphicsEditorCanvas: FC<{
   views3d = [],
   assets = [],
   currentTime = 0,
+  print,
+  guideKind,
+  showPrintGuides,
 }) => {
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const step = rulerStep(zoom);
@@ -322,6 +337,23 @@ export const GraphicsEditorCanvas: FC<{
                 <div className="ge-safe safe90" />
                 <div className="ge-safe safe80" />
               </>
+            )}
+            {(showPrintGuides ?? (Boolean(print) || guideKind === "slide")) && (
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  pointerEvents: "none",
+                  zIndex: 999,
+                }}
+              >
+                <PrintGuidesOverlay
+                  width={width}
+                  height={height}
+                  print={print}
+                  kind={guideKind ?? (print && guideKind !== "slide" ? "page" : "slide")}
+                />
+              </div>
             )}
           </div>
         </div>

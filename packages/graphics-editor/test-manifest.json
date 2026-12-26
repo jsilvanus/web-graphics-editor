@@ -91,7 +91,8 @@
             "src/connectors/events.test.ts",
             "src/components/studio/BrandKitPanel.test.tsx",
             "src/components/studio/AssetBrowserPanel.test.tsx",
-            "src/components/studio/PageStrip.test.tsx"
+            "src/components/studio/PageStrip.test.tsx",
+            "src/GraphicsEditor.g2.test.tsx"
           ]
         },
         {

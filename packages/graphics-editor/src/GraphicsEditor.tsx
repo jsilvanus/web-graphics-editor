@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GraphicsEditorCanvas } from "./components/GraphicsEditorCanvas";
 import { GraphicsEditorToolbar } from "./components/GraphicsEditorToolbar";
 import { SceneTimelinePanel } from "./components/SceneTimeline";
@@ -11,11 +11,16 @@ import { Graphics3DRenderSettingsPanel } from "./components/Graphics3DRenderSett
 import { AssetBrowserPanel } from "./components/studio/AssetBrowserPanel";
 import { BrandKitPanel, MEDIA_LIBRARY_ASSET_DRAG_TYPE } from "./components/studio/BrandKitPanel";
 import { DocumentSettingsPanel } from "./components/studio/DocumentSettingsPanel";
+import { PageStrip } from "./components/studio/PageStrip";
+import { PresentationViewer } from "./components/studio/PresentationViewer";
+import { TemplateLockBanner } from "./components/studio/TemplateLockBanner";
+import { ViewportSwitcher } from "./components/studio/ViewportSwitcher";
+import { CanvasLayerStack } from "./components/canvas/CanvasLayerStack";
 import { KEYFRAMES } from "./constants";
 import { EDITOR_STYLES } from "./styles";
 import { useCanvasInteraction } from "./hooks/useCanvasInteraction";
 import { useCanvasViewport } from "./hooks/useCanvasViewport";
-import { useEditorHistory } from "./hooks/useEditorHistory";
+import { useEditorHistory, type DocumentCommand } from "./hooks/useEditorHistory";
 import { useEditorSelection } from "./hooks/useEditorSelection";
 import { useEditorTransaction } from "./hooks/useEditorTransaction";
 import { useEditorKeyboard } from "./hooks/useEditorKeyboard";
@@ -45,6 +50,11 @@ import { groupLayers, ungroupLayer } from "./document/operations";
 import { composeDocumentAtTime } from "./compositor";
 import { evaluateCompositionAtTime } from "./composition-evaluator";
 import { enterCompositionPath, exitCompositionPath } from "./composition-navigation";
+import { activePageLayers, documentPages, updatePageNotes } from "./pages";
+import { viewportOverride } from "./presentation";
+import { DOCUMENT_PRESETS } from "./presets";
+import { canDeleteLayer, canStyleLayer, canTransformLayer, isLayerTemplateLocked } from "./template-lock";
+import { reflowDocumentViewports } from "./viewport-reflow";
 import type {
   GraphicsAsset,
   GraphicsEditorProps,
@@ -54,6 +64,7 @@ import type {
   Layer,
   LayerType,
   TextRun,
+  Viewport,
 } from "./types";
 
 function elementLayer(type: LayerType): Layer {
@@ -143,6 +154,37 @@ function reconcileCompositionMembership(
   };
 }
 
+function projectDocumentForPage(doc: GraphicsDocument, pageId: string | undefined): GraphicsDocument {
+  if (!doc.pages?.length) return doc;
+  const page = (pageId ? doc.pages.find(item => item.id === pageId) : undefined) ?? doc.pages[0];
+  if (!page) return doc;
+  return {
+    ...doc,
+    layers: [...activePageLayers(doc, page.id)],
+    width: page.width ?? doc.width,
+    height: page.height ?? doc.height,
+    background: page.background ?? doc.background,
+  };
+}
+
+function mergeActivePageDocument(
+  currentRaw: GraphicsDocument,
+  nextProjected: GraphicsDocument,
+  pageId: string | undefined,
+): GraphicsDocument {
+  if (!currentRaw.pages?.length) return nextProjected;
+  if (nextProjected.pages !== currentRaw.pages) return nextProjected;
+  const target =
+    (pageId ? currentRaw.pages.find(item => item.id === pageId) : undefined) ?? currentRaw.pages[0];
+  if (!target) return nextProjected;
+  return {
+    ...nextProjected,
+    pages: currentRaw.pages.map(page =>
+      page.id === target.id ? { ...page, layers: nextProjected.layers } : page,
+    ),
+  };
+}
+
 export function GraphicsEditor({
   document: initialDocument,
   mode = "motion",
@@ -155,11 +197,11 @@ export function GraphicsEditor({
 }: GraphicsEditorProps) {
   const showMotionControls = mode === "motion";
   const {
-    document,
-    setDocument,
-    commitFrom,
-    getDocument,
-    executeCommand,
+    document: rawDocument,
+    setDocument: rawSetDocument,
+    commitFrom: rawCommitFrom,
+    getDocument: rawGetDocument,
+    executeCommand: rawExecuteCommand,
     undo,
     redo,
     canUndo,
@@ -167,13 +209,59 @@ export function GraphicsEditor({
     resetHistory,
     history,
   } = useEditorHistory(withDefaultTimeline(initialDocument));
+  const [activePageId, setActivePageId] = useState<string | undefined>(() => initialDocument.pages?.[0]?.id);
+  const [presenting, setPresenting] = useState(false);
+  const [activeViewportId, setActiveViewportId] = useState<string>("");
+  const [selectedViewportIds, setSelectedViewportIds] = useState<string[]>([]);
+  const [presetToAdd, setPresetToAdd] = useState<string>("ig-portrait");
+  const activePage = rawDocument.pages?.length
+    ? ((activePageId ? rawDocument.pages.find(page => page.id === activePageId) : undefined) ??
+      rawDocument.pages[0])
+    : undefined;
+  const resolvedActivePageId = activePage?.id;
+  const document = useMemo(
+    () => projectDocumentForPage(rawDocument, resolvedActivePageId),
+    [rawDocument, resolvedActivePageId],
+  );
+  const getDocument = useCallback(
+    () => projectDocumentForPage(rawGetDocument(), resolvedActivePageId),
+    [rawGetDocument, resolvedActivePageId],
+  );
+  const setDocument = useCallback(
+    (next: GraphicsDocument | ((current: GraphicsDocument) => GraphicsDocument), recordHistory = true) => {
+      rawSetDocument(currentRaw => {
+        const currentProjected = projectDocumentForPage(currentRaw, resolvedActivePageId);
+        const resolvedProjected = typeof next === "function" ? next(currentProjected) : next;
+        return mergeActivePageDocument(currentRaw, resolvedProjected, resolvedActivePageId);
+      }, recordHistory);
+    },
+    [rawSetDocument, resolvedActivePageId],
+  );
+  const executeCommand = useCallback(
+    (command: DocumentCommand) => {
+      const currentRaw = rawGetDocument();
+      const merged = mergeActivePageDocument(currentRaw, command.document, resolvedActivePageId);
+      return rawExecuteCommand({ ...command, document: merged });
+    },
+    [rawExecuteCommand, rawGetDocument, resolvedActivePageId],
+  );
+  const commitFrom = useCallback(
+    (beforeProjected: GraphicsDocument) => {
+      const currentRaw = rawGetDocument();
+      const beforeRaw = mergeActivePageDocument(currentRaw, beforeProjected, resolvedActivePageId);
+      rawCommitFrom(beforeRaw);
+    },
+    [rawCommitFrom, rawGetDocument, resolvedActivePageId],
+  );
   const transientDocumentChange = useCallback(
     (next: GraphicsDocument) => setDocument(next, false),
     [setDocument],
   );
   useEditorKeyboard(undo, redo);
   const [compositionPath, setCompositionPath] = useState<string[]>([]);
-  const [leftRailTab, setLeftRailTab] = useState<"brand" | "photos" | "elements" | "settings">("brand");
+  const [leftRailTab, setLeftRailTab] = useState<"brand" | "photos" | "elements" | "platforms" | "settings">(
+    "brand",
+  );
   const [leftRailOpen, setLeftRailOpen] = useState(false);
   const [brandKit, setBrandKit] = useState<MediaLibraryBrandKit | null>(null);
   const [unavailableBrandFonts, setUnavailableBrandFonts] = useState<ReadonlySet<string>>(new Set());
@@ -200,6 +288,7 @@ export function GraphicsEditor({
         ...document,
         layers: document.layers.map(layer => {
           if (!ids.has(layer.id) || (activeCompositionId && !editableIds.has(layer.id))) return layer;
+          if (!canTransformLayer(layer, mode)) return layer;
           if (event.key === "ArrowLeft") return { ...layer, x: layer.x - step };
           if (event.key === "ArrowRight") return { ...layer, x: layer.x + step };
           if (event.key === "ArrowUp") return { ...layer, y: layer.y - step };
@@ -400,10 +489,17 @@ export function GraphicsEditor({
   );
   const duplicateLayers = useCallback(
     (ids: Set<string>) => {
-      if (!activeCompositionId) return commands.duplicate(ids);
       const current = getDocument();
+      const allowedIds = new Set(
+        [...ids].filter(id => {
+          const layer = current.layers.find(item => item.id === id);
+          return layer ? !isLayerTemplateLocked(layer, mode) : false;
+        }),
+      );
+      if (!allowedIds.size) return [];
+      if (!activeCompositionId) return commands.duplicate(allowedIds);
       const copies = current.layers
-        .filter(layer => ids.has(layer.id))
+        .filter(layer => allowedIds.has(layer.id))
         .map(layer => ({
           ...layer,
           id: `${layer.type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -421,28 +517,35 @@ export function GraphicsEditor({
       setDocument(reconcileCompositionMembership(current, next, activeCompositionId), true);
       return copies.map(layer => layer.id);
     },
-    [activeCompositionId, commands, getDocument, setDocument],
+    [activeCompositionId, commands, getDocument, mode, setDocument],
   );
   const removeLayers = useCallback(
     (ids: Set<string>) => {
+      const current = getDocument();
+      const allowedIds = new Set(
+        [...ids].filter(id => {
+          const layer = current.layers.find(item => item.id === id);
+          return layer ? canDeleteLayer(layer, mode) : false;
+        }),
+      );
+      if (!allowedIds.size) return;
       if (!activeCompositionId) {
-        commands.remove(ids);
+        commands.remove(allowedIds);
         return;
       }
-      const current = getDocument();
       const next: GraphicsDocument = {
         ...current,
         layers: current.layers
-          .filter(layer => !ids.has(layer.id))
+          .filter(layer => !allowedIds.has(layer.id))
           .map(layer => ({
             ...layer,
-            children: layer.children?.filter(id => !ids.has(id)),
-            parentId: layer.parentId && ids.has(layer.parentId) ? undefined : layer.parentId,
+            children: layer.children?.filter(id => !allowedIds.has(id)),
+            parentId: layer.parentId && allowedIds.has(layer.parentId) ? undefined : layer.parentId,
           })),
       };
       setDocument(reconcileCompositionMembership(current, next, activeCompositionId), true);
     },
-    [activeCompositionId, commands, getDocument, setDocument],
+    [activeCompositionId, commands, getDocument, mode, setDocument],
   );
   const groupActiveLayers = useCallback(() => {
     if (!activeCompositionId) return commands.group(selectedIds);
@@ -573,9 +676,9 @@ export function GraphicsEditor({
   // `document` prop (the usual controlled pattern) must not reset the editor or its history.
   const emittedDocumentsRef = useRef(new WeakSet<GraphicsDocument>());
   useEffect(() => {
-    emittedDocumentsRef.current.add(document);
-    onChange?.(document);
-  }, [document, onChange]);
+    emittedDocumentsRef.current.add(rawDocument);
+    onChange?.(rawDocument);
+  }, [rawDocument, onChange]);
   useEffect(() => {
     if (initialDocumentRef.current === initialDocument) return;
     initialDocumentRef.current = initialDocument;
@@ -635,8 +738,11 @@ export function GraphicsEditor({
   }, [selectedLayer]);
   const pasteStyle = useCallback(() => {
     if (!styleClipboard || !selectedIds.size) return;
-    selectedIds.forEach(id => updateLayer(id, { style: { ...styleClipboard } }));
-  }, [styleClipboard, selectedIds, updateLayer]);
+    selectedIds.forEach(id => {
+      const layer = document.layers.find(item => item.id === id);
+      if (layer && canStyleLayer(layer, mode)) updateLayer(id, { style: { ...styleClipboard } });
+    });
+  }, [document.layers, mode, styleClipboard, selectedIds, updateLayer]);
   const selected3DView =
     selectedLayer?.type === "3d-view"
       ? document.views3d?.find(view => view.id === selectedLayer.view3dId)
@@ -861,10 +967,12 @@ export function GraphicsEditor({
     (event: React.PointerEvent, id: string, kind: "move" | "resize" | "rotate", handle?: string) => {
       if (drawing.activeTool !== "select") return;
       if (kind === "move") select(id, event.shiftKey);
+      const targetLayer = document.layers.find(item => item.id === id);
+      if (targetLayer && !canTransformLayer(targetLayer, mode)) return;
       transaction.begin();
       interaction.pointerDown(event, id, kind, handle);
     },
-    [drawing.activeTool, select, transaction, document, interaction],
+    [drawing.activeTool, mode, select, transaction, document, interaction],
   );
   const total = timelineDuration(timeline);
   const compositorFrame = activeCompositionId
@@ -892,6 +1000,70 @@ export function GraphicsEditor({
   const editSelectedWorld = useCallback(() => {
     if (selected3DWorld) enterWorld(selected3DWorld.id);
   }, [enterWorld, selected3DWorld]);
+  const switchActivePage = useCallback(
+    (nextPageId: string) => {
+      setActivePageId(nextPageId);
+      clear();
+      rawSetDocument(current => {
+        if (!current.pages?.length) return current;
+        const nextPage = current.pages.find(page => page.id === nextPageId);
+        if (!nextPage) return current;
+        return { ...current, layers: [...nextPage.layers] };
+      }, false);
+    },
+    [clear, rawSetDocument],
+  );
+  const platformPresets = useMemo(
+    () => DOCUMENT_PRESETS.filter(preset => preset.category === "social" || preset.category === "signage"),
+    [],
+  );
+  const activeViewport = activeViewportId
+    ? rawDocument.viewports?.find(item => item.id === activeViewportId)
+    : undefined;
+  const addPlatformViewport = useCallback(() => {
+    const preset = platformPresets.find(item => item.id === presetToAdd) ?? platformPresets[0];
+    if (!preset) return;
+    const currentRaw = rawGetDocument();
+    const existing = currentRaw.viewports ?? [];
+    if (existing.some(item => item.id === preset.id)) {
+      setActiveViewportId(preset.id);
+      return;
+    }
+    const newViewport: Viewport = {
+      id: preset.id,
+      name: preset.name,
+      width: preset.width,
+      height: preset.height,
+      platform: preset.id,
+      category: preset.category,
+    };
+    const withViewport: GraphicsDocument = {
+      ...currentRaw,
+      viewports: [...existing, newViewport],
+    };
+    const reflowed = reflowDocumentViewports(withViewport, [newViewport.id]);
+    rawExecuteCommand({ document: reflowed, operation: { type: "batch", operations: [] } });
+    setActiveViewportId(newViewport.id);
+  }, [platformPresets, presetToAdd, rawExecuteCommand, rawGetDocument]);
+  const reflowAllViewports = useCallback(() => {
+    const reflowed = reflowDocumentViewports(rawGetDocument());
+    rawExecuteCommand({ document: reflowed, operation: { type: "batch", operations: [] } });
+  }, [rawExecuteCommand, rawGetDocument]);
+  const isSlideMode = mode === "slides" || activePage?.kind === "slide";
+  const showPageStrip = mode === "slides" || mode === "design" || Boolean(rawDocument.pages?.length);
+  const showPresentationTrigger = mode === "slides" || Boolean(rawDocument.pages?.length);
+  const lockedLayerCount = editorLayers.filter(layer => isLayerTemplateLocked(layer, mode)).length;
+  const baseCanvasLayers = activeComposition
+    ? animatedLayers.filter(layer => activeComposition.layerIds.includes(layer.id))
+    : animatedLayers;
+  const canvasLayers = activeViewport
+    ? baseCanvasLayers.map(layer => ({ ...layer, ...viewportOverride(layer, activeViewport.id) }))
+    : baseCanvasLayers;
+  const canvasWidth = activeViewport ? activeViewport.width : document.width;
+  const canvasHeight = activeViewport ? activeViewport.height : document.height;
+  const canvasBackground = document.background ?? "#111";
+  const selectedLayerCanStyle = selectedLayer ? canStyleLayer(selectedLayer, mode) : false;
+  const selectedLayerTemplateLocked = selectedLayer ? isLayerTemplateLocked(selectedLayer, mode) : false;
   return (
     <div className="graphics-editor">
       <style>{EDITOR_STYLES + KEYFRAMES}</style>
@@ -980,6 +1152,7 @@ export function GraphicsEditor({
                   ["brand", "Brand Kit"],
                   ["photos", "Photos"],
                   ["elements", "Elements"],
+                  ["platforms", "Platforms"],
                   ["settings", "Settings"],
                 ] as const
               ).map(([tab, label]) => (
@@ -1019,7 +1192,7 @@ export function GraphicsEditor({
                 <BrandKitPanel
                   mediaLibrary={mediaLibrary}
                   onApplyLayerColor={
-                    selectedLayer
+                    selectedLayer && selectedLayerCanStyle
                       ? color => {
                           if (selectedLayer.type === "text") changeStyle(selectedLayer.id, "color", color);
                           else if (selectedLayer.type === "rectangle" || selectedLayer.type === "ellipse")
@@ -1031,7 +1204,7 @@ export function GraphicsEditor({
                     setDocument(current => ({ ...current, background: color }), true);
                   }}
                   onApplyFont={
-                    selectedLayer?.type === "text"
+                    selectedLayer?.type === "text" && selectedLayerCanStyle
                       ? font => {
                           if (unavailableBrandFonts.has(font.family)) {
                             window.alert(`The brand font "${font.family}" could not be loaded.`);
@@ -1087,13 +1260,64 @@ export function GraphicsEditor({
                   </div>
                 </section>
               ) : null}
+              {leftRailTab === "platforms" ? (
+                <div className="ge-section">
+                  <div style={{ display: "grid", gap: 6 }}>
+                    <label>
+                      Add platform viewport
+                      <select
+                        aria-label="Platform preset"
+                        value={presetToAdd}
+                        onChange={event => setPresetToAdd(event.currentTarget.value)}
+                      >
+                        {platformPresets.map(preset => (
+                          <option key={preset.id} value={preset.id}>
+                            {preset.name} ({preset.width} × {preset.height})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="ge-property-buttons">
+                      <button type="button" onClick={addPlatformViewport}>
+                        Add &amp; Reflow
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!rawDocument.viewports?.length}
+                        onClick={reflowAllViewports}
+                      >
+                        Reflow all
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!activeViewportId}
+                        onClick={() => setActiveViewportId("")}
+                      >
+                        Base artboard
+                      </button>
+                    </div>
+                  </div>
+                  <ViewportSwitcher
+                    viewports={rawDocument.viewports ?? []}
+                    activeViewportId={activeViewportId}
+                    selectedViewportIds={selectedViewportIds}
+                    onActiveViewportChange={setActiveViewportId}
+                    onSelectedViewportIdsChange={setSelectedViewportIds}
+                  />
+                </div>
+              ) : null}
               {leftRailTab === "settings" ? (
                 <DocumentSettingsPanel
                   width={document.width}
                   height={document.height}
                   background={document.background}
-                  print={document.print}
-                  onChange={patch => setDocument(current => ({ ...current, ...patch }), true)}
+                  print={rawDocument.print}
+                  onChange={patch =>
+                    rawExecuteCommand({
+                      document: { ...rawGetDocument(), ...patch },
+                      operation: { type: "batch", operations: [] },
+                    })
+                  }
                 />
               ) : null}
             </div>
@@ -1125,17 +1349,15 @@ export function GraphicsEditor({
               onZoomIn={viewport.zoomIn}
               onZoomOut={viewport.zoomOut}
               onZoomReset={() => viewport.setZoom(1)}
-              layers={
-                activeComposition
-                  ? animatedLayers.filter(layer => activeComposition.layerIds.includes(layer.id))
-                  : animatedLayers
-              }
+              layers={canvasLayers}
               selectedIds={selectedIds}
               grid={grid}
               safe={safe}
-              background={document.background ?? "#111"}
-              width={document.width}
-              height={document.height}
+              background={canvasBackground}
+              width={canvasWidth}
+              height={canvasHeight}
+              print={rawDocument.print}
+              guideKind={isSlideMode ? "slide" : undefined}
               worlds3d={document.worlds3d ?? []}
               views3d={document.views3d ?? []}
               assets={projectAssets}
@@ -1154,6 +1376,11 @@ export function GraphicsEditor({
           </div>
         </div>
         <aside className="ge-properties">
+          <TemplateLockBanner
+            mode={mode}
+            selectedLayer={selectedLayer ?? undefined}
+            lockedLayerCount={lockedLayerCount}
+          />
           {mediaLibraryStatus === "unavailable" ? (
             <div className="ge-section" role="alert">
               The media library is unavailable. This document can still be edited, but library images cannot
@@ -1235,7 +1462,8 @@ export function GraphicsEditor({
                 true,
               )
             }
-            onToggleLock={id =>
+            onToggleLock={id => {
+              if (mode === "template-fill") return;
               setDocument(
                 d => ({
                   ...d,
@@ -1244,8 +1472,8 @@ export function GraphicsEditor({
                   ),
                 }),
                 true,
-              )
-            }
+              );
+            }}
             onRename={(id, name) => {
               setDocument(
                 d => ({
@@ -1349,8 +1577,14 @@ export function GraphicsEditor({
               assets={projectAssets}
               aspectLock={aspectLock}
               assetPicker={assetPicker}
-              onLayer={changeLayer}
-              onStyle={changeStyle}
+              onLayer={(id, patch) => {
+                if (selectedLayerTemplateLocked) return;
+                changeLayer(id, patch);
+              }}
+              onStyle={(id, property, value) => {
+                if (!selectedLayerCanStyle) return;
+                changeStyle(id, property, value);
+              }}
               onChooseAsset={async asset => {
                 let selected = asset;
                 if (isMediaLibraryAsset(asset) && mediaLibrary) {
@@ -1477,6 +1711,98 @@ export function GraphicsEditor({
             </span>
           </div>
         </>
+      ) : null}
+      {showPageStrip ? (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            padding: "8px 12px",
+            borderTop: "1px solid var(--ge-border)",
+            background: "var(--ge-bg-deep)",
+          }}
+        >
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <PageStrip
+              document={rawDocument}
+              activePageId={resolvedActivePageId}
+              kind={mode === "slides" ? "slide" : undefined}
+              onSelectPage={pageId => switchActivePage(pageId)}
+              onAddPage={page => {
+                setActivePageId(page.id);
+                clear();
+              }}
+              onDocumentChange={nextDoc => {
+                const nextPages = nextDoc.pages ?? [];
+                const targetPage =
+                  (resolvedActivePageId
+                    ? nextPages.find(page => page.id === resolvedActivePageId)
+                    : undefined) ?? nextPages[0];
+                if (targetPage && targetPage.id !== resolvedActivePageId) {
+                  setActivePageId(targetPage.id);
+                  clear();
+                }
+                const synced: GraphicsDocument = targetPage
+                  ? { ...nextDoc, layers: [...targetPage.layers] }
+                  : nextDoc;
+                rawExecuteCommand({ document: synced, operation: { type: "batch", operations: [] } });
+              }}
+            />
+          </div>
+          {showPresentationTrigger ? (
+            <button type="button" onClick={() => setPresenting(true)}>
+              Present
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {presenting ? (
+        <PresentationViewer
+          pages={documentPages(rawDocument)}
+          activePageId={resolvedActivePageId}
+          showPresenterNotes={isSlideMode}
+          onSelectPage={pageId => switchActivePage(pageId)}
+          onNotesChange={(pageId, notes) => {
+            rawExecuteCommand({
+              document: updatePageNotes(rawGetDocument(), pageId, notes),
+              operation: { type: "batch", operations: [] },
+            });
+          }}
+          onExit={() => setPresenting(false)}
+          renderSlide={page => (
+            <div
+              style={{
+                width: "100%",
+                height: "100%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  position: "relative",
+                  width: page.width ?? rawDocument.width,
+                  height: page.height ?? rawDocument.height,
+                  background: page.background ?? rawDocument.background ?? "#111",
+                  overflow: "hidden",
+                }}
+              >
+                <CanvasLayerStack
+                  layers={page.layers}
+                  selectedIds={new Set()}
+                  worlds3d={rawDocument.worlds3d ?? []}
+                  views3d={rawDocument.views3d ?? []}
+                  assets={projectAssets}
+                  onLayerPointerDown={() => {}}
+                />
+              </div>
+            </div>
+          )}
+        />
       ) : null}
     </div>
   );

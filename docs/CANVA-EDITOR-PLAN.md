@@ -324,7 +324,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 ### Wave 4 — Integration Gate 2
 
-- [ ] **G2. Wire Pages/Slides, Print Guides, Presentation Mode, Multi-Platform Viewports, Template Lock & PDF Client**
+- [x] **G2. Wire Pages/Slides, Print Guides, Presentation Mode, Multi-Platform Viewports, Template Lock & PDF Client**
   - **Goal:** Connect Wave 3's P1–P2, U4–U5, R2, and C4–C5 into `GraphicsEditor.tsx`, `GraphicsEditorCanvas.tsx`, and `index.ts`.
   - **Owned files:** `packages/graphics-editor/src/GraphicsEditor.tsx`, `packages/graphics-editor/src/components/GraphicsEditorCanvas.tsx`, `packages/graphics-editor/src/index.ts`, `packages/graphics-editor/test-manifest.json`.
   - **Dependencies:** U4, U5, P1, P2, R2, C4, C5.
