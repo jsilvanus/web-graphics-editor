@@ -11,6 +11,12 @@ import { Graphics3DRenderSettingsPanel } from "./components/Graphics3DRenderSett
 import { AssetBrowserPanel } from "./components/studio/AssetBrowserPanel";
 import { BrandKitPanel, MEDIA_LIBRARY_ASSET_DRAG_TYPE } from "./components/studio/BrandKitPanel";
 import { DocumentSettingsPanel } from "./components/studio/DocumentSettingsPanel";
+import {
+  EventsPanel,
+  type EventsPanelAnnoClient,
+  type EventsPanelSieveClient,
+  type EventServiceFields,
+} from "./components/studio/EventsPanel";
 import { PageStrip } from "./components/studio/PageStrip";
 import { PresentationViewer } from "./components/studio/PresentationViewer";
 import { TemplateLockBanner } from "./components/studio/TemplateLockBanner";
@@ -185,16 +191,72 @@ function mergeActivePageDocument(
   };
 }
 
+function applyServiceFieldsToLayers(layers: Layer[], fields: EventServiceFields): Layer[] {
+  const time = [fields.time, fields.endTime].filter(Boolean).join("–");
+  const values: Record<string, string> = {
+    title: fields.title,
+    date: fields.date,
+    time,
+    venue: fields.venue ?? "",
+    description: fields.description ?? "",
+    holydayname: fields.holyDayName ?? "",
+    holyday: fields.holyDayName ?? "",
+    sunday: fields.holyDayName ?? "",
+    liturgicalcolor: fields.liturgicalColor ?? "",
+    hymns: fields.hymns.join(", "),
+    readings: fields.readings.join(", "),
+    psalms: fields.psalms.join(", "),
+  };
+  let matched = false;
+  const updated = layers.map(layer => {
+    if (layer.type !== "text") return layer;
+    const key = (layer.binding ?? layer.id).toLowerCase();
+    if (!(key in values)) return layer;
+    matched = true;
+    return { ...layer, text: values[key] };
+  });
+  if (matched) return updated;
+
+  const lines = [
+    fields.holyDayName,
+    fields.title,
+    [fields.date, time, fields.venue].filter(Boolean).join(" · "),
+    fields.hymns.length ? `Virret: ${fields.hymns.join(", ")}` : undefined,
+    fields.readings.length ? `Tekstikohdat: ${fields.readings.join(", ")}` : undefined,
+    fields.description,
+  ].filter(Boolean);
+
+  return [
+    ...layers,
+    {
+      id: `service-slide-${Date.now()}`,
+      name: fields.title || "Service slide",
+      type: "text",
+      x: 120,
+      y: 120,
+      width: 1200,
+      height: 520,
+      text: lines.join("\n"),
+      style: { "font-size": "36px", "font-weight": 600, color: "#111" },
+    },
+  ];
+}
+
 export function GraphicsEditor({
   document: initialDocument,
   mode = "motion",
   assets = [],
   mediaLibrary,
+  sieveClient,
+  annoClient,
   onMediaLibraryStatusChange,
   onUploadAsset,
   backgroundRemovalUrl,
   onChange,
-}: GraphicsEditorProps) {
+}: GraphicsEditorProps & {
+  sieveClient?: EventsPanelSieveClient;
+  annoClient?: EventsPanelAnnoClient;
+}) {
   const showMotionControls = mode === "motion";
   const {
     document: rawDocument,
@@ -259,9 +321,9 @@ export function GraphicsEditor({
   );
   useEditorKeyboard(undo, redo);
   const [compositionPath, setCompositionPath] = useState<string[]>([]);
-  const [leftRailTab, setLeftRailTab] = useState<"brand" | "photos" | "elements" | "platforms" | "settings">(
-    "brand",
-  );
+  const [leftRailTab, setLeftRailTab] = useState<
+    "brand" | "photos" | "elements" | "events" | "platforms" | "settings"
+  >("brand");
   const [leftRailOpen, setLeftRailOpen] = useState(false);
   const [brandKit, setBrandKit] = useState<MediaLibraryBrandKit | null>(null);
   const [unavailableBrandFonts, setUnavailableBrandFonts] = useState<ReadonlySet<string>>(new Set());
@@ -841,6 +903,41 @@ export function GraphicsEditor({
     },
     [activeCompositionId, commands, select, setDocument],
   );
+  const upsertLayer = useCallback(
+    (layer: Layer) => {
+      setDocument(current => {
+        const exists = current.layers.some(item => item.id === layer.id);
+        return {
+          ...current,
+          layers: exists
+            ? current.layers.map(item => (item.id === layer.id ? layer : item))
+            : [...current.layers, layer],
+          compositions:
+            !exists && activeCompositionId
+              ? (current.compositions ?? []).map(composition =>
+                  composition.id === activeCompositionId
+                    ? { ...composition, layerIds: [...composition.layerIds, layer.id] }
+                    : composition,
+                )
+              : current.compositions,
+        };
+      }, true);
+      select(layer.id);
+    },
+    [activeCompositionId, select, setDocument],
+  );
+  const applyServiceFields = useCallback(
+    (fields: EventServiceFields) => {
+      setDocument(
+        current => ({
+          ...current,
+          layers: applyServiceFieldsToLayers(current.layers, fields),
+        }),
+        true,
+      );
+    },
+    [setDocument],
+  );
   const uploadAssets = useCallback(
     async (files: File[]) => {
       if (!mediaLibrary?.uploadAsset) throw new Error("This media library does not support uploads.");
@@ -1152,6 +1249,7 @@ export function GraphicsEditor({
                   ["brand", "Brand Kit"],
                   ["photos", "Photos"],
                   ["elements", "Elements"],
+                  ["events", "Events"],
                   ["platforms", "Platforms"],
                   ["settings", "Settings"],
                 ] as const
@@ -1259,6 +1357,20 @@ export function GraphicsEditor({
                     </button>
                   </div>
                 </section>
+              ) : null}
+              {leftRailTab === "events" ? (
+                <EventsPanel
+                  sieveClient={sieveClient}
+                  annoClient={annoClient}
+                  eventListLayer={
+                    selectedLayer?.type === "event-list"
+                      ? selectedLayer
+                      : document.layers.find(layer => layer.type === "event-list")
+                  }
+                  onInsertEventList={upsertLayer}
+                  onInsertMapLayer={upsertLayer}
+                  onInsertServiceFields={applyServiceFields}
+                />
               ) : null}
               {leftRailTab === "platforms" ? (
                 <div className="ge-section">

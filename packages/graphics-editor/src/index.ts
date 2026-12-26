@@ -399,3 +399,59 @@ export { ViewportSwitcher } from "./components/studio/ViewportSwitcher";
 export type { ViewportSwitcherProps } from "./components/studio/ViewportSwitcher";
 export { TemplateLockBanner } from "./components/studio/TemplateLockBanner";
 export type { TemplateLockBannerProps } from "./components/studio/TemplateLockBanner";
+export {
+  DEFAULT_EVENT_TYPOGRAPHY,
+  eventColumnCount,
+  eventColumnGap,
+  visibleEventItems,
+  formatEventDateHeading,
+  groupEventFlow,
+  eventTypographyForLayer,
+  estimateEventBlockHeight,
+  layoutEventFlow,
+  eventFlowOverflows,
+} from "./event-flow";
+export type {
+  EventTypographyRole,
+  EventTypographyStyle,
+  EventTypography,
+  EventFlowBlock,
+  EventFlowLayout,
+  EventFlowOptions,
+} from "./event-flow";
+export {
+  EventListRenderer,
+  detectEventListOverflow,
+  eventRoleStyle,
+  eventListRootStyle,
+  eventRoleTypography,
+} from "./components/canvas/renderers/EventListRenderer";
+export type {
+  EventListRendererProps,
+  EventListOverflowMetrics,
+} from "./components/canvas/renderers/EventListRenderer";
+export {
+  EventsPanel,
+  EventsPanelView,
+  monthDateRange,
+  loadEventsPanelData,
+  filterEventsPanelItems,
+  updateCuratedEvent,
+  applyChurchYearToggles,
+  curatedEventItems,
+  createEventListLayer,
+  eventServiceFields,
+  svgDataUrl,
+  createEventMapLayer,
+} from "./components/studio/EventsPanel";
+export type {
+  EventsPanelProps,
+  EventsPanelViewProps,
+  EventsPanelSieveClient,
+  EventsPanelAnnoClient,
+  ChurchYearToggles,
+  EventServiceFields,
+  EventsPanelLoadOptions,
+  EventsPanelData,
+  CuratedEvent,
+} from "./components/studio/EventsPanel";

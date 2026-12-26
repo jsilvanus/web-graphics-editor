@@ -379,7 +379,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 ### Wave 6 — Final Integration & E2E Verification Gate
 
-- [ ] **G3. Wire `EventListRenderer` & `EventsPanel` + Cross-Format E2E Parity**
+- [x] **G3. Wire `EventListRenderer` & `EventsPanel` + Cross-Format E2E Parity**
   - **Goal:** Connect P3 and P4 into `CanvasLayerContent.tsx`, `LayerProperties.tsx`, and `GraphicsEditor.tsx`; add Playwright E2E tests covering all 6 target output categories (Multi-Platform Social batch export, Church Projector multi-slide deck + PiProgram push, Internal Presentation deck PDF + Present mode, Infoscreen PNG/MP4, Multi-Page Leaflet & Poster PDF, Monthly 1-Page Newspaper PDF).
   - **Owned files:** `packages/graphics-editor/src/GraphicsEditor.tsx`, `packages/graphics-editor/src/components/canvas/CanvasLayerContent.tsx`, `packages/graphics-editor/src/components/properties/LayerProperties.tsx`, `packages/graphics-editor/src/index.ts`, `packages/graphics-editor/test-manifest.json`, `apps/demo/e2e/*`.
   - **Dependencies:** P3, P4, R4, H4.

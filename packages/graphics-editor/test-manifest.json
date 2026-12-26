@@ -95,7 +95,8 @@
             "src/components/studio/PageStrip.test.tsx",
             "src/components/studio/EventsPanel.test.tsx",
             "src/components/canvas/renderers/EventListRenderer.test.tsx",
-            "src/GraphicsEditor.g2.test.tsx"
+            "src/GraphicsEditor.g2.test.tsx",
+            "src/GraphicsEditor.g3.test.tsx"
           ]
         },
         {

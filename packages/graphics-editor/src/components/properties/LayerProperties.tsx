@@ -138,6 +138,50 @@ export const LayerProperties: FC<{
           mediaLibraryStatus={mediaLibraryStatus}
         />
       )}
+      {layer.type === "event-list" && (
+        <div className="ge-section">
+          <b>Event list</b>
+          <label>
+            Columns
+            <select
+              aria-label="Event columns"
+              value={String(layer.columns ?? 3)}
+              onChange={e => patch({ columns: Number(e.currentTarget.value) })}
+            >
+              <option value="3">3 columns</option>
+              <option value="4">4 columns</option>
+            </select>
+          </label>
+          <label>
+            Column gap (px)
+            <input
+              aria-label="Column gap"
+              type="number"
+              min={0}
+              max={200}
+              value={layer.columnGap ?? 16}
+              onChange={e => {
+                const value = Number(e.currentTarget.value);
+                if (Number.isFinite(value) && value >= 0) patch({ columnGap: value });
+              }}
+            />
+          </label>
+          <label>
+            Linked next layer ID
+            <input
+              aria-label="Linked next layer ID"
+              type="text"
+              value={layer.linkedNextLayerId ?? ""}
+              placeholder="Optional frame ID"
+              onChange={e => patch({ linkedNextLayerId: e.currentTarget.value || undefined })}
+            />
+          </label>
+          <div style={{ fontSize: 12, opacity: 0.75 }}>
+            Events: {(layer.eventItems ?? []).filter(item => !item.excluded).length} visible /{" "}
+            {(layer.eventItems ?? []).length} total
+          </div>
+        </div>
+      )}
       {showMotionControls ? (
         <AnimationProperties layer={layer} onAnimation={animation => patch({ animation })} />
       ) : null}

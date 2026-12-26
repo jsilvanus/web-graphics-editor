@@ -15,6 +15,7 @@ import { VideoLayerRenderer } from "./renderers/VideoLayerRenderer";
 import { CompositionLayerRenderer } from "./renderers/CompositionLayerRenderer";
 import { ShapeLayerRenderer } from "./renderers/ShapeLayerRenderer";
 import { TextLayerRenderer } from "./renderers/TextLayerRenderer";
+import { EventListRenderer } from "./renderers/EventListRenderer";
 import { VectorLayer } from "./VectorLayer";
 import { ThreeDViewLayer } from "./ThreeDViewLayer";
 import { GroupLayerRenderer } from "./GroupLayerRenderer";
@@ -134,5 +135,6 @@ export function CanvasLayerContent({
   }
   if (layer.type === "image") return <ImageLayerRenderer layer={layer} />;
   if (layer.type === "rectangle" || layer.type === "ellipse") return <ShapeLayerRenderer layer={layer} />;
+  if (layer.type === "event-list") return <EventListRenderer layer={layer} />;
   return null;
 }
