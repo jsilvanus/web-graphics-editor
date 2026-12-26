@@ -10,7 +10,6 @@ import {
   exportPresentationPdf,
   exportSocialPack,
   importProjectorTemplate,
-  orderedPageDocument,
   publishSissiMedia,
   pushProjectorDeck,
   renderAndUploadCurrentSlide,
@@ -46,13 +45,16 @@ function message(cause: unknown, fallback: string) {
 
 function normaliseDocument(project: DesignRecord): GraphicsDocument {
   const source = project.document;
-  return orderedPageDocument({
+  const pages = Array.isArray(source.pages) ? (source.pages as GraphicsDocument["pages"]) : undefined;
+  const sourceLayers = Array.isArray(source.layers) ? (source.layers as GraphicsDocument["layers"]) : [];
+  const document: GraphicsDocument = {
     ...(source as unknown as GraphicsDocument),
     width: typeof source.width === "number" ? source.width : 1920,
     height: typeof source.height === "number" ? source.height : 1080,
     background: typeof source.background === "string" ? source.background : "#ffffff",
-    layers: Array.isArray(source.layers) ? (source.layers as GraphicsDocument["layers"]) : [],
-  });
+    layers: pages?.[0]?.layers?.length ? pages[0].layers : sourceLayers,
+  };
+  return document;
 }
 
 function ActionStatus({ value }: { value: string }) {
@@ -149,6 +151,7 @@ function ProjectorModal({
   projectName,
   renderServiceUrl,
   token,
+  mediaLibrary,
   onClose,
 }: {
   baseUrl: string;
@@ -156,6 +159,7 @@ function ProjectorModal({
   projectName: string;
   renderServiceUrl: string;
   token: string;
+  mediaLibrary?: MediaLibrary;
   onClose: () => void;
 }) {
   const [date, setDate] = useState("");
@@ -174,6 +178,7 @@ function ProjectorModal({
         renderServiceUrl,
         document,
         token,
+        mediaLibrary,
         useDate: date || undefined,
         useRange: from && to ? { from, to } : undefined,
         onRenderProgress: (completed, total) => setStatus(`Rendered ${completed} of ${total} slides`),
@@ -197,7 +202,15 @@ function ProjectorModal({
     setBusy(true);
     setError("");
     try {
-      await importProjectorTemplate(baseUrl, renderServiceUrl, document, projectName, token);
+      await importProjectorTemplate(
+        baseUrl,
+        renderServiceUrl,
+        document,
+        projectName,
+        token,
+        undefined,
+        mediaLibrary,
+      );
       setStatus("Template imported into PiGraphics");
     } catch (cause) {
       setError(message(cause, "The template could not be imported."));
@@ -502,6 +515,8 @@ export function EditorScreen({
       const pdf = await exportPresentationPdf(
         requireService(config.renderServiceUrl, "Render service"),
         document,
+        undefined,
+        mediaLibrary,
       );
       downloadBlob(pdf, `${project?.name ?? "presentation"}.pdf`);
     } catch (cause) {
@@ -633,6 +648,7 @@ export function EditorScreen({
             projectName={project.name}
             renderServiceUrl={config.renderServiceUrl}
             token={token}
+            mediaLibrary={mediaLibrary}
             onClose={() => setModal(undefined)}
           />
         )}

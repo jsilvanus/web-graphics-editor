@@ -239,14 +239,14 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 #### Lane U — Multi-Platform Social Resize & Brand Governance (Phase 1)
 
-- [ ] **U4. `ViewportSwitcher` — Multi-Platform Social Magic Resize & Batch Target Picker**
+- [x] **U4. `ViewportSwitcher` — Multi-Platform Social Magic Resize & Batch Target Picker**
   - **Goal:** Expose `document.viewports` and `Layer.viewportOverrides` in the UI so staff can design one campaign visual (e.g., 1080×1080 IG post) and adapt it in one click to multiple social platforms (IG Portrait 4:5, Story/Reel 9:16, FB Post, FB Event, YouTube Thumbnail, LinkedIn/Web Banner, or Infoscreen 16:9) with proportional Magic Resize, per-platform tweak overrides, and a "Batch Export Selected Platforms" trigger.
   - **Owned files:** `packages/graphics-editor/src/viewport-reflow.ts`, `packages/graphics-editor/src/viewport-reflow.test.ts`, `packages/graphics-editor/src/components/studio/ViewportSwitcher.tsx`.
   - **Off-limits:** `GraphicsEditor.tsx`, `types.ts`.
   - **Dependencies:** G1.
   - **Done when:** Unit tests prove proportional reflow preserves margins, centering, and text readability across 1:1 → 4:5 → 9:16 → 16:9 without mutating the base viewport's coordinates.
 
-- [ ] **U5. Template-user lock mode (`TemplateLockBanner` & edit guard)**
+- [x] **U5. Template-user lock mode (`TemplateLockBanner` & edit guard)**
   - **Goal:** When `mode="template-fill"`, locked brand layers (logos, footers, background shapes, service-slide frames) cannot be moved/deleted/recolored; users only edit fill-in fields (including hymn/person/title fields on church projector slides) and unlocked photo slots.
   - **Owned files:** `packages/graphics-editor/src/template-lock.ts`, `packages/graphics-editor/src/template-lock.test.ts`, `packages/graphics-editor/src/components/studio/TemplateLockBanner.tsx`.
   - **Off-limits:** `GraphicsEditor.tsx`.
@@ -255,14 +255,14 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 #### Lane P — Unified Slides/Pages, Print Guides & Presentation Mode (Phases 2 & 3)
 
-- [ ] **P1. Unified multi-page / multi-slide helpers (`pages.ts`) & physical unit math (`print-units.ts`)**
+- [x] **P1. Unified multi-page / multi-slide helpers (`pages.ts`) & physical unit math (`print-units.ts`)**
   - **Goal:** Pure functions for `addPage`, `duplicatePage`, `removePage`, `reorderPages`, `updatePageNotes`, `activePageLayers`, `mmToPx(mm, dpi)`, `pxToMm(px, dpi)`, and bi-fold/tri-fold panel geometry. Works identically for print leaflets (`kind: "page"`) and projector/internal decks (`kind: "slide"`).
   - **Owned files:** `packages/graphics-editor/src/pages.ts`, `packages/graphics-editor/src/pages.test.ts`, `packages/graphics-editor/src/print-units.ts`, `packages/graphics-editor/src/print-units.test.ts`.
   - **Off-limits:** `GraphicsEditor.tsx`, `types.ts`.
   - **Dependencies:** G1.
   - **Done when:** Unit tests verify backward compatibility with single-page docs (migrating seamlessly on `addPage`) and exact A4/A5/tabloid mm↔px conversions at 300 DPI.
 
-- [ ] **P2. `PageStrip`, `PrintGuidesOverlay` & `PresentationViewer` (Internal Slideshow Mode)**
+- [x] **P2. `PageStrip`, `PrintGuidesOverlay` & `PresentationViewer` (Internal Slideshow Mode)**
   - **Goal:**
     - `PageStrip.tsx`: Bottom thumbnail strip to add, duplicate, reorder, and delete pages/slides, plus an optional speaker-notes drawer when `kind === "slide"`.
     - `PrintGuidesOverlay.tsx`: SVG canvas overlay rendering bleed frame, trim box, safe margin, and bi-fold/tri-fold lines in mm (and 16:9/4:3 projector title-safe guides when in slide mode).
@@ -274,7 +274,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 #### Lane R — Multi-Page/Slide Vector PDF Export (Phases 2 & 3)
 
-- [ ] **R2. Vector PDF export (`POST /pdf`) for print leaflets AND internal presentation decks**
+- [x] **R2. Vector PDF export (`POST /pdf`) for print leaflets AND internal presentation decks**
   - **Goal:** Add `POST /pdf` to `apps/render-service` using Playwright Chromium `page.pdf({ width, height, printBackground: true, preferCSSPageSize: true })`:
     - **Print mode (`unit: "mm"`):** Exact mm `@page` sizing, multi-page CSS page breaks, optional 3 mm bleed extension + SVG crop marks, 300 DPI image embedding.
     - **Deck mode (`unit: "px"`, e.g., 16:9 internal presentation):** Multi-slide vector PDF matching slide aspect ratio cleanly with zero bleed/crop marks.
@@ -284,7 +284,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
   - **Dependencies:** G1, R1.
   - **Done when:** Tests verify (1) a 2-page A5 print document with `bleedMm: 3` produces a valid 2-page `%PDF-` with crop marks, and (2) a 3-slide 1920×1080 internal deck produces a valid 3-page landscape `%PDF-` with embedded fonts and zero network requests.
 
-- [ ] **R3. Print-shop CMYK / PDF-X post-processing hook (optional profile)**
+- [x] **R3. Print-shop CMYK / PDF-X post-processing hook (optional profile)**
   - **Goal:** When `print.colorProfile === "cmyk"` (and `GS_PATH` / ICC profile configured), pipe the Chromium PDF through Ghostscript (`-sProcessColorModel=DeviceCMYK`, `-dPDFX`) with clear 501/error if Ghostscript is not configured.
   - **Owned files:** `apps/render-service/src/print-profile.mjs`, `apps/render-service/test/print-profile.test.mjs`, `apps/render-service/src/server.mjs`.
   - **Off-limits:** `packages/*`.
@@ -293,14 +293,14 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 #### Lane C — Print & Event/Liturgy Data Clients (Phases 3 & 4)
 
-- [ ] **C4. SiPSi (`simple-print-service`) leaflet PDF publish client**
+- [x] **C4. SiPSi (`simple-print-service`) leaflet PDF publish client**
   - **Goal:** Client for uploading generated leaflet PDFs (title, description, category) to SiPSi `/api/v1` using Tunnus auth.
   - **Owned files:** `packages/graphics-editor/src/connectors/sipsi.ts`, `packages/graphics-editor/src/connectors/sipsi.test.ts`.
   - **Off-limits:** `index.ts`.
   - **Dependencies:** G1.
   - **Done when:** Mocked `fetch` tests verify multipart PDF upload and error handling.
 
-- [ ] **C5. SiEvE (`simple-event-funnel`) + Anno API (`anno-api`) event-feed & liturgy client**
+- [x] **C5. SiEvE (`simple-event-funnel`) + Anno API (`anno-api`) event-feed & liturgy client**
   - **Goal:** Fetch monthly parish events (`GET /api/v1/events?from=&to=&source=&category=&venue=`), event map SVGs (`GET /api/v1/maps/{slug}/{date}/{zoom}.svg`), and church-year Sunday names, readings, hymns & liturgical colours (`GET /api/v1/date/:date` from Anno API) — usable both for the **monthly newspaper layout** and for pre-filling **church service projector slides**.
   - **Owned files:** `packages/graphics-editor/src/connectors/events.ts`, `packages/graphics-editor/src/connectors/events.test.ts`.
   - **Off-limits:** `index.ts`.
@@ -309,7 +309,7 @@ WAVE 6 (Final Integration & E2E Gate — 1 agent)
 
 #### Lane H — Studio Editor Shell, Multi-Platform Social & Screen Publishing (Phases 1 & 2)
 
-- [ ] **H3. `apps/studio` Editor Workspace + Multi-Platform Social Export + Projector/Signage/Deck Publish**
+- [x] **H3. `apps/studio` Editor Workspace + Multi-Platform Social Export + Projector/Signage/Deck Publish**
   - **Goal:** Wire `<GraphicsEditor />` into `apps/studio` with auto-save/manual-save, Valopankki Tunnus token pass-through, and export/publish flows:
     - **Social Media Batch Export modal:** Select target platforms (IG Square, IG Portrait, Story/Reel, FB Post/Event, YouTube Thumbnail, LinkedIn) → download labeled PNG/JPEG/MP4 ZIP pack.
     - **Church Projectors modal:** Render ordered slide PNGs and push deck to **PiGateway / PiProgram** (with task progress) or import template to **PiGraphics**.

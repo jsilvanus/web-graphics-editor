@@ -213,7 +213,7 @@ export function filterEventsByDateRange<T extends EventItem>(
 }
 
 export function groupEventsByDate<T extends EventItem>(events: readonly T[]): Record<string, T[]> {
-  const grouped: Record<string, T[]> = {};
+  const grouped: Record<string, T[]> = Object.create(null) as Record<string, T[]>;
   for (const event of [...events].sort(compareEvents)) {
     const date = eventDate(event);
     if (!date) continue;
@@ -223,7 +223,7 @@ export function groupEventsByDate<T extends EventItem>(events: readonly T[]): Re
 }
 
 export function groupEventsByCategory<T extends EventItem>(events: readonly T[]): Record<string, T[]> {
-  const grouped: Record<string, T[]> = {};
+  const grouped: Record<string, T[]> = Object.create(null) as Record<string, T[]>;
   for (const event of [...events].sort(compareEvents)) {
     const category = event.category?.trim() || "Muu";
     (grouped[category] ??= []).push(event);
@@ -234,7 +234,10 @@ export function groupEventsByCategory<T extends EventItem>(events: readonly T[])
 export function groupEventsByDateAndCategory<T extends EventItem>(
   events: readonly T[],
 ): Record<string, Record<string, T[]>> {
-  const grouped: Record<string, Record<string, T[]>> = {};
+  const grouped: Record<string, Record<string, T[]>> = Object.create(null) as Record<
+    string,
+    Record<string, T[]>
+  >;
   for (const [date, dateEvents] of Object.entries(groupEventsByDate(events))) {
     grouped[date] = groupEventsByCategory(dateEvents);
   }

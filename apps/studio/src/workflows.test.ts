@@ -1,7 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GraphicsDocument } from "@jsilvanus/graphics-editor";
 import { studioApi } from "./api";
-import { SOCIAL_TARGETS, exportSocialPack, publishSissiMedia, pushProjectorDeck } from "./workflows";
+import {
+  SOCIAL_TARGETS,
+  exportPresentationPdf,
+  exportSocialPack,
+  orderedPageDocument,
+  publishSissiMedia,
+  pushProjectorDeck,
+} from "./workflows";
 
 const document: GraphicsDocument = {
   width: 1080,
@@ -108,6 +115,7 @@ describe("Studio editor workflows", () => {
           : { taskId: "task-4", status: "completed", progress: 1 },
       );
     });
+
     const progress: string[] = [];
 
     const task = await pushProjectorDeck({
@@ -125,6 +133,87 @@ describe("Studio editor workflows", () => {
     expect(progress).toEqual(["queued", "processing", "completed"]);
     expect(requests.filter(url => url.includes("/render"))).toHaveLength(2);
     expect(requests.filter(url => url.includes("/tasks/task-4"))).toHaveLength(2);
+  });
+
+  it("refreshes the active page layers from the editor document before export", () => {
+    const current = {
+      ...document,
+      layers: [{ id: "current", type: "text" as const, x: 0, y: 0, width: 100, height: 40 }],
+      pages: [
+        {
+          id: "first",
+          name: "First",
+          layers: [{ id: "stale", type: "text" as const, x: 0, y: 0, width: 100, height: 40 }],
+        },
+      ],
+    };
+    expect(orderedPageDocument(current).pages?.[0]?.layers.map(layer => layer.id)).toEqual(["current"]);
+  });
+
+  it("embeds library images in presentation PDF documents", async () => {
+    const mediaLibrary = {
+      fetchAsset: vi.fn(async () => new Blob(["image"], { type: "image/png" })),
+    };
+    const deck: GraphicsDocument = {
+      ...document,
+      assets: [
+        {
+          id: "photo",
+          name: "Photo",
+          type: "image",
+          url: "https://library.example.test/photo",
+          metadata: { source: "media-library", mediaLibraryAssetId: "photo" },
+        },
+      ],
+      layers: [
+        {
+          id: "photo-layer",
+          type: "image",
+          x: 0,
+          y: 0,
+          width: 200,
+          height: 200,
+          assetId: "photo",
+          src: "https://library.example.test/photo",
+        },
+      ],
+    };
+    const encodeLibraryImage = vi.fn(async () => "data:image/webp;base64,aW1hZ2U=");
+    const fetcher = vi.fn(async (_url: URL | RequestInfo, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { document: GraphicsDocument };
+      expect(body.document.layers[0]?.src).toMatch(/^data:image\/webp/);
+      expect(body.document.pages?.[0]?.layers[0]?.src).toMatch(/^data:image\/webp/);
+      return new Response(new Blob(["%PDF-"], { type: "application/pdf" }));
+    });
+
+    await exportPresentationPdf(
+      "https://render.example.test",
+      deck,
+      fetcher as unknown as typeof fetch,
+      mediaLibrary as never,
+      encodeLibraryImage,
+    );
+    expect(encodeLibraryImage).toHaveBeenCalled();
+  });
+
+  it("bounds PiGateway polling when a task never completes", async () => {
+    const fetcher = vi.fn(async (url: URL | RequestInfo) =>
+      String(url).endsWith("/render")
+        ? new Response(new Blob(["png"], { type: "image/png" }))
+        : json({ taskId: "never", status: "queued" }),
+    );
+    await expect(
+      pushProjectorDeck({
+        baseUrl: "https://projector.example.test",
+        renderServiceUrl: "https://render.example.test",
+        document,
+        token: "token",
+        fetch: fetcher as unknown as typeof fetch,
+        timeoutMs: 0,
+        intervalMs: 0,
+        sleep: async () => undefined,
+      }),
+    ).rejects.toThrow("timed out");
   });
 
   it("publishes a slide to a mocked SiSSi screen with the Tunnus token", async () => {

@@ -1,5 +1,6 @@
 import {
   createBatchExportZip,
+  embedLibraryImages,
   getPiGatewayTaskStatus,
   importPiGraphicsTemplate,
   pushSlidesToPiGateway,
@@ -11,6 +12,7 @@ import {
 import type {
   BatchExportItem,
   GraphicsDocument,
+  LibraryImageEncoder,
   MediaLibrary,
   PiGatewayTask,
   RasterExportFormat,
@@ -44,6 +46,7 @@ export const SOCIAL_TARGETS: SocialTarget[] = [
 export interface RenderDependencies {
   fetch?: typeof fetch;
   mediaLibrary?: MediaLibrary;
+  encodeLibraryImage?: LibraryImageEncoder;
 }
 
 export { createBatchExportZip };
@@ -63,7 +66,7 @@ export function orderedPageDocument(document: GraphicsDocument): GraphicsDocumen
         ...page,
         id: page.id || `page-${index + 1}`,
         name: page.name || `Page ${index + 1}`,
-        layers: page.layers ?? [],
+        layers: index === 0 ? document.layers : (page.layers ?? []),
       }))
     : [
         {
@@ -170,6 +173,7 @@ export async function exportSocialPack(
     {
       fetch: options.fetch,
       mediaLibrary: options.mediaLibrary,
+      encodeLibraryImage: options.encodeLibraryImage,
       onProgress: progress => options.onProgress?.(progress.completed, progress.total),
     },
   );
@@ -205,10 +209,13 @@ export async function pushProjectorDeck({
   renderServiceUrl,
   document,
   token,
+  mediaLibrary,
+  encodeLibraryImage,
   useDate,
   useRange,
   fetch: fetcher = globalThis.fetch,
   intervalMs = 1_000,
+  timeoutMs = 300_000,
   onRenderProgress,
   onTaskProgress,
   sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
@@ -217,16 +224,21 @@ export async function pushProjectorDeck({
   renderServiceUrl: string;
   document: GraphicsDocument;
   token: string;
+  mediaLibrary?: MediaLibrary;
+  encodeLibraryImage?: LibraryImageEncoder;
   useDate?: string;
   useRange?: { from: string; to: string };
   fetch?: typeof fetch;
   intervalMs?: number;
+  timeoutMs?: number;
   onRenderProgress?: (completed: number, total: number) => void;
   onTaskProgress?: (task: PiGatewayTask) => void;
   sleep?: (milliseconds: number) => Promise<void>;
 }) {
   const items = await renderPageItems(renderServiceUrl, document, {
     fetch: fetcher,
+    mediaLibrary,
+    encodeLibraryImage,
     onProgress: onRenderProgress,
   });
   const slides = items.map(item => ({
@@ -242,10 +254,14 @@ export async function pushProjectorDeck({
   onTaskProgress?.(task);
   const taskId = task.taskId ?? task.id;
   if (!taskId) throw new Error("PiGateway did not return a task ID.");
+  const startedAt = Date.now();
   for (;;) {
     const state = terminal(task);
     if (state.success) return task;
     if (state.failure) throw new Error(task.error ?? task.message ?? `PiGateway task ${task.status}`);
+    if (Date.now() - startedAt >= timeoutMs) {
+      throw new Error(`PiGateway task ${taskId} timed out with status "${task.status}".`);
+    }
     await sleep(intervalMs);
     task = await getPiGatewayTaskStatus(baseUrl, taskId, { accessToken: token, fetch: fetcher });
     onTaskProgress?.(task);
@@ -266,9 +282,15 @@ export async function importProjectorTemplate(
   name: string,
   token: string,
   fetcher: typeof fetch = globalThis.fetch,
+  mediaLibrary?: MediaLibrary,
+  encodeLibraryImage?: LibraryImageEncoder,
 ) {
   const ordered = orderedPageDocument(document);
-  const [item] = await renderPageItems(renderServiceUrl, ordered, { fetch: fetcher });
+  const [item] = await renderPageItems(renderServiceUrl, ordered, {
+    fetch: fetcher,
+    mediaLibrary,
+    encodeLibraryImage,
+  });
   if (!item) throw new Error("The projector document has no slides.");
   const page = ordered.pages?.[0];
   const importDocument: GraphicsDocument = page
@@ -281,9 +303,13 @@ export async function importProjectorTemplate(
         pages: undefined,
       }
     : ordered;
+  const embeddedImportDocument = await embedLibraryImages(importDocument, {
+    mediaLibrary,
+    encodeLibraryImage,
+  });
   return importPiGraphicsTemplate(
     baseUrl,
-    importDocument,
+    embeddedImportDocument,
     { name, backgroundDataUrl: await blobDataUrl(item.blob) },
     { accessToken: token, fetch: fetcher },
   );
@@ -293,12 +319,24 @@ export async function exportPresentationPdf(
   renderServiceUrl: string,
   document: GraphicsDocument,
   fetcher: typeof fetch = globalThis.fetch,
+  mediaLibrary?: MediaLibrary,
+  encodeLibraryImage?: LibraryImageEncoder,
 ) {
   const base = new URL(renderServiceUrl);
+  const ordered = orderedPageDocument(document);
+  const embedded = await embedLibraryImages(ordered, { mediaLibrary, encodeLibraryImage });
+  const pages = [];
+  for (const page of ordered.pages ?? []) {
+    const pageDocument = await embedLibraryImages(
+      { ...ordered, pages: undefined, layers: page.layers },
+      { mediaLibrary, encodeLibraryImage },
+    );
+    pages.push({ ...page, layers: pageDocument.layers });
+  }
   const response = await fetcher(new URL("pdf", base.href.endsWith("/") ? base.href : `${base.href}/`), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ document: orderedPageDocument(document) }),
+    body: JSON.stringify({ document: { ...embedded, pages } }),
   });
   if (!response.ok) {
     const failure = await response.json().catch(() => ({ error: "PDF export failed" }));

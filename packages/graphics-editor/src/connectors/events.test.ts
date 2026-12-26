@@ -180,4 +180,13 @@ describe("SiEvE and Anno connectors", () => {
       ),
     ).rejects.toThrow("read-only token");
   });
+
+  it("safely groups prototype-like dates and categories", () => {
+    const grouped = groupEventsByCategory([
+      { id: "one", title: "One", date: "2026-12-27", category: "__proto__" },
+      { id: "two", title: "Two", date: "constructor", category: "constructor" },
+    ]);
+    expect(grouped["__proto__"]?.[0]?.id).toBe("one");
+    expect(grouped["constructor"]?.[0]?.id).toBe("two");
+  });
 });
