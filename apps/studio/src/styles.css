@@ -1622,3 +1622,35 @@ dialog.studio-native-dialog::backdrop {
   gap: 4px;
   font-size: 12px;
 }
+
+.actor-pseudonym-chip {
+  position: relative;
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: #e3efe9;
+  color: #0d5c46;
+  font-weight: 600;
+  cursor: help;
+}
+
+.actor-pseudonym-tooltip {
+  display: none;
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 4px);
+  z-index: 20;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #142b23;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.actor-pseudonym-chip:hover .actor-pseudonym-tooltip,
+.actor-pseudonym-chip:focus-visible .actor-pseudonym-tooltip {
+  display: block;
+}

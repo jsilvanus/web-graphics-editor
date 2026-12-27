@@ -21,6 +21,52 @@ import type {
 } from "./types";
 
 const PROVIDER_ORDER: AiProviderId[] = ["openai", "copilot", "claude", "local"];
+const PSEUDONYM_RE = /\b(Contributor [A-F0-9]{4}|human-[a-f0-9]{12})\b/g;
+
+function extractPseudonymKeys(text: string): string[] {
+  const matches = text.match(PSEUDONYM_RE);
+  return matches ? [...new Set(matches)] : [];
+}
+
+function AssistantMessageText({
+  content,
+  resolvedActors,
+}: {
+  content: string;
+  resolvedActors: Record<string, { actorId: string; pseudonym: string; displayName: string }>;
+}) {
+  const parts = content.split(PSEUDONYM_RE);
+  if (parts.length === 1) {
+    return <p className="ai-message-text">{content}</p>;
+  }
+  return (
+    <p className="ai-message-text">
+      {parts.map((part, index) => {
+        const resolved = resolvedActors[part];
+        if (!resolved && !/^(Contributor [A-F0-9]{4}|human-[a-f0-9]{12})$/.test(part)) {
+          return <span key={index}>{part}</span>;
+        }
+        const label = resolved?.displayName || "Authenticated contributor (hover to resolve)";
+        return (
+          <span
+            className="actor-pseudonym-chip"
+            data-resolved-name={resolved?.displayName || ""}
+            key={index}
+            tabIndex={0}
+            title={`${resolved ? resolved.displayName : part} (${resolved?.actorId || part})`}
+          >
+            {part}
+            {resolved?.displayName && (
+              <span className="actor-pseudonym-tooltip" role="tooltip">
+                {label}
+              </span>
+            )}
+          </span>
+        );
+      })}
+    </p>
+  );
+}
 
 const QUICK_PROMPTS = [
   "Inspect the current document layers and layout",
@@ -390,6 +436,9 @@ export function AiChatPanel({
   const [selectedProvider, setSelectedProvider] = useState<AiProviderId>("openai");
   const [selectedModel, setSelectedModel] = useState("");
   const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [resolvedActors, setResolvedActors] = useState<
+    Record<string, { actorId: string; pseudonym: string; displayName: string }>
+  >({});
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -426,6 +475,29 @@ export function AiChatPanel({
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [turns, busy]);
+
+  useEffect(() => {
+    const keys = new Set<string>();
+    for (const turn of turns) {
+      if (turn.role !== "assistant") continue;
+      for (const key of extractPseudonymKeys(turn.content)) {
+        if (!resolvedActors[key]) keys.add(key);
+      }
+    }
+    if (keys.size === 0) return;
+    let cancelled = false;
+    studioApi
+      .resolveActors([...keys])
+      .then(map => {
+        if (!cancelled && map && Object.keys(map).length > 0) {
+          setResolvedActors(prev => ({ ...prev, ...map }));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [turns, resolvedActors]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -755,7 +827,11 @@ export function AiChatPanel({
                     </span>
                   )}
                 </header>
-                <p className="ai-message-text">{turn.content}</p>
+                {turn.role === "assistant" ? (
+                  <AssistantMessageText content={turn.content} resolvedActors={resolvedActors} />
+                ) : (
+                  <p className="ai-message-text">{turn.content}</p>
+                )}
                 {turn.toolCalls && turn.toolCalls.length > 0 && (
                   <details className="ai-tool-calls">
                     <summary>MCP tools used ({turn.toolCalls.length})</summary>

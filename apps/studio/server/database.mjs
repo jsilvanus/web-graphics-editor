@@ -290,8 +290,10 @@ export class StudioDatabase {
         tunnus_user_id TEXT PRIMARY KEY,
         actor_id TEXT NOT NULL UNIQUE,
         pseudonym TEXT NOT NULL,
+        display_name TEXT,
         created_at TIMESTAMPTZ NOT NULL
       );
+      ALTER TABLE actor_identity_map ADD COLUMN IF NOT EXISTS display_name TEXT;
       CREATE TABLE IF NOT EXISTS project_collaborators (
         project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
         user_id TEXT NOT NULL,
@@ -459,11 +461,18 @@ export class StudioDatabase {
     await this.ready;
     const user = normalizeUser(userOrId);
     const key = user.id || "anonymous";
+    const displayName = user.name || user.email || null;
     const existing = await this.client.query(
-      "SELECT actor_id, pseudonym FROM actor_identity_map WHERE tunnus_user_id = $1",
+      "SELECT actor_id, pseudonym, display_name FROM actor_identity_map WHERE tunnus_user_id = $1",
       [key],
     );
     if (existing.rows[0]) {
+      if (displayName && existing.rows[0].display_name !== displayName) {
+        await this.client.query(
+          "UPDATE actor_identity_map SET display_name = $2 WHERE tunnus_user_id = $1",
+          [key, displayName],
+        );
+      }
       return {
         actorId: existing.rows[0].actor_id,
         pseudonym: existing.rows[0].pseudonym,
@@ -473,10 +482,10 @@ export class StudioDatabase {
     const actorId = `human-${raw}`;
     const pseudonym = `Contributor ${raw.slice(0, 4).toUpperCase()}`;
     await this.client.query(
-      `INSERT INTO actor_identity_map (tunnus_user_id, actor_id, pseudonym, created_at)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO actor_identity_map (tunnus_user_id, actor_id, pseudonym, display_name, created_at)
+       VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (tunnus_user_id) DO NOTHING`,
-      [key, actorId, pseudonym, now()],
+      [key, actorId, pseudonym, displayName, now()],
     );
     const resolved = await this.client.query(
       "SELECT actor_id, pseudonym FROM actor_identity_map WHERE tunnus_user_id = $1",
@@ -486,6 +495,28 @@ export class StudioDatabase {
       actorId: resolved.rows[0]?.actor_id || actorId,
       pseudonym: resolved.rows[0]?.pseudonym || pseudonym,
     };
+  }
+
+  async resolveActorDisplayNames(keys = []) {
+    await this.ready;
+    const cleaned = [...new Set(keys.map(k => String(k || "").trim()).filter(Boolean))];
+    if (cleaned.length === 0) return {};
+    const result = await this.client.query(
+      `SELECT actor_id, pseudonym, display_name FROM actor_identity_map
+       WHERE actor_id = ANY($1::text[]) OR pseudonym = ANY($1::text[])`,
+      [cleaned],
+    );
+    const map = {};
+    for (const row of result.rows) {
+      const entry = {
+        actorId: row.actor_id,
+        pseudonym: row.pseudonym,
+        displayName: row.display_name || row.pseudonym,
+      };
+      map[row.actor_id] = entry;
+      map[row.pseudonym] = entry;
+    }
+    return map;
   }
 
   async createProject(ownerId, input, options = {}) {

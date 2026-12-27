@@ -124,6 +124,18 @@ export const MCP_TOOL_DEFINITIONS = [
     },
   },
   {
+    name: "get_provenance",
+    description:
+      "Inspect edit provenance (human vs AI layers, review status, and opaque contributor pseudonyms with resolveUrl links for authenticated Studio users). Never exposes real user IDs or names.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string", description: "Optional project ID. Defaults to the active project." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "list_templates",
     description:
       "List available parish graphics templates (such as Infoscreen 16:9, A4 Poster, Monthly Newspaper, Social Campaign, Church Service Deck).",
@@ -930,6 +942,57 @@ export function createStudioMcpExecutor({
             revision: project.revision,
             redactedPiiLayerCount,
             document: redactedDocument,
+          });
+        }
+
+        case "get_provenance": {
+          const project = await resolveProject(args.projectId, "viewer");
+          const rows = await database.listLayerProvenance(project.id);
+          const summarized = summarizeProjectProvenance({
+            document: project.document,
+            rows,
+            actors: project.actors ?? { actors: {} },
+          });
+          const publicBase = (config.publicUrl || "").replace(/\/$/, "");
+          const actorsWithLinks = Object.fromEntries(
+            Object.entries(summarized.actors?.actors ?? {}).map(([id, entry]) => [
+              id,
+              {
+                type: entry.type,
+                pseudonym: entry.pseudonym,
+                ...(entry.provider ? { provider: entry.provider } : {}),
+                ...(entry.model ? { model: entry.model } : {}),
+                ...(entry.type === "human"
+                  ? {
+                      resolveUrl: publicBase
+                        ? `${publicBase}/actors/${encodeURIComponent(id)}`
+                        : `/actors/${encodeURIComponent(id)}`,
+                    }
+                  : {}),
+              },
+            ]),
+          );
+          return asToolResult({
+            projectId: project.id,
+            summary: summarized.summary,
+            actors: actorsWithLinks,
+            layers: summarized.layers.map(l => ({
+              layerId: l.layerId,
+              layerType: l.layerType,
+              aiOrigin: l.summary.aiOrigin,
+              reviewStatus: l.summary.reviewStatus,
+              events: l.events.map(ev => ({
+                eventType: ev.eventType,
+                actorId: ev.actorId,
+                pseudonym: actorsWithLinks[ev.actorId]?.pseudonym || ev.actorId,
+                ...(actorsWithLinks[ev.actorId]?.resolveUrl
+                  ? { resolveUrl: actorsWithLinks[ev.actorId].resolveUrl }
+                  : {}),
+                aiProvider: ev.aiProvider,
+                aiModel: ev.aiModel,
+                createdAt: ev.createdAt,
+              })),
+            })),
           });
         }
 

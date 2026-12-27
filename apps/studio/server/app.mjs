@@ -1065,6 +1065,43 @@ export function buildApp({
     };
   });
 
+  // --- Authenticated Actor Resolution (Human-only, never exposed to MCP/AI) ---
+
+  app.get("/api/actors/resolve", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const raw = typeof request.query?.keys === "string" ? request.query.keys : "";
+    const keys = raw
+      .split(",")
+      .map(s => s.trim())
+      .filter(Boolean);
+    const actors = await database.resolveActorDisplayNames(keys);
+    return { actors };
+  });
+
+  app.get("/actors/:actorId", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const key = String(request.params.actorId || "").trim();
+    const resolved = await database.resolveActorDisplayNames([key]);
+    const entry = resolved[key];
+    if (!entry) {
+      return reply.code(404).type("text/html").send("<!doctype html><html><body><p>Contributor not found.</p></body></html>");
+    }
+    const esc = v =>
+      String(v).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+    return reply
+      .type("text/html; charset=utf-8")
+      .send(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(entry.pseudonym)}</title></head>` +
+          `<body style="font-family:system-ui,sans-serif;max-width:480px;margin:48px auto;padding:24px;border:1px solid #d7e2dd;border-radius:12px;">` +
+          `<h1 style="margin:0 0 8px;font-size:20px;">${esc(entry.displayName)}</h1>` +
+          `<p style="margin:0 0 6px;color:#475569;">Pseudonym: <strong>${esc(entry.pseudonym)}</strong></p>` +
+          `<p style="margin:0;color:#64748b;font-size:13px;">Opaque Actor ID: <code>${esc(entry.actorId)}</code></p>` +
+          `</body></html>`,
+      );
+  });
+
   // --- Folders ---
 
   app.get("/api/folders", async (request, reply) => {

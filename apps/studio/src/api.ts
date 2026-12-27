@@ -248,5 +248,16 @@ export const studioApi = {
         body: JSON.stringify(input),
       },
     ),
+  resolveActors: (keys: string[]) => {
+    const cleaned = keys.map(k => k.trim()).filter(Boolean);
+    if (cleaned.length === 0) {
+      return Promise.resolve(
+        {} as Record<string, { actorId: string; pseudonym: string; displayName: string }>,
+      );
+    }
+    return request<{
+      actors: Record<string, { actorId: string; pseudonym: string; displayName: string }>;
+    }>(`/api/actors/resolve?keys=${encodeURIComponent(cleaned.join(","))}`).then(res => res.actors);
+  },
   logout: () => request<{ redirectTo: string }>("/auth/logout", { method: "POST" }),
 };

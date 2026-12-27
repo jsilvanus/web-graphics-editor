@@ -18,6 +18,21 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
     },
   },
   {
+    name: "get_provenance",
+    description:
+      "Inspect edit provenance (human vs AI layers, review status, and opaque contributor pseudonyms with resolveUrl links for authenticated Studio users). Never exposes real user IDs or names.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: {
+          type: "string",
+          description: "Optional project ID. Defaults to the active project.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "list_templates",
     description:
       "List available parish graphics templates (such as Infoscreen 16:9, A4 Poster, Monthly Newspaper, Social Campaign, Church Service Deck).",

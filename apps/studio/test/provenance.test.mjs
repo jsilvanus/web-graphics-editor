@@ -162,6 +162,41 @@ test("provenance tracks human edits, AI/MCP edits, review accept/reject+revert, 
     assert.equal(rejectRes.statusCode, 200);
     assert.equal(rejectRes.json().project.document.layers.some(l => l.id === "ai-title"), false);
     assert.equal(rejectRes.json().summary.aiContentPercentage, 0);
+
+    // 8. MCP get_provenance returns opaque pseudonyms + resolveUrl links without leaking Tunnus ID or real name
+    const mcpProvRes = await app.inject({
+      method: "POST",
+      url: "/api/mcp",
+      headers: { "x-project-id": project.id },
+      payload: {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "get_provenance", arguments: {} },
+      },
+    });
+    assert.equal(mcpProvRes.statusCode, 200);
+    const mcpProvText = mcpProvRes.json().result.content[0].text;
+    assert.equal(mcpProvText.includes("user-owner"), false);
+    assert.equal(mcpProvText.includes("Owner User"), false);
+    const mcpProv = mcpProvRes.json().result.structuredContent;
+    const opaqueId = bgLayer.events[0].actorId;
+    assert.ok(mcpProv.actors[opaqueId].resolveUrl.endsWith(`/actors/${opaqueId}`));
+
+    // 9. Logged-in Studio user can resolve pseudonym via /api/actors/resolve and /actors/:actorId
+    const resolveRes = await app.inject({
+      method: "GET",
+      url: `/api/actors/resolve?keys=${encodeURIComponent(opaqueId)}`,
+    });
+    assert.equal(resolveRes.statusCode, 200);
+    assert.equal(resolveRes.json().actors[opaqueId].displayName, "Owner User");
+
+    const actorPageRes = await app.inject({
+      method: "GET",
+      url: `/actors/${opaqueId}`,
+    });
+    assert.equal(actorPageRes.statusCode, 200);
+    assert.ok(actorPageRes.body.includes("Owner User"));
   } finally {
     await app.close();
     await database.close();
