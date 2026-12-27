@@ -286,6 +286,12 @@ export class StudioDatabase {
       );
       CREATE INDEX IF NOT EXISTS idx_layer_provenance_project_time ON layer_provenance(project_id, created_at ASC);
       CREATE INDEX IF NOT EXISTS idx_layer_provenance_project_layer ON layer_provenance(project_id, layer_id, created_at ASC);
+      CREATE TABLE IF NOT EXISTS actor_identity_map (
+        tunnus_user_id TEXT PRIMARY KEY,
+        actor_id TEXT NOT NULL UNIQUE,
+        pseudonym TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS project_collaborators (
         project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
         user_id TEXT NOT NULL,
@@ -449,9 +455,43 @@ export class StudioDatabase {
     return access?.project;
   }
 
+  async resolveOpaqueActor(userOrId) {
+    await this.ready;
+    const user = normalizeUser(userOrId);
+    const key = user.id || "anonymous";
+    const existing = await this.client.query(
+      "SELECT actor_id, pseudonym FROM actor_identity_map WHERE tunnus_user_id = $1",
+      [key],
+    );
+    if (existing.rows[0]) {
+      return {
+        actorId: existing.rows[0].actor_id,
+        pseudonym: existing.rows[0].pseudonym,
+      };
+    }
+    const raw = randomUUID().replace(/-/g, "").slice(0, 12);
+    const actorId = `human-${raw}`;
+    const pseudonym = `Contributor ${raw.slice(0, 4).toUpperCase()}`;
+    await this.client.query(
+      `INSERT INTO actor_identity_map (tunnus_user_id, actor_id, pseudonym, created_at)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (tunnus_user_id) DO NOTHING`,
+      [key, actorId, pseudonym, now()],
+    );
+    const resolved = await this.client.query(
+      "SELECT actor_id, pseudonym FROM actor_identity_map WHERE tunnus_user_id = $1",
+      [key],
+    );
+    return {
+      actorId: resolved.rows[0]?.actor_id || actorId,
+      pseudonym: resolved.rows[0]?.pseudonym || pseudonym,
+    };
+  }
+
   async createProject(ownerId, input, options = {}) {
     await this.ready;
     const user = normalizeUser(ownerId);
+    const opaque = await this.resolveOpaqueActor(user);
     const id = randomUUID();
     const timestamp = now();
     const initialHistory = input.history ?? {
@@ -459,12 +499,12 @@ export class StudioDatabase {
       checkpoints: [{ id: "checkpoint-0", timestamp: Date.now(), operationIndex: 0, document: input.document }],
     };
     const ctx = options.provenanceContext ?? {};
-    const actorId = ctx.actorId || `human:${user.id}`;
+    const actorType = ctx.actorType || "human";
+    const actorId = ctx.actorId || opaque.actorId;
     const initialActors = upsertActorEntry(input.actors, {
       actorId,
-      type: ctx.actorType || "human",
-      userId: user.id,
-      pseudonym: ctx.pseudonym || user.name || user.id,
+      type: actorType,
+      pseudonym: actorType === "ai" ? ctx.pseudonym : opaque.pseudonym,
       source: ctx.source || "web",
       provider: ctx.aiProvider,
       model: ctx.aiModel,
@@ -491,8 +531,8 @@ export class StudioDatabase {
     );
     const events = diffLayerProvenanceEvents(null, input.document, {
       actorId,
-      actorType: ctx.actorType || "human",
-      userId: user.id,
+      actorType,
+      userId: null,
       createEventType: options.initialEventType || ctx.createEventType || "human-created",
       source: ctx.source || (options.initialEventType === "template-fill" ? "template" : "user"),
       device: ctx.device || "web",
@@ -528,9 +568,10 @@ export class StudioDatabase {
     const nextDocument = patch.document ?? current.document;
     const nextThumbnailUrl = patch.thumbnailUrl === undefined ? current.thumbnailUrl : patch.thumbnailUrl;
 
+    const opaque = await this.resolveOpaqueActor(user);
     const ctx = options.provenanceContext ?? {};
-    const actorId = ctx.actorId || `human:${user.id}`;
     const actorType = ctx.actorType || "human";
+    const actorId = ctx.actorId || opaque.actorId;
     let nextActors = current.actors ?? { actors: {} };
     if (patch.actors?.actors) {
       nextActors = { actors: { ...nextActors.actors, ...patch.actors.actors } };
@@ -538,8 +579,7 @@ export class StudioDatabase {
     nextActors = upsertActorEntry(nextActors, {
       actorId,
       type: actorType,
-      userId: user.id,
-      pseudonym: ctx.pseudonym || user.name || user.id,
+      pseudonym: actorType === "ai" ? ctx.pseudonym : opaque.pseudonym,
       source: ctx.source || (actorType === "ai" ? "mcp" : "web"),
       provider: ctx.aiProvider,
       model: ctx.aiModel,
@@ -667,7 +707,7 @@ export class StudioDatabase {
         ...ctx,
         actorId,
         actorType,
-        userId: user.id,
+        userId: null,
         historyEntryId: generatedEntryId,
       });
       if (provEvents.length > 0) {
@@ -936,7 +976,6 @@ export class StudioDatabase {
         {
           shareToken,
           provenanceContext: {
-            actorId: `human:${user.id}`,
             actorType: "human",
             source: "user",
             device: "web",
@@ -947,6 +986,7 @@ export class StudioDatabase {
       contentHash = priorLayer ? hashLayerContent(priorLayer) : await this.getLatestLayerHash(projectId, layerId);
     }
 
+    const opaqueReviewer = await this.resolveOpaqueActor(user);
     const reviewTimestamp = now();
     const [reviewEvent] = await this.recordLayerProvenance(projectId, [
       {
@@ -955,11 +995,11 @@ export class StudioDatabase {
         source: "user",
         contentHash: contentHash || hashLayerContent({ id: layerId }),
         previousHash: await this.getLatestLayerHash(projectId, layerId),
-        actorId: `human:${user.id}`,
-        userId: user.id,
+        actorId: opaqueReviewer.actorId,
+        userId: null,
         device: "web",
-        reviewedBy: user.id,
-        reviewedByName: user.name,
+        reviewedBy: opaqueReviewer.actorId,
+        reviewedByName: opaqueReviewer.pseudonym,
         reviewedAt: reviewTimestamp,
         description: decision === "accept" ? "Accepted AI edit" : reverted ? "Rejected and reverted AI edit" : "Rejected AI edit",
         metadata: { note: note || null, reverted },

@@ -1337,7 +1337,12 @@ export function EditorScreen({
               key={`${project.id}-${editorSyncNonce}`}
               actor={
                 currentUser
-                  ? { type: "human", userId: currentUser.id, name: currentUser.name, source: "tunnus" }
+                  ? {
+                      type: "human",
+                      userId: currentUser.actorId || "anonymous",
+                      name: currentUser.actorPseudonym || "Contributor",
+                      source: "wegra",
+                    }
                   : undefined
               }
               document={document}

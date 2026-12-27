@@ -121,6 +121,13 @@ test("provenance tracks human edits, AI/MCP edits, review accept/reject+revert, 
     assert.equal(bgLayer.events.length, 2);
     assert.equal(bgLayer.events[1].previousHash, bgLayer.events[0].contentHash);
     assert.equal(bgLayer.summary.hashChainValid, true);
+    assert.match(bgLayer.events[0].actorId, /^human-[a-f0-9]+$/);
+    assert.equal(bgLayer.events[0].actorId, bgLayer.events[1].actorId);
+
+    // Ensure raw Tunnus ID and real name are never stored in provenance/actors/history/manifest
+    const serializedProv = JSON.stringify(prov);
+    assert.equal(serializedProv.includes("user-owner"), false);
+    assert.equal(serializedProv.includes("Owner User"), false);
 
     // 5. Viewer cannot review
     await app.inject({

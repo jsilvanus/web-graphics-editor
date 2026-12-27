@@ -225,8 +225,12 @@ export function buildApp({
     if (!session) {
       return { user: null };
     }
+    const opaque = database ? await database.resolveOpaqueActor(session.user) : undefined;
     return {
-      user: session.user,
+      user: {
+        ...session.user,
+        ...(opaque ? { actorId: opaque.actorId, actorPseudonym: opaque.pseudonym } : {}),
+      },
       tokenBridge: session.tokens
         ? {
             accessToken: session.tokens.accessToken,
@@ -449,7 +453,6 @@ export function buildApp({
       shareToken: shareTokenFromRequest(request),
       autoSnapshot: body.document !== undefined,
       provenanceContext: {
-        actorId: `human:${session.user.id}`,
         actorType: "human",
         source: "user",
         device: "web",

@@ -24,6 +24,8 @@ export interface StudioUser {
   id: string;
   name: string;
   email?: string;
+  actorId?: string;
+  actorPseudonym?: string;
 }
 
 export interface MeResponse {
