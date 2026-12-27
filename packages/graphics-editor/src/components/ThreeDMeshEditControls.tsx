@@ -1,21 +1,32 @@
 import { useEffect, useState } from "react";
+import type { Graphics3DMesh } from "../types";
+import { inspectGraphicsMeshHealth } from "../mesh/validate";
 import type { MeshEditMode, ThreeDMeshEditController } from "./ThreeDMeshEditOverlay";
 
 export interface ThreeDMeshEditControlsProps {
   mode: MeshEditMode;
   controller: ThreeDMeshEditController | null;
+  mesh?: Graphics3DMesh;
   disabled?: boolean;
 }
 
-export function ThreeDMeshEditControls({ mode, controller, disabled = false }: ThreeDMeshEditControlsProps) {
+export function ThreeDMeshEditControls({
+  mode,
+  controller,
+  mesh,
+  disabled = false,
+}: ThreeDMeshEditControlsProps) {
   const [distance, setDistance] = useState(0.5);
+  const [bevelAmount, setBevelAmount] = useState(0.2);
+  const [insetAmount, setInsetAmount] = useState(0.2);
   const [weldTolerance, setWeldTolerance] = useState(0.05);
   const [, refreshHistory] = useState(0);
   useEffect(() => controller?.subscribeHistory(() => refreshHistory(value => value + 1)), [controller]);
   if (mode === "object") return null;
 
-  const canUndo = controller?.canUndo() ?? false;
-  const canRedo = controller?.canRedo() ?? false;
+  const selectionPivot = controller?.getSelectionPivot() ?? null;
+  const health = mesh ? inspectGraphicsMeshHealth(mesh) : null;
+  const issueCount = health ? health.manifoldEdges + health.windingEdges + health.degenerateFaces : 0;
 
   return (
     <div
@@ -33,24 +44,28 @@ export function ThreeDMeshEditControls({ mode, controller, disabled = false }: T
         borderRadius: 6,
       }}
     >
-      <button
-        disabled={disabled || !controller || !canUndo}
-        onClick={() => controller?.undo()}
-        title="Undo (Ctrl/Cmd+Z)"
-      >
-        Undo
-      </button>
-      <button
-        disabled={disabled || !controller || !canRedo}
-        onClick={() => controller?.redo()}
-        title="Redo (Ctrl/Cmd+Shift+Z)"
-      >
-        Redo
+      {health && (
+        <span
+          title={
+            health.valid
+              ? `${health.boundaryEdges} boundary edges`
+              : `${health.manifoldEdges} non-manifold, ${health.windingEdges} winding, ${health.degenerateFaces} degenerate`
+          }
+          style={{ fontSize: 12, color: health.valid ? "#8fdaa2" : "#ff9b87" }}
+        >
+          {health.valid ? "Healthy" : `${issueCount} issues`}
+        </span>
+      )}
+      <button disabled={disabled || !controller || !health} onClick={() => controller?.recalculateNormals()}>
+        Fix normals
       </button>
       {mode === "vertices" && (
         <>
           <span style={{ fontSize: 12 }}>Vertex</span>
-          <button disabled={disabled || !controller} onClick={() => controller?.addVertex([0, 0, 0])}>
+          <button
+            disabled={disabled || !controller}
+            onClick={() => controller?.addVertex(selectionPivot ?? [0, 0, 0])}
+          >
             Add
           </button>
           <button
@@ -60,6 +75,31 @@ export function ThreeDMeshEditControls({ mode, controller, disabled = false }: T
           >
             Add Face
           </button>
+          <button disabled={disabled || !controller} onClick={() => controller?.setFaceAction("translate")}>
+            Move
+          </button>
+          <button disabled={disabled || !controller} onClick={() => controller?.setFaceAction("scale")}>
+            Scale
+          </button>
+          {(["X", "Y", "Z"] as const).map((axis, index) => (
+            <label key={axis} style={{ fontSize: 12 }}>
+              {axis}{" "}
+              <input
+                aria-label={`Vertex ${axis} position`}
+                type="number"
+                step="0.1"
+                disabled={!selectionPivot}
+                value={selectionPivot?.[index] ?? 0}
+                onChange={event => {
+                  if (!selectionPivot) return;
+                  const next = [...selectionPivot] as [number, number, number];
+                  next[index] = Number(event.target.value);
+                  controller?.setSelectedVertexPosition(next);
+                }}
+                style={{ width: 58 }}
+              />
+            </label>
+          ))}
           <button
             disabled={disabled || !controller}
             onClick={() => controller?.moveSelectedVertices([0, distance, 0])}
@@ -103,9 +143,32 @@ export function ThreeDMeshEditControls({ mode, controller, disabled = false }: T
       {mode === "edges" && (
         <>
           <span style={{ fontSize: 12 }}>Edge</span>
-          <span style={{ fontSize: 12 }}>Drag gizmo for amount</span>
+          <button disabled={disabled || !controller} onClick={() => controller?.setFaceAction("translate")}>
+            Move
+          </button>
+          <button disabled={disabled || !controller} onClick={() => controller?.setFaceAction("scale")}>
+            Scale
+          </button>
           <button disabled={disabled || !controller} onClick={() => controller?.setFaceAction("bevel")}>
             Bevel
+          </button>
+          <label style={{ fontSize: 12 }}>
+            Amount{" "}
+            <input
+              aria-label="Bevel amount"
+              type="number"
+              min="0"
+              step="0.05"
+              value={bevelAmount}
+              onChange={event => setBevelAmount(Number(event.target.value) || 0)}
+              style={{ width: 64 }}
+            />
+          </label>
+          <button
+            disabled={disabled || !controller}
+            onClick={() => controller?.bevelSelectedEdges(bevelAmount)}
+          >
+            Apply bevel
           </button>
           <button disabled={disabled || !controller} onClick={() => controller?.selectEdgeLoop()}>
             Loop
@@ -149,6 +212,24 @@ export function ThreeDMeshEditControls({ mode, controller, disabled = false }: T
           </button>
           <button disabled={disabled || !controller} onClick={() => controller?.setFaceAction("inset")}>
             Inset
+          </button>
+          <label style={{ fontSize: 12 }}>
+            Inset{" "}
+            <input
+              aria-label="Inset amount"
+              type="number"
+              min="0"
+              step="0.05"
+              value={insetAmount}
+              onChange={event => setInsetAmount(Number(event.target.value) || 0)}
+              style={{ width: 64 }}
+            />
+          </label>
+          <button
+            disabled={disabled || !controller}
+            onClick={() => controller?.insetSelectedFace(insetAmount)}
+          >
+            Apply inset
           </button>
           <button disabled={disabled || !controller} onClick={() => controller?.growSelectedFaces()}>
             Grow

@@ -102,9 +102,11 @@ export function createConeMesh(
     const a = (i / n) * Math.PI * 2;
     vertices.push(Math.cos(a) * radius, -height / 2, Math.sin(a) * radius);
   }
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    vertices.push(Math.cos(a) * radiusTop, height / 2, Math.sin(a) * radiusTop);
+  if (radiusTop > 0) {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      vertices.push(Math.cos(a) * radiusTop, height / 2, Math.sin(a) * radiusTop);
+    }
   }
   const bottom = vertices.length / 3;
   vertices.push(0, -height / 2, 0);
@@ -112,7 +114,8 @@ export function createConeMesh(
   vertices.push(0, height / 2, 0);
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
-    indices.push(i, j, n + i, j, n + j, n + i);
+    if (radiusTop > 0) indices.push(i, j, n + i, j, n + j, n + i);
+    else indices.push(i, j, top);
     indices.push(bottom, j, i);
     if (radiusTop > 0) indices.push(top, n + i, n + j);
   }
@@ -135,5 +138,55 @@ export function createBoxMesh(
     0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6,
     5,
   ];
+  return mesh(id, vertices, indices, transform);
+}
+
+/** Generate a renderer-independent plane centered at the origin in the XZ plane. */
+export function createPlaneMesh(
+  id: string,
+  width = 2,
+  depth = 2,
+  transform: Graphics3DTransform = identity,
+): Graphics3DMesh {
+  const x = width / 2;
+  const z = depth / 2;
+  return mesh(id, [-x, 0, -z, x, 0, -z, x, 0, z, -x, 0, z], [0, 2, 1, 0, 3, 2], transform);
+}
+
+/** Generate a renderer-independent torus centered at the origin in the XY plane. */
+export function createTorusMesh(
+  id: string,
+  radius = 0.75,
+  tube = 0.25,
+  radialSegments = 12,
+  tubularSegments = 24,
+  transform: Graphics3DTransform = identity,
+): Graphics3DMesh {
+  const radial = Math.max(3, Math.floor(radialSegments));
+  const tubular = Math.max(3, Math.floor(tubularSegments));
+  const vertices: number[] = [];
+  const indices: number[] = [];
+
+  for (let ring = 0; ring < radial; ring++) {
+    const v = (ring / radial) * Math.PI * 2;
+    const distance = radius + Math.cos(v) * tube;
+    for (let segment = 0; segment < tubular; segment++) {
+      const u = (segment / tubular) * Math.PI * 2;
+      vertices.push(Math.cos(u) * distance, Math.sin(v) * tube, Math.sin(u) * distance);
+    }
+  }
+
+  for (let ring = 0; ring < radial; ring++) {
+    for (let segment = 0; segment < tubular; segment++) {
+      const nextRing = (ring + 1) % radial;
+      const nextSegment = (segment + 1) % tubular;
+      const a = ring * tubular + segment;
+      const b = nextRing * tubular + segment;
+      const c = nextRing * tubular + nextSegment;
+      const d = ring * tubular + nextSegment;
+      indices.push(a, d, b, d, c, b);
+    }
+  }
+
   return mesh(id, vertices, indices, transform);
 }

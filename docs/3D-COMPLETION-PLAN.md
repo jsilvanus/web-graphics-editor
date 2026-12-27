@@ -82,14 +82,14 @@ flowchart LR
 
 **Goal:** Make `ThreeDWorkspace` rock-solid for daily 3D modeling without losing work or hitting broken gizmos.
 
-- [ ] **1.1 Fix sub-object gizmo attachment & vertex/edge editing** (`components/mesh-edit/controller.ts`, `handles.ts`, `ThreeDMeshEditControls.tsx`):
+- [x] **1.1 Fix sub-object gizmo attachment & vertex/edge editing** (`components/mesh-edit/controller.ts`, `handles.ts`, `ThreeDMeshEditControls.tsx`):
   - Fix `syncTransform()` to attach `TransformControls` when `selection.vertices.size > 0` (vertex translate/scale), `selection.edges.size > 0` (edge translate/scale/bevel), or `selection.faces.size > 0` (face translate/extrude/scale/inset).
   - Add interactive numeric inputs for bevel amount, inset amount, and vertex XYZ position; place added vertices at pivot/selection midpoint instead of hardcoded `[0, 0, 0]`.
   - Surface topology health from `mesh/validate.ts` (manifold/winding/degenerate count badge + "Fix normals" action).
-- [ ] **1.2 Wire object-level Undo/Redo via `history/worldOperations.ts`** (`ThreeDWorkspace.tsx`, `history/worldOperations.ts`):
+- [x] **1.2 Wire object-level Undo/Redo via `history/worldOperations.ts`** (`ThreeDWorkspace.tsx`, `history/worldOperations.ts`):
   - Wrap mesh/light/camera/geometry/material mutations in reversible `WorldOperation` entries so `Ctrl/Cmd+Z` and `Ctrl/Cmd+Shift+Z` work across both object mode and sub-object modeling (coalescing drags into a single entry).
   - Expose optional `history` / `onHistoryChange` props on `ThreeDWorkspace` so hosts and `.wegra3d` serialization can persist world history.
-- [ ] **1.3 Complete scene creation & viewport helpers** (`3d-primitives.ts`, `ThreeDWorkspaceViewport.tsx`, `ThreeDWorkspaceInspector.tsx`):
+- [x] **1.3 Complete scene creation & viewport helpers** (`3d-primitives.ts`, `ThreeDWorkspaceViewport.tsx`, `ThreeDWorkspaceInspector.tsx`):
   - Expose Box, Sphere, Cylinder, Cone, plus add **Plane** and **Torus** primitives in an `+ Add Mesh` menu.
   - Add Duplicate Mesh, Delete Light, Delete Camera (guarding the last camera), and Camera **rotation / near / far / orthographic zoom** fields in the inspector.
   - Render light gizmos/helpers in the viewport (`DirectionalLightHelper`, `PointLightHelper`, `SpotLightHelper`) and attach `TransformControls` when a light is selected; sync directional/spot light target from `rotation`.

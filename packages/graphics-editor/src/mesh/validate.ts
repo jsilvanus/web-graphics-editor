@@ -1,4 +1,5 @@
 import type { HalfEdgeMesh } from "./half-edge";
+import type { Graphics3DMesh } from "../types";
 
 export interface MeshValidationResult {
   valid: boolean;
@@ -156,4 +157,59 @@ export function validateHalfEdgeMesh(mesh: HalfEdgeMesh): MeshValidationResult {
 export function assertValidHalfEdgeMesh(mesh: HalfEdgeMesh): void {
   const result = validateHalfEdgeMesh(mesh);
   if (!result.valid) throw new Error(`Invalid half-edge mesh: ${result.errors.join("; ")}`);
+}
+
+export interface GraphicsMeshHealth {
+  valid: boolean;
+  manifoldEdges: number;
+  windingEdges: number;
+  degenerateFaces: number;
+  boundaryEdges: number;
+}
+
+/** Inspect renderer geometry without requiring an already-valid half-edge conversion. */
+export function inspectGraphicsMeshHealth(mesh: Graphics3DMesh): GraphicsMeshHealth {
+  const edges = new Map<string, { count: number; winding: number }>();
+  let degenerateFaces = 0;
+  const { vertices, indices } = mesh.geometry;
+  const areaScale = (a: number, b: number, c: number) => {
+    const ax = vertices[b * 3] - vertices[a * 3];
+    const ay = vertices[b * 3 + 1] - vertices[a * 3 + 1];
+    const az = vertices[b * 3 + 2] - vertices[a * 3 + 2];
+    const bx = vertices[c * 3] - vertices[a * 3];
+    const by = vertices[c * 3 + 1] - vertices[a * 3 + 1];
+    const bz = vertices[c * 3 + 2] - vertices[a * 3 + 2];
+    return Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+  };
+
+  for (let offset = 0; offset + 2 < indices.length; offset += 3) {
+    const ids = [indices[offset], indices[offset + 1], indices[offset + 2]];
+    if (areaScale(ids[0], ids[1], ids[2]) <= 1e-10) degenerateFaces++;
+    for (let i = 0; i < 3; i++) {
+      const from = ids[i];
+      const to = ids[(i + 1) % 3];
+      if (from === to) continue;
+      const key = from < to ? `${from}:${to}` : `${to}:${from}`;
+      const entry = edges.get(key) ?? { count: 0, winding: 0 };
+      entry.count++;
+      entry.winding += from < to ? 1 : -1;
+      edges.set(key, entry);
+    }
+  }
+
+  let manifoldEdges = 0;
+  let windingEdges = 0;
+  let boundaryEdges = 0;
+  for (const edge of edges.values()) {
+    if (edge.count > 2) manifoldEdges++;
+    else if (edge.count === 1) boundaryEdges++;
+    else if (edge.winding !== 0) windingEdges++;
+  }
+  return {
+    valid: manifoldEdges === 0 && windingEdges === 0 && degenerateFaces === 0,
+    manifoldEdges,
+    windingEdges,
+    degenerateFaces,
+    boundaryEdges,
+  };
 }

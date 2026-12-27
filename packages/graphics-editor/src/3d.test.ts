@@ -9,6 +9,16 @@ import {
 } from "./3d";
 import { deserializeGraphicsDocument, serializeGraphicsDocument } from "./serialization";
 import type { Graphics3DCamera, Graphics3DMesh, Graphics3DWorld, GraphicsDocument } from "./types";
+import {
+  createBoxMesh,
+  createConeMesh,
+  createCylinderMesh,
+  createPlaneMesh,
+  createSphereMesh,
+  createTorusMesh,
+} from "./3d-primitives";
+import { inspectGraphicsMeshHealth } from "./mesh/validate";
+import { recalculateMeshNormals } from "./components/mesh-edit/operations";
 
 const camera: Graphics3DCamera = {
   id: "camera-wide",
@@ -81,5 +91,49 @@ describe("3D document operations", () => {
     const updated = add3DCamera(add3DMesh(withWorld, "kitchen", mesh), "kitchen", secondCamera);
     expect(updated.worlds3d?.[0].meshes).toHaveLength(1);
     expect(updated.worlds3d?.[0].cameras.map(item => item.id)).toEqual(["camera-wide", "camera-close"]);
+  });
+
+  it("creates all workspace primitives with usable indexed geometry", () => {
+    const primitives = [
+      createBoxMesh("box"),
+      createSphereMesh("sphere"),
+      createCylinderMesh("cylinder"),
+      createConeMesh("cone"),
+      createPlaneMesh("plane"),
+      createTorusMesh("torus"),
+    ];
+    for (const primitive of primitives) {
+      expect(primitive.geometry.vertices.length).toBeGreaterThanOrEqual(9);
+      expect(primitive.geometry.indices.length % 3).toBe(0);
+      expect(Math.max(...primitive.geometry.indices)).toBeLessThan(primitive.geometry.vertices.length / 3);
+      expect(inspectGraphicsMeshHealth(primitive).valid, primitive.id).toBe(true);
+    }
+  });
+
+  it("repairs inconsistent face winding before recalculating normals", () => {
+    const source: Graphics3DMesh = {
+      id: "winding",
+      geometry: {
+        vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1],
+        indices: [0, 1, 2, 0, 1, 3],
+      },
+      transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+    };
+    expect(inspectGraphicsMeshHealth(source).windingEdges).toBe(1);
+    const repaired = recalculateMeshNormals(source);
+    expect(inspectGraphicsMeshHealth(repaired).windingEdges).toBe(0);
+    expect(repaired.geometry.normals).toHaveLength(repaired.geometry.vertices.length);
+  });
+
+  it("restores outward winding for an entirely inverted closed mesh", () => {
+    const source = createBoxMesh("inverted-box");
+    const indices = [...source.geometry.indices];
+    for (let offset = 0; offset < indices.length; offset += 3)
+      [indices[offset + 1], indices[offset + 2]] = [indices[offset + 2], indices[offset + 1]];
+    const repaired = recalculateMeshNormals({
+      ...source,
+      geometry: { ...source.geometry, indices },
+    });
+    expect(repaired.geometry.indices).toEqual(source.geometry.indices);
   });
 });

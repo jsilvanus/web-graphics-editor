@@ -28,6 +28,8 @@ export interface ThreeDMeshEditController {
   canUndo: () => boolean;
   canRedo: () => boolean;
   subscribeHistory: (listener: () => void) => () => void;
+  getSelectionPivot: () => [number, number, number] | null;
+  setSelectedVertexPosition: (position: [number, number, number]) => void;
   addVertex: (position: [number, number, number]) => void;
   addFaceFromSelection: () => void;
   moveSelectedVertices: (delta: [number, number, number]) => void;

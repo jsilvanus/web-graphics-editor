@@ -9,6 +9,7 @@ import type {
 } from "../types";
 
 export type WorldOperation =
+  | { type: "batch"; operations: WorldOperation[] }
   | { type: "add-mesh"; mesh: Graphics3DMesh; index?: number }
   | { type: "remove-mesh"; mesh: Graphics3DMesh; index: number }
   | { type: "update-mesh"; meshId: string; from: Partial<Graphics3DMesh>; to: Partial<Graphics3DMesh> }
@@ -104,6 +105,10 @@ export function applyWorldOperation(
   operation: WorldOperation,
   reverse = false,
 ): Graphics3DWorld {
+  if (operation.type === "batch") {
+    const operations = reverse ? [...operation.operations].reverse() : operation.operations;
+    return operations.reduce((current, child) => applyWorldOperation(current, child, reverse), world);
+  }
   if (operation.type === "add-mesh")
     return {
       ...world,
@@ -248,6 +253,11 @@ export function applyWorldOperation(
 
 export function invertWorldOperation(operation: WorldOperation): WorldOperation {
   switch (operation.type) {
+    case "batch":
+      return {
+        type: "batch",
+        operations: [...operation.operations].reverse().map(invertWorldOperation),
+      };
     case "add-mesh":
       return { type: "remove-mesh", mesh: operation.mesh, index: operation.index ?? 0 };
     case "remove-mesh":
@@ -301,4 +311,86 @@ export function invertWorldOperation(operation: WorldOperation): WorldOperation 
     case "move-3d-keyframe":
       return { ...operation, fromTime: operation.toTime, toTime: operation.fromTime };
   }
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function updatePatch<T extends { id: string }>(previous: T, next: T): T {
+  const patch = { ...next };
+  for (const key of Object.keys(previous))
+    if (!Object.prototype.hasOwnProperty.call(next, key)) Reflect.set(patch, key, undefined);
+  return patch;
+}
+
+function changesForItems<T extends { id: string }>(
+  from: T[],
+  to: T[],
+  createOperation: {
+    add: (item: T, index: number) => WorldOperation;
+    remove: (item: T, index: number) => WorldOperation;
+    update: (id: string, from: T, to: T) => WorldOperation;
+  },
+): WorldOperation[] {
+  const operations: WorldOperation[] = [];
+  const previous = new Map(from.map(item => [item.id, item]));
+  const next = new Map(to.map(item => [item.id, item]));
+
+  for (const [index, item] of from.entries())
+    if (!next.has(item.id)) operations.push(createOperation.remove(item, index));
+
+  for (const [index, item] of to.entries()) {
+    const old = previous.get(item.id);
+    if (!old) operations.push(createOperation.add(item, index));
+    else if (!sameValue(old, item)) operations.push(createOperation.update(item.id, old, item));
+  }
+  return operations;
+}
+
+/** Build one reversible operation for changes made by a workspace edit transaction. */
+export function createWorldChangeOperation(
+  from: Graphics3DWorld,
+  to: Graphics3DWorld,
+): WorldOperation | null {
+  if (sameValue(from, to)) return null;
+  const operations = [
+    ...changesForItems(from.meshes, to.meshes, {
+      add: (mesh, index) => ({ type: "add-mesh", mesh, index }),
+      remove: (mesh, index) => ({ type: "remove-mesh", mesh, index }),
+      update: (meshId, previous, next) => {
+        return {
+          type: "update-mesh",
+          meshId,
+          from: updatePatch(next, previous),
+          to: updatePatch(previous, next),
+        };
+      },
+    }),
+    ...changesForItems(from.lights ?? [], to.lights ?? [], {
+      add: (light, index) => ({ type: "add-light", light, index }),
+      remove: (light, index) => ({ type: "remove-light", light, index }),
+      update: (lightId, previous, next) => {
+        return {
+          type: "update-light",
+          lightId,
+          from: updatePatch(next, previous),
+          to: updatePatch(previous, next),
+        };
+      },
+    }),
+    ...changesForItems(from.cameras, to.cameras, {
+      add: (camera, index) => ({ type: "add-camera", camera, index }),
+      remove: (camera, index) => ({ type: "remove-camera", camera, index }),
+      update: (cameraId, previous, next) => {
+        return {
+          type: "update-camera",
+          cameraId,
+          from: updatePatch(next, previous),
+          to: updatePatch(previous, next),
+        };
+      },
+    }),
+  ];
+  return operations.length === 1 ? operations[0] : operations.length ? { type: "batch", operations } : null;
 }

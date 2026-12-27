@@ -1,80 +1,306 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Graphics3DCamera, Graphics3DLight, Graphics3DMesh, Graphics3DWorld } from "./types";
-import { createBoxMesh } from "./3d-primitives";
+import {
+  createBoxMesh,
+  createConeMesh,
+  createCylinderMesh,
+  createPlaneMesh,
+  createSphereMesh,
+  createTorusMesh,
+} from "./3d-primitives";
 import { DEFAULT_CAMERA } from "./3d-workspace-camera";
 import { updateWorldCamera, updateWorldMesh } from "./3d-workspace-model";
+import {
+  applyWorldOperation,
+  createWorldChangeOperation,
+  type WorldHistory,
+  type WorldHistoryEntry,
+} from "./history/worldOperations";
 import { ThreeDWorkspaceViewport } from "./components/ThreeDWorkspaceViewport";
-import { ThreeDWorkspaceInspector } from "./components/ThreeDWorkspaceInspector";
+import { ThreeDWorkspaceInspector, type WorkspacePrimitive } from "./components/ThreeDWorkspaceInspector";
 
 export interface ThreeDWorkspaceProps {
   world: Graphics3DWorld;
   onChange: (world: Graphics3DWorld) => void;
+  history?: WorldHistory;
+  onHistoryChange?: (history: WorldHistory) => void;
   className?: string;
 }
 
-export function ThreeDWorkspace({ world: inputWorld, onChange, className }: ThreeDWorkspaceProps) {
+const MAX_HISTORY = 100;
+
+export function ThreeDWorkspace({
+  world: inputWorld,
+  onChange,
+  history,
+  onHistoryChange,
+  className,
+}: ThreeDWorkspaceProps) {
   const world = inputWorld.cameras.length ? inputWorld : { ...inputWorld, cameras: [DEFAULT_CAMERA] };
+  const worldRef = useRef(world);
+  worldRef.current = world;
+  const pastRef = useRef<WorldHistoryEntry[]>([...(history?.entries ?? [])]);
+  const futureRef = useRef<WorldHistoryEntry[]>([]);
+  const transactionRef = useRef<{ before: Graphics3DWorld; label: string } | null>(null);
+  const [, refreshHistory] = useState(0);
+  const operationId = useRef(0);
   const [selectedId, setSelectedId] = useState<string | null>(world.meshes[0]?.id ?? null);
   const [selectedLightId, setSelectedLightId] = useState<string | null>(null);
   const [cameraId, setCameraId] = useState(world.cameras[0]?.id ?? DEFAULT_CAMERA.id);
   const [mode, setMode] = useState<"translate" | "rotate" | "scale">("translate");
   const [editCamera, setEditCamera] = useState(false);
+
+  const publishHistory = useCallback(() => {
+    refreshHistory(value => value + 1);
+    onHistoryChange?.({ worldId: worldRef.current.id, entries: [...pastRef.current] });
+  }, [onHistoryChange]);
+
+  const recordChange = useCallback(
+    (before: Graphics3DWorld, after: Graphics3DWorld, label: string) => {
+      const operation = createWorldChangeOperation(before, after);
+      if (!operation) return;
+      pastRef.current.push({
+        id: `workspace-${Date.now()}-${operationId.current++}`,
+        timestamp: Date.now(),
+        label,
+        actor: "user",
+        operation,
+      });
+      if (pastRef.current.length > MAX_HISTORY) pastRef.current.shift();
+      futureRef.current = [];
+      publishHistory();
+    },
+    [publishHistory],
+  );
+
+  const changeWorld = useCallback(
+    (next: Graphics3DWorld, label = "Edit 3D world") => {
+      const before = worldRef.current;
+      worldRef.current = next;
+      onChange(next);
+      if (!transactionRef.current) recordChange(before, next, label);
+    },
+    [onChange, recordChange],
+  );
+
+  const beginEdit = useCallback((label: string) => {
+    if (!transactionRef.current) transactionRef.current = { before: worldRef.current, label };
+  }, []);
+
+  const endEdit = useCallback(() => {
+    const transaction = transactionRef.current;
+    transactionRef.current = null;
+    if (transaction) recordChange(transaction.before, worldRef.current, transaction.label);
+  }, [recordChange]);
+
+  const undo = useCallback(() => {
+    const entry = pastRef.current.pop();
+    if (!entry) return;
+    const previous = applyWorldOperation(worldRef.current, entry.operation, true);
+    futureRef.current.push(entry);
+    worldRef.current = previous;
+    onChange(previous);
+    publishHistory();
+  }, [onChange, publishHistory]);
+
+  const redo = useCallback(() => {
+    const entry = futureRef.current.pop();
+    if (!entry) return;
+    const next = applyWorldOperation(worldRef.current, entry.operation);
+    pastRef.current.push(entry);
+    worldRef.current = next;
+    onChange(next);
+    publishHistory();
+  }, [onChange, publishHistory]);
+
   const updateMesh = useCallback(
-    (id: string, patch: Partial<Omit<Graphics3DMesh, "id">>) => onChange(updateWorldMesh(world, id, patch)),
-    [onChange, world],
+    (id: string, patch: Partial<Omit<Graphics3DMesh, "id">>) => {
+      const current = worldRef.current;
+      const existing = current.meshes.find(mesh => mesh.id === id);
+      if (!existing) return;
+      changeWorld(updateWorldMesh(current, id, patch), `Update mesh ${existing.name ?? id}`);
+    },
+    [changeWorld],
   );
+
   const updateCamera = useCallback(
-    (id: string, patch: Partial<Omit<Graphics3DCamera, "id">>) =>
-      onChange(updateWorldCamera(world, id, patch)),
-    [onChange, world],
+    (id: string, patch: Partial<Omit<Graphics3DCamera, "id">>) => {
+      const current = worldRef.current;
+      const existing = current.cameras.find(camera => camera.id === id);
+      if (!existing) return;
+      changeWorld(updateWorldCamera(current, id, patch), `Update camera ${existing.name ?? id}`);
+    },
+    [changeWorld],
   );
+
   const updateLight = useCallback(
-    (id: string, patch: Partial<Omit<Graphics3DLight, "id">>) =>
-      onChange({
-        ...world,
-        lights: (world.lights ?? []).map(light => (light.id === id ? { ...light, ...patch } : light)),
-      }),
-    [onChange, world],
+    (id: string, patch: Partial<Omit<Graphics3DLight, "id">>) => {
+      const current = worldRef.current;
+      if (!current.lights?.some(light => light.id === id)) return;
+      changeWorld(
+        {
+          ...current,
+          lights: current.lights.map(light => (light.id === id ? { ...light, ...patch } : light)),
+        },
+        `Update light ${id}`,
+      );
+    },
+    [changeWorld],
   );
-  const addBox = useCallback(() => {
-    const id = `box-${Date.now()}`;
-    onChange({
-      ...world,
-      meshes: [
-        ...world.meshes,
-        createBoxMesh(id, 2, 2, 2, { position: [0, 1, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }),
-      ],
-    });
-    setSelectedId(id);
-    setSelectedLightId(null);
-    setEditCamera(false);
-  }, [onChange, world]);
+
+  const addMesh = useCallback(
+    (kind: WorkspacePrimitive) => {
+      const current = worldRef.current;
+      const id = `${kind}-${Date.now()}`;
+      const transform = {
+        position: [0, 1, 0] as [number, number, number],
+        rotation: [0, 0, 0] as [number, number, number],
+        scale: [1, 1, 1] as [number, number, number],
+      };
+      const mesh =
+        kind === "box"
+          ? createBoxMesh(id, 2, 2, 2, transform)
+          : kind === "sphere"
+            ? createSphereMesh(id, 1, 24, 12, transform)
+            : kind === "cylinder"
+              ? createCylinderMesh(id, 1, 2, 24, transform)
+              : kind === "cone"
+                ? createConeMesh(id, 1, 2, 24, 0, transform)
+                : kind === "plane"
+                  ? createPlaneMesh(id, 4, 4, transform)
+                  : createTorusMesh(id, 1, 0.35, 12, 24, transform);
+      changeWorld(
+        { ...current, meshes: [...current.meshes, { ...mesh, name: kind[0].toUpperCase() + kind.slice(1) }] },
+        `Add ${kind}`,
+      );
+      setSelectedId(id);
+      setSelectedLightId(null);
+      setEditCamera(false);
+    },
+    [changeWorld],
+  );
+
   const deleteMesh = useCallback(() => {
     if (!selectedId) return;
-    onChange({ ...world, meshes: world.meshes.filter(mesh => mesh.id !== selectedId) });
+    const current = worldRef.current;
+    const mesh = current.meshes.find(item => item.id === selectedId);
+    if (!mesh) return;
+    changeWorld(
+      { ...current, meshes: current.meshes.filter(item => item.id !== selectedId) },
+      `Delete mesh ${mesh.name ?? mesh.id}`,
+    );
     setSelectedId(null);
-  }, [onChange, selectedId, world]);
+  }, [changeWorld, selectedId]);
+
+  const duplicateMesh = useCallback(() => {
+    if (!selectedId) return;
+    const current = worldRef.current;
+    const source = current.meshes.find(mesh => mesh.id === selectedId);
+    if (!source) return;
+    const id = `${source.id}-copy-${Date.now()}`;
+    const duplicate: Graphics3DMesh = {
+      ...source,
+      id,
+      name: `${source.name ?? source.id} copy`,
+      geometry: { ...source.geometry },
+      transform: {
+        ...source.transform,
+        position: [
+          source.transform.position[0] + 1,
+          source.transform.position[1],
+          source.transform.position[2],
+        ],
+      },
+    };
+    changeWorld(
+      { ...current, meshes: [...current.meshes, duplicate] },
+      `Duplicate mesh ${source.name ?? source.id}`,
+    );
+    setSelectedId(id);
+  }, [changeWorld, selectedId]);
+
   const addCamera = useCallback(() => {
+    const current = worldRef.current;
     const id = `camera-${Date.now()}`;
-    onChange({
-      ...world,
-      cameras: [...world.cameras, { ...DEFAULT_CAMERA, id, name: `Camera ${world.cameras.length + 1}` }],
-    });
+    changeWorld(
+      {
+        ...current,
+        cameras: [
+          ...current.cameras,
+          { ...DEFAULT_CAMERA, id, name: `Camera ${current.cameras.length + 1}` },
+        ],
+      },
+      "Add camera",
+    );
     setCameraId(id);
     setEditCamera(true);
     setSelectedLightId(null);
-  }, [onChange, world]);
+    setSelectedId(null);
+  }, [changeWorld]);
+
+  const deleteCamera = useCallback(() => {
+    const current = worldRef.current;
+    if (current.cameras.length <= 1) return;
+    const camera = current.cameras.find(item => item.id === cameraId);
+    if (!camera) return;
+    const cameras = current.cameras.filter(item => item.id !== cameraId);
+    changeWorld({ ...current, cameras }, `Delete camera ${camera.name ?? camera.id}`);
+    setCameraId(cameras[0].id);
+    setEditCamera(false);
+  }, [cameraId, changeWorld]);
+
   const addLight = useCallback(() => {
+    const current = worldRef.current;
     const id = `light-${Date.now()}`;
-    const light: Graphics3DLight = { id, type: "directional", position: [4, 6, 4], intensity: 2 };
-    onChange({ ...world, lights: [...(world.lights ?? []), light] });
+    const light: Graphics3DLight = {
+      id,
+      type: "directional",
+      position: [4, 6, 4],
+      rotation: [0.3, -0.5, 0],
+      intensity: 2,
+    };
+    changeWorld({ ...current, lights: [...(current.lights ?? []), light] }, "Add light");
     setSelectedId(null);
     setSelectedLightId(id);
     setEditCamera(false);
-  }, [onChange, world]);
+  }, [changeWorld]);
+
+  const deleteLight = useCallback(() => {
+    if (!selectedLightId) return;
+    const current = worldRef.current;
+    const light = current.lights?.find(item => item.id === selectedLightId);
+    if (!light) return;
+    changeWorld(
+      { ...current, lights: (current.lights ?? []).filter(item => item.id !== selectedLightId) },
+      `Delete light ${light.id}`,
+    );
+    setSelectedLightId(null);
+  }, [changeWorld, selectedLightId]);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (target.closest("input, textarea, select")) return;
+    const key = event.key.toLowerCase();
+    if (!(event.metaKey || event.ctrlKey) || (key !== "z" && key !== "y")) return;
+    event.preventDefault();
+    if (key === "y" || event.shiftKey) redo();
+    else undo();
+  };
+
+  useEffect(() => {
+    if (!world.cameras.some(camera => camera.id === cameraId)) {
+      setCameraId(world.cameras[0].id);
+      setEditCamera(false);
+    }
+    if (selectedId && !world.meshes.some(mesh => mesh.id === selectedId)) setSelectedId(null);
+    if (selectedLightId && !world.lights?.some(light => light.id === selectedLightId))
+      setSelectedLightId(null);
+  }, [cameraId, selectedId, selectedLightId, world.cameras, world.lights, world.meshes]);
+
   return (
     <div
       className={className}
+      onKeyDown={onKeyDown}
       style={{
         display: "grid",
         gridTemplateColumns: "minmax(0,1fr) 280px",
@@ -90,14 +316,22 @@ export function ThreeDWorkspace({ world: inputWorld, onChange, className }: Thre
         world={world}
         cameraId={cameraId}
         selectedId={selectedId}
+        selectedLightId={selectedLightId}
         mode={mode}
         editCamera={editCamera}
         onModeChange={setMode}
         onSelect={id => {
           setSelectedId(id);
           setSelectedLightId(null);
+          setEditCamera(false);
         }}
-        onChange={onChange}
+        onChange={changeWorld}
+        onEditStart={beginEdit}
+        onEditEnd={endEdit}
+        onUndo={undo}
+        onRedo={redo}
+        canUndo={pastRef.current.length > 0}
+        canRedo={futureRef.current.length > 0}
       />
       <ThreeDWorkspaceInspector
         world={world}
@@ -109,6 +343,7 @@ export function ThreeDWorkspace({ world: inputWorld, onChange, className }: Thre
         onSelect={id => {
           setSelectedId(id);
           setSelectedLightId(null);
+          setEditCamera(false);
         }}
         onSelectLight={id => {
           setSelectedLightId(id);
@@ -118,8 +353,10 @@ export function ThreeDWorkspace({ world: inputWorld, onChange, className }: Thre
         onUpdateMesh={updateMesh}
         onUpdateCamera={updateCamera}
         onUpdateLight={updateLight}
-        onAddBox={addBox}
+        onAddMesh={addMesh}
         onDeleteMesh={deleteMesh}
+        onDuplicateMesh={duplicateMesh}
+        onDeleteLight={deleteLight}
         onCameraChange={id => {
           setCameraId(id);
           setEditCamera(true);
@@ -127,6 +364,7 @@ export function ThreeDWorkspace({ world: inputWorld, onChange, className }: Thre
           setSelectedId(null);
         }}
         onAddCamera={addCamera}
+        onDeleteCamera={deleteCamera}
         onAddLight={addLight}
       />
     </div>

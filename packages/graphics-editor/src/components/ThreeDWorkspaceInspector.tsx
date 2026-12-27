@@ -1,6 +1,8 @@
 import type { Graphics3DCamera, Graphics3DLight, Graphics3DMesh, Graphics3DWorld } from "../types";
 import { ThreeDMeshGeometryEditor } from "./ThreeDMeshGeometryEditor";
 
+export type WorkspacePrimitive = "box" | "sphere" | "cylinder" | "cone" | "plane" | "torus";
+
 export interface ThreeDWorkspaceInspectorProps {
   world: Graphics3DWorld;
   selectedId: string | null;
@@ -13,10 +15,13 @@ export interface ThreeDWorkspaceInspectorProps {
   onUpdateMesh: (id: string, patch: Partial<Omit<Graphics3DMesh, "id">>) => void;
   onUpdateCamera: (id: string, patch: Partial<Omit<Graphics3DCamera, "id">>) => void;
   onUpdateLight: (id: string, patch: Partial<Omit<Graphics3DLight, "id">>) => void;
-  onAddBox: () => void;
+  onAddMesh: (kind: WorkspacePrimitive) => void;
   onDeleteMesh: () => void;
+  onDuplicateMesh: () => void;
+  onDeleteLight: () => void;
   onCameraChange: (id: string) => void;
   onAddCamera: () => void;
+  onDeleteCamera: () => void;
   onAddLight: () => void;
 }
 type Axis = "x" | "y" | "z";
@@ -68,10 +73,13 @@ export function ThreeDWorkspaceInspector({
   onUpdateMesh,
   onUpdateCamera,
   onUpdateLight,
-  onAddBox,
+  onAddMesh,
   onDeleteMesh,
+  onDuplicateMesh,
+  onDeleteLight,
   onCameraChange,
   onAddCamera,
+  onDeleteCamera,
   onAddLight,
 }: ThreeDWorkspaceInspectorProps) {
   const selected = world.meshes.find(mesh => mesh.id === selectedId);
@@ -90,10 +98,22 @@ export function ThreeDWorkspaceInspector({
         {world.meshes.length} meshes · {(world.lights ?? []).length} lights · {world.cameras.length} cameras
       </div>
       <div style={{ marginTop: 10, display: "flex", gap: 6 }}>
-        <button onClick={onAddBox}>+ Box</button>
+        <details>
+          <summary style={{ cursor: "pointer", padding: "2px 6px" }}>+ Add Mesh</summary>
+          <div style={{ display: "grid", gap: 4, marginTop: 6 }}>
+            {(["box", "sphere", "cylinder", "cone", "plane", "torus"] as const).map(kind => (
+              <button key={kind} type="button" onClick={() => onAddMesh(kind)}>
+                Add {kind}
+              </button>
+            ))}
+          </div>
+        </details>
         <button onClick={onAddLight}>+ Light</button>
         <button onClick={onDeleteMesh} disabled={!selected}>
-          Delete
+          Delete mesh
+        </button>
+        <button onClick={onDuplicateMesh} disabled={!selected}>
+          Duplicate
         </button>
       </div>
 
@@ -266,7 +286,13 @@ export function ThreeDWorkspaceInspector({
             Type{" "}
             <select
               value={light.type}
-              onChange={e => onUpdateLight(light.id, { type: e.target.value as Graphics3DLight["type"] })}
+              onChange={e =>
+                onUpdateLight(light.id, {
+                  type: e.target.value as Graphics3DLight["type"],
+                  position: light.position ?? [4, 6, 4],
+                  rotation: light.rotation ?? [0.3, -0.5, 0],
+                })
+              }
             >
               <option value="ambient">Ambient</option>
               <option value="directional">Directional</option>
@@ -274,6 +300,9 @@ export function ThreeDWorkspaceInspector({
               <option value="spot">Spot</option>
             </select>
           </label>
+          <button type="button" onClick={onDeleteLight} style={{ marginTop: 6 }}>
+            Delete light
+          </button>
           <label style={{ display: "block", marginTop: 6 }}>
             Color{" "}
             <input
@@ -300,6 +329,17 @@ export function ThreeDWorkspaceInspector({
                 const p = [...light.position!] as [number, number, number];
                 p[i] = Number.isFinite(v) ? v : 0;
                 onUpdateLight(light.id, { position: p });
+              }}
+            />
+          )}
+          {light.type !== "ambient" && (
+            <VectorFields
+              label="Rotation (radians)"
+              values={light.rotation ?? [0, 0, 0]}
+              onChange={(i, v) => {
+                const rotation = [...(light.rotation ?? [0, 0, 0])] as [number, number, number];
+                rotation[i] = Number.isFinite(v) ? v : 0;
+                onUpdateLight(light.id, { rotation });
               }}
             />
           )}
@@ -355,6 +395,9 @@ export function ThreeDWorkspaceInspector({
             ))}
           </select>{" "}
           <button onClick={onAddCamera}>+</button>
+          <button onClick={onDeleteCamera} disabled={world.cameras.length <= 1}>
+            Delete
+          </button>
         </div>
         {camera && (
           <>
@@ -382,6 +425,35 @@ export function ThreeDWorkspaceInspector({
                 onUpdateCamera(camera.id, { position: p });
               }}
             />
+            <VectorFields
+              label="Camera rotation"
+              values={camera.rotation}
+              onChange={(i, v) => {
+                const rotation = [...camera.rotation] as [number, number, number];
+                rotation[i] = v;
+                onUpdateCamera(camera.id, { rotation });
+              }}
+            />
+            <label style={{ display: "block" }}>
+              Near{" "}
+              <input
+                type="number"
+                min="0.001"
+                step="0.1"
+                value={camera.near ?? 0.1}
+                onChange={e => onUpdateCamera(camera.id, { near: Number(e.target.value) })}
+              />
+            </label>
+            <label style={{ display: "block" }}>
+              Far{" "}
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={camera.far ?? 2000}
+                onChange={e => onUpdateCamera(camera.id, { far: Number(e.target.value) })}
+              />
+            </label>
             {camera.projection === "perspective" && (
               <label style={{ display: "block" }}>
                 FOV{" "}
@@ -392,6 +464,18 @@ export function ThreeDWorkspaceInspector({
                   step="1"
                   value={camera.fov ?? 50}
                   onChange={e => onUpdateCamera(camera.id, { fov: Number(e.target.value) })}
+                />
+              </label>
+            )}
+            {camera.projection === "orthographic" && (
+              <label style={{ display: "block" }}>
+                Zoom{" "}
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.1"
+                  value={camera.zoom ?? 1}
+                  onChange={e => onUpdateCamera(camera.id, { zoom: Number(e.target.value) })}
                 />
               </label>
             )}
