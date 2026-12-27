@@ -6,9 +6,11 @@ The project is built around a serializable graphics document rather than a canva
 
 ## Repository structure
 
-- `packages/graphics-editor` — reusable `@jsilvanus/graphics-editor` package
-- `apps/demo` — small Vite demo application
-- `docs/` — architecture and design documents
+- `packages/graphics-editor` — reusable `@jsilvanus/graphics-editor` package (2D editor, 3D workspace, document model, timelines, outputs, WEGRA format)
+- `apps/studio` — `@jsilvanus/graphics-studio`, the Wegra Studio web app and Fastify backend (OIDC auth, Postgres/PGlite persistence, collaboration, versioning, provenance, AI chat, and MCP endpoint)
+- `apps/render-service` — `@jsilvanus/graphics-render-service`, headless Chromium worker for PNG/JPEG/WebP, PDF, MP4 video, and ONNX background-removal rendering
+- `apps/demo` — `@jsilvanus/graphics-editor-demo`, Vite demo application and Playwright E2E suite
+- `docs/` — architecture, deployment, and design documents (`docs/DEPLOYMENT.md`, `docs/STATUS.md`, `docs/FONT-POLICY.md`)
 
 ## Current capabilities
 
@@ -66,24 +68,67 @@ Editor packages expose React components and serializable document models. Host a
 
 The editor package should not depend on Next.js or a backend API. This keeps it reusable from Vite/React applications as well as Next.js applications such as Saarnavideo.
 
+## Applications
+
+### Wegra Studio (`apps/studio`)
+
+Wegra Studio (`@jsilvanus/graphics-studio`) is the full-stack host application for `@jsilvanus/graphics-editor`:
+
+- **Server (`apps/studio/server/index.mjs`):** Fastify server listening on `PORT` (default `3101`), serving the built Vite SPA in production (`apps/studio/dist`) plus API, auth, font, thumbnail, and metrics routes.
+- **Auth & Sessions:** OIDC Authorization Code + PKCE (`GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`) via `STUDIO_OIDC_*`. Sessions are stored in Postgres (`PgSessionStore`) when `STUDIO_DATABASE_URL` uses `postgres://`/`postgresql://`, or in memory for local dev.
+- **Persistence & Thumbnails:** Projects, folders, templates, version history, comments, collaborators, share links, and layer provenance are stored in PostgreSQL (or PGlite via `memory://` / directory path). Thumbnails support `local` (`STUDIO_THUMBNAIL_DIR`) or `s3` HTTP relay (`STUDIO_S3_ENDPOINT`, `STUDIO_S3_PUBLIC_URL`, `STUDIO_S3_TOKEN`).
+- **Collaboration & Fonts:** Real-time presence and SSE updates (`/api/projects/:id/events`, `/api/projects/:id/presence`), plus runtime font serving (`/fonts.css`, `/fonts/:file` from `FONT_DIR`).
+- **Operations:** `GET /health` (`{"ok":true}`) and `GET /metrics` (Prometheus metrics with optional `METRICS_BEARER_TOKEN`).
+- **External Integrations:** Configured via `STUDIO_RENDER_SERVICE_URL`, `STUDIO_VALOPANKKI_URL`, `STUDIO_PIGATEWAY_URL`, `STUDIO_SISSI_URL`, `STUDIO_SIPSI_URL`, `STUDIO_SIEVE_URL`, `STUDIO_ANNO_URL`, and `STUDIO_STT_URL`.
+
+### Render Service (`apps/render-service`)
+
+The render service (`@jsilvanus/graphics-render-service`) is a stateless internal HTTP worker listening on `PORT` (default `3420`) with no built-in authentication:
+
+- `GET /health` — readiness check returning `200 {"ok":true}`.
+- `POST /render` — renders a WEGRA document to `png`, `jpeg`, or `webp` using headless Chromium.
+- `POST /pdf` — renders single- or multi-page documents to PDF, with optional CMYK/PDF-X conversion via Ghostscript (`GS_PATH`, `GS_ICC_PROFILE_PATH`).
+- `POST /video` — renders composition timelines to H.264 MP4 via headless Chromium and `ffmpeg` (`FFMPEG_PATH`).
+- `POST /cutout` — removes image backgrounds via ONNX Runtime (`u2netp.onnx` from `CUTOUT_MODEL_PATH`).
+
+See [`apps/render-service/README.md`](apps/render-service/README.md) and [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for full runtime limits, CORS (`RENDER_CORS_ORIGINS`), and deployment details.
+
 ## AI / MCP
 
-The document model is intentionally structured so that AI tooling can operate on projects without redesigning the editor. MCP integration is **not implemented yet**.
+The document model is structured for programmatic and AI tooling. While `@jsilvanus/graphics-editor` itself stays backend-agnostic, `apps/studio` implements both:
 
-The intended direction is for AI operations to use the same document/command and history mechanisms as the human editor rather than manipulating React state directly.
+- **MCP JSON-RPC endpoint (`POST /api/mcp`):** Authenticated via Studio session, `STUDIO_MCP_BEARER_TOKEN`, or OIDC bearer token, with opaque contributor pseudonymization (`actor_identity_map`) and project provenance recording.
+- **Multi-provider AI chat & STT (`POST /api/ai/chat`, `POST /api/ai/transcribe`, `GET /api/ai/config`, `PUT /api/admin/ai/config`):** Supports OpenAI, GitHub Copilot, Anthropic Claude, and local Ollama/OpenAI-compatible providers, plus speech-to-text dictation.
 
 ## Development
 
+Requires Node.js `>=20`. Run from the repository root:
+
 ```bash
 npm ci
-npm run dev        # demo at http://localhost:5173, package resolved from source
+npm run dev                                        # demo at http://localhost:5173 (package resolved from src)
+npm run dev:server -w @jsilvanus/graphics-studio   # Studio Fastify API server at http://localhost:3101
+npm run dev -w @jsilvanus/graphics-studio          # Studio Vite dev server (proxies /api and /auth to :3101)
+npm run start -w @jsilvanus/graphics-render-service # Render service at http://localhost:3420
 ```
 
-Run the package tests with:
+Verification commands:
 
 ```bash
-npm test
+npm run typecheck                                  # tsc --noEmit across all workspaces
+npm test                                           # runs tests in workspaces (graphics-editor, studio, render-service)
+npm run build                                      # builds all workspaces
+npm run format:check                               # Prettier check (CI requirement)
+npm run test:e2e -w @jsilvanus/graphics-editor-demo # Playwright E2E tests
 ```
+
+## Containers and CI
+
+- **Docker images (`.github/workflows/docker-publish.yml`):** On pushes to `main` (or manual dispatch with `vite_base_path`), GitHub Actions builds and pushes two non-root (`10001:10001`) Node 24 images to GHCR:
+  - `ghcr.io/<owner>/wegra-studio` (`apps/studio/Dockerfile`, port `3101`, `HEALTHCHECK /health`)
+  - `ghcr.io/<owner>/wegra-render-service` (`apps/render-service/Dockerfile`, port `3420`, includes Playwright Chromium + `ffmpeg`, `HEALTHCHECK /health`)
+- **CI test pyramid (`.github/workflows/test-pyramid.yml`):** Runs `format:check`, validates `packages/graphics-editor/test-manifest.json`, executes Vitest floors (`unit` → `model` → `integration` → `package` with `typecheck`, `test`, and `build`), and runs `render-service` tests plus Playwright E2E parity/smoke tests against a live `render-service`.
+- **Lockfile sync (`.github/workflows/update-lockfile.yml`):** Regenerates `package-lock.json` when root `package.json` changes.
 
 ## Design principles
 
@@ -98,14 +143,10 @@ npm test
 
 ## Status
 
-> **Heads-up (2026-09-26):** the code has only now been compiled and run for the first time. It does not yet typecheck, some tests fail and the demo does not boot. See [`docs/STATUS.md`](docs/STATUS.md) for the audit and the plan to get the 2D and 3D editors working.
+Typecheck, workspace unit/integration tests, builds, and browser E2E tests pass in CI (`.github/workflows/test-pyramid.yml`), and both `apps/studio` and `apps/render-service` have production Dockerfiles and GHCR publish pipelines (`.github/workflows/docker-publish.yml`). See [`docs/STATUS.md`](docs/STATUS.md) for the earlier 2026-09-26 audit and stabilization notes.
 
-The 2D editor and core document model are substantially implemented. Timeline support, 3D data structures/rendering, and output runtime primitives are also present, while several higher-level workflows remain under active development.
+Ongoing priorities include:
 
-The current development priorities are:
-
-1. Complete and harden 3D bevel/topology operations.
-2. Improve the 3D editing UX.
-3. Complete the animated 3D render/cache pipeline.
-4. Continue strengthening project-format and editor invariants.
-5. Add the planned AI/MCP integration.
+1. Hardening and expanding 3D modeling UX and animated 3D rendering workflows.
+2. Expanding Studio collaboration, provenance/C2PA, and print/export workflows.
+3. Continuing to strengthen project-format and editor invariants.
