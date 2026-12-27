@@ -982,6 +982,30 @@ export function buildApp({
       rows,
       actors: project.actors ?? { actors: {} },
     });
+    let exportActors = summarized.actors;
+    if (request.query?.includeIdentities === "true") {
+      const humanIds = Object.entries(summarized.actors?.actors ?? {})
+        .filter(([, entry]) => entry?.type === "human")
+        .map(([id]) => id);
+      const identityMap = await database.resolveActorIdentities(humanIds);
+      exportActors = {
+        actors: Object.fromEntries(
+          Object.entries(summarized.actors?.actors ?? {}).map(([id, entry]) => {
+            const resolved = identityMap[id];
+            if (!resolved) return [id, entry];
+            return [
+              id,
+              {
+                ...entry,
+                userId: resolved.userId,
+                ...(resolved.email ? { email: resolved.email } : {}),
+                pseudonym: resolved.displayName || entry.pseudonym,
+              },
+            ];
+          }),
+        ),
+      };
+    }
     let layers = summarized.layers;
     if (request.query?.onlyAi === "true") {
       layers = layers.filter(l => l.summary.hasAiContent);
@@ -993,7 +1017,7 @@ export function buildApp({
       projectId: project.id,
       revision: project.revision,
       documentHash: summarized.documentHash,
-      actors: summarized.actors,
+      actors: exportActors,
       summary: summarized.summary,
       layers,
     };
@@ -1001,7 +1025,7 @@ export function buildApp({
       response.history = project.history ?? { entries: [], checkpoints: [] };
     }
     if (request.query?.includeManifest === "true") {
-      response.manifest = buildC2PAManifest(summarized);
+      response.manifest = buildC2PAManifest({ ...summarized, actors: exportActors });
     }
     return response;
   });

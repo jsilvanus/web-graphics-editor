@@ -290,9 +290,11 @@ export class StudioDatabase {
         tunnus_user_id TEXT PRIMARY KEY,
         actor_id TEXT NOT NULL UNIQUE,
         pseudonym TEXT NOT NULL,
+        email TEXT,
         display_name TEXT,
         created_at TIMESTAMPTZ NOT NULL
       );
+      ALTER TABLE actor_identity_map ADD COLUMN IF NOT EXISTS email TEXT;
       ALTER TABLE actor_identity_map ADD COLUMN IF NOT EXISTS display_name TEXT;
       CREATE TABLE IF NOT EXISTS project_collaborators (
         project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -461,16 +463,20 @@ export class StudioDatabase {
     await this.ready;
     const user = normalizeUser(userOrId);
     const key = user.id || "anonymous";
+    const email = user.email || null;
     const displayName = user.name || user.email || null;
     const existing = await this.client.query(
-      "SELECT actor_id, pseudonym, display_name FROM actor_identity_map WHERE tunnus_user_id = $1",
+      "SELECT actor_id, pseudonym, email, display_name FROM actor_identity_map WHERE tunnus_user_id = $1",
       [key],
     );
     if (existing.rows[0]) {
-      if (displayName && existing.rows[0].display_name !== displayName) {
+      if (
+        (email && existing.rows[0].email !== email) ||
+        (displayName && existing.rows[0].display_name !== displayName)
+      ) {
         await this.client.query(
-          "UPDATE actor_identity_map SET display_name = $2 WHERE tunnus_user_id = $1",
-          [key, displayName],
+          "UPDATE actor_identity_map SET email = COALESCE($2, email), display_name = COALESCE($3, display_name) WHERE tunnus_user_id = $1",
+          [key, email, displayName],
         );
       }
       return {
@@ -482,10 +488,10 @@ export class StudioDatabase {
     const actorId = `human-${raw}`;
     const pseudonym = `Contributor ${raw.slice(0, 4).toUpperCase()}`;
     await this.client.query(
-      `INSERT INTO actor_identity_map (tunnus_user_id, actor_id, pseudonym, display_name, created_at)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO actor_identity_map (tunnus_user_id, actor_id, pseudonym, email, display_name, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (tunnus_user_id) DO NOTHING`,
-      [key, actorId, pseudonym, displayName, now()],
+      [key, actorId, pseudonym, email, displayName, now()],
     );
     const resolved = await this.client.query(
       "SELECT actor_id, pseudonym FROM actor_identity_map WHERE tunnus_user_id = $1",
@@ -494,6 +500,75 @@ export class StudioDatabase {
     return {
       actorId: resolved.rows[0]?.actor_id || actorId,
       pseudonym: resolved.rows[0]?.pseudonym || pseudonym,
+    };
+  }
+
+  async resolveActorIdentities(actorIds = []) {
+    await this.ready;
+    const cleaned = [...new Set(actorIds.map(k => String(k || "").trim()).filter(Boolean))];
+    if (cleaned.length === 0) return {};
+    const result = await this.client.query(
+      `SELECT tunnus_user_id, actor_id, pseudonym, email, display_name FROM actor_identity_map
+       WHERE actor_id = ANY($1::text[])`,
+      [cleaned],
+    );
+    const map = {};
+    for (const row of result.rows) {
+      map[row.actor_id] = {
+        actorId: row.actor_id,
+        userId: row.tunnus_user_id,
+        email: row.email || undefined,
+        displayName: row.display_name || row.pseudonym,
+        pseudonym: row.pseudonym,
+      };
+    }
+    return map;
+  }
+
+  async sanitizeImportedActorsAndHistory(actorsInput, historyInput) {
+    if (!actorsInput?.actors || typeof actorsInput.actors !== "object") {
+      return { actors: actorsInput, history: historyInput };
+    }
+    const idMap = new Map();
+    const sanitizedActors = {};
+    for (const [origId, entry] of Object.entries(actorsInput.actors)) {
+      if (!entry || typeof entry !== "object") continue;
+      if (entry.type === "human") {
+        const lookupId = entry.userId || entry.email || origId;
+        const opaque = await this.resolveOpaqueActor({
+          id: lookupId,
+          email: entry.email || null,
+          name: entry.pseudonym && !/^Contributor [A-F0-9]{4}$/.test(entry.pseudonym) ? entry.pseudonym : null,
+        });
+        idMap.set(origId, opaque.actorId);
+        sanitizedActors[opaque.actorId] = {
+          type: "human",
+          pseudonym: opaque.pseudonym,
+          ...(entry.source ? { source: entry.source } : {}),
+        };
+      } else {
+        sanitizedActors[origId] = {
+          type: entry.type,
+          pseudonym: entry.pseudonym,
+          ...(entry.source ? { source: entry.source } : {}),
+          ...(entry.provider ? { provider: entry.provider } : {}),
+          ...(entry.model ? { model: entry.model } : {}),
+        };
+      }
+    }
+    let sanitizedHistory = historyInput;
+    if (historyInput?.entries && idMap.size > 0) {
+      sanitizedHistory = {
+        ...historyInput,
+        entries: historyInput.entries.map(item => ({
+          ...item,
+          actor: idMap.get(item.actor) ?? item.actor,
+        })),
+      };
+    }
+    return {
+      actors: { actors: sanitizedActors },
+      history: sanitizedHistory,
     };
   }
 
@@ -525,14 +600,15 @@ export class StudioDatabase {
     const opaque = await this.resolveOpaqueActor(user);
     const id = randomUUID();
     const timestamp = now();
-    const initialHistory = input.history ?? {
+    const sanitizedImport = await this.sanitizeImportedActorsAndHistory(input.actors, input.history);
+    const initialHistory = sanitizedImport.history ?? {
       entries: [],
       checkpoints: [{ id: "checkpoint-0", timestamp: Date.now(), operationIndex: 0, document: input.document }],
     };
     const ctx = options.provenanceContext ?? {};
     const actorType = ctx.actorType || "human";
     const actorId = ctx.actorId || opaque.actorId;
-    const initialActors = upsertActorEntry(input.actors, {
+    const initialActors = upsertActorEntry(sanitizedImport.actors, {
       actorId,
       type: actorType,
       pseudonym: actorType === "ai" ? ctx.pseudonym : opaque.pseudonym,
@@ -603,9 +679,10 @@ export class StudioDatabase {
     const ctx = options.provenanceContext ?? {};
     const actorType = ctx.actorType || "human";
     const actorId = ctx.actorId || opaque.actorId;
+    const sanitizedPatch = await this.sanitizeImportedActorsAndHistory(patch.actors, patch.history);
     let nextActors = current.actors ?? { actors: {} };
-    if (patch.actors?.actors) {
-      nextActors = { actors: { ...nextActors.actors, ...patch.actors.actors } };
+    if (sanitizedPatch.actors?.actors) {
+      nextActors = { actors: { ...nextActors.actors, ...sanitizedPatch.actors.actors } };
     }
     nextActors = upsertActorEntry(nextActors, {
       actorId,
@@ -621,10 +698,10 @@ export class StudioDatabase {
       checkpoints: [{ id: "checkpoint-0", timestamp: Date.now(), operationIndex: 0, document: current.document }],
     };
     let generatedEntryId = ctx.historyEntryId;
-    if (patch.history?.entries) {
+    if (sanitizedPatch.history?.entries) {
       const seen = new Set(nextHistory.entries.map(e => e.id));
       const mergedEntries = [...nextHistory.entries];
-      for (const entry of patch.history.entries) {
+      for (const entry of sanitizedPatch.history.entries) {
         if (!seen.has(entry.id)) {
           seen.add(entry.id);
           mergedEntries.push(entry);
@@ -632,7 +709,7 @@ export class StudioDatabase {
       }
       mergedEntries.sort((a, b) => a.timestamp - b.timestamp);
       const cpMap = new Map(nextHistory.checkpoints.map(cp => [cp.id, cp]));
-      for (const cp of patch.history.checkpoints ?? []) {
+      for (const cp of sanitizedPatch.history.checkpoints ?? []) {
         if (!cpMap.has(cp.id)) cpMap.set(cp.id, cp);
       }
       nextHistory = {

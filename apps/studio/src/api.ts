@@ -231,10 +231,14 @@ export const studioApi = {
       method: "POST",
       body: JSON.stringify(input),
     }),
-  provenance: (projectId: string, opts?: { includeManifest?: boolean; includeHistory?: boolean }) => {
+  provenance: (
+    projectId: string,
+    opts?: { includeManifest?: boolean; includeHistory?: boolean; includeIdentities?: boolean },
+  ) => {
     const params = new URLSearchParams();
     if (opts?.includeManifest) params.set("includeManifest", "true");
     if (opts?.includeHistory) params.set("includeHistory", "true");
+    if (opts?.includeIdentities) params.set("includeIdentities", "true");
     const qs = params.toString();
     return request<ProjectProvenanceResponse>(
       `/api/projects/${encodeURIComponent(projectId)}/provenance${qs ? `?${qs}` : ""}`,

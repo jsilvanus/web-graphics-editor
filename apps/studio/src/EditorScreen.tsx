@@ -642,6 +642,7 @@ function ValopankkiSaveModal({
   const [collectionId, setCollectionId] = useState("");
   const [tagsText, setTagsText] = useState("");
   const [collections, setCollections] = useState<MediaLibraryCollection[]>([]);
+  const [includeIdentities, setIncludeIdentities] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -667,7 +668,11 @@ function ValopankkiSaveModal({
       let provenance;
       if (format === "wegra") {
         try {
-          const prov = await studioApi.provenance(projectId, { includeManifest: true, includeHistory: true });
+          const prov = await studioApi.provenance(projectId, {
+            includeManifest: true,
+            includeHistory: true,
+            includeIdentities,
+          });
           history = prov.history;
           actors = prov.actors;
           provenance = prov.manifest;
@@ -736,6 +741,16 @@ function ValopankkiSaveModal({
           onChange={event => setTagsText(event.target.value)}
         />
       </label>
+      {format === "wegra" && (
+        <label className="check-field">
+          <input
+            checked={includeIdentities}
+            onChange={event => setIncludeIdentities(event.target.checked)}
+            type="checkbox"
+          />
+          Include contributor identities (Tunnus ID, email, name) in .wegra export
+        </label>
+      )}
       <ActionStatus value={status} />
       {error && <p className="error">{error}</p>}
       <footer>

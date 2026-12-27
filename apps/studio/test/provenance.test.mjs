@@ -197,6 +197,73 @@ test("provenance tracks human edits, AI/MCP edits, review accept/reject+revert, 
     });
     assert.equal(actorPageRes.statusCode, 200);
     assert.ok(actorPageRes.body.includes("Owner User"));
+
+    // 10. Export toggle includeIdentities=true includes Tunnus ID, email, and name for authorized human export
+    const exportIdentitiesRes = await app.inject({
+      method: "GET",
+      url: `/api/projects/${project.id}/provenance?includeManifest=true&includeIdentities=true`,
+    });
+    assert.equal(exportIdentitiesRes.statusCode, 200);
+    const exportedActor = exportIdentitiesRes.json().actors.actors[opaqueId];
+    assert.equal(exportedActor.userId, "user-owner");
+    assert.equal(exportedActor.email, "owner@example.invalid");
+    assert.equal(exportedActor.pseudonym, "Owner User");
+
+    // 11. Importing a .wegra project containing contributor PII sanitizes it before storing or exposing to AI/MCP
+    const importedRes = await app.inject({
+      method: "POST",
+      url: "/api/projects",
+      payload: {
+        name: "Imported With PII",
+        category: "Poster / Leaflet",
+        document: {
+          width: 800,
+          height: 600,
+          background: "#ffffff",
+          layers: [{ id: "l1", type: "text", x: 10, y: 10, width: 100, height: 40, text: "Hello" }],
+        },
+        actors: {
+          actors: {
+            "human:imported-sub-999": {
+              type: "human",
+              userId: "imported-sub-999",
+              email: "secret.person@example.invalid",
+              pseudonym: "Secret Person",
+            },
+          },
+        },
+        history: {
+          entries: [
+            {
+              id: "op-import-1",
+              timestamp: 1000,
+              label: "Edit",
+              actor: "human:imported-sub-999",
+              operation: { type: "set-layer-property", layerId: "l1", property: "text", from: "A", to: "Hello" },
+            },
+          ],
+          checkpoints: [],
+        },
+      },
+    });
+    assert.equal(importedRes.statusCode, 201);
+    const importedProject = importedRes.json();
+    const mcpImportedProv = await app.inject({
+      method: "POST",
+      url: "/api/mcp",
+      headers: { "x-project-id": importedProject.id },
+      payload: {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "get_provenance", arguments: {} },
+      },
+    });
+    assert.equal(mcpImportedProv.statusCode, 200);
+    const mcpImportedText = mcpImportedProv.json().result.content[0].text;
+    assert.equal(mcpImportedText.includes("imported-sub-999"), false);
+    assert.equal(mcpImportedText.includes("secret.person@example.invalid"), false);
+    assert.equal(mcpImportedText.includes("Secret Person"), false);
   } finally {
     await app.close();
     await database.close();

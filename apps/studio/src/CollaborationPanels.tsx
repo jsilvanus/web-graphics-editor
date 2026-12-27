@@ -967,6 +967,7 @@ export function ProvenanceDrawer({
   const [busyLayerId, setBusyLayerId] = useState<string>();
   const [error, setError] = useState("");
   const [downloadingManifest, setDownloadingManifest] = useState(false);
+  const [includeIdentities, setIncludeIdentities] = useState(false);
 
   const layers = provenance?.layers ?? [];
   const filtered = layers.filter(layer => {
@@ -1001,7 +1002,10 @@ export function ProvenanceDrawer({
     setDownloadingManifest(true);
     setError("");
     try {
-      const data = await studioApi.provenance(projectId, { includeManifest: true });
+      const data = await studioApi.provenance(projectId, {
+        includeManifest: true,
+        includeIdentities,
+      });
       if (!data.manifest) return;
       const blob = new Blob([JSON.stringify(data.manifest, null, 2)], { type: "application/json" });
       const href = URL.createObjectURL(blob);
@@ -1049,6 +1053,14 @@ export function ProvenanceDrawer({
             {summary.aiAcceptedLayers > 0 && (
               <span className="badge success">Accepted: {summary.aiAcceptedLayers}</span>
             )}
+            <label className="check-field" style={{ fontSize: "12px" }}>
+              <input
+                checked={includeIdentities}
+                onChange={event => setIncludeIdentities(event.target.checked)}
+                type="checkbox"
+              />
+              Include contributor IDs &amp; names
+            </label>
             <button
               className="secondary-btn"
               disabled={downloadingManifest}
