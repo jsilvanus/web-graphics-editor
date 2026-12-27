@@ -1,5 +1,75 @@
 import { randomUUID } from "node:crypto";
 
+const CRC_TABLE = new Uint32Array(256);
+for (let i = 0; i < 256; i++) {
+  let c = i;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  CRC_TABLE[i] = c >>> 0;
+}
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildWegraArchive(document) {
+  const encoder = new TextEncoder();
+  const files = [
+    {
+      name: "manifest.json",
+      data: encoder.encode(
+        JSON.stringify({
+          format: "wegra",
+          version: 2,
+          document: "document.json",
+          history: false,
+          provenance: "provenance/actors.json",
+          assets: [],
+        }),
+      ),
+    },
+    { name: "document.json", data: encoder.encode(JSON.stringify(document)) },
+    { name: "provenance/actors.json", data: encoder.encode(JSON.stringify({})) },
+  ];
+  const u16 = n => [n & 255, (n >>> 8) & 255];
+  const u32 = n => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+  const locals = [];
+  const central = [];
+  let offset = 0;
+  for (const file of files) {
+    const name = encoder.encode(file.name);
+    const crc = crc32(file.data);
+    const localHeader = new Uint8Array([
+      80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      ...u32(crc), ...u32(file.data.length), ...u32(file.data.length), ...u16(name.length), 0, 0,
+      ...name,
+    ]);
+    locals.push(localHeader, file.data);
+    central.push(
+      new Uint8Array([
+        80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ...u32(crc), ...u32(file.data.length), ...u32(file.data.length), ...u16(name.length),
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...u32(offset),
+        ...name,
+      ]),
+    );
+    offset += localHeader.length + file.data.length;
+  }
+  const cdSize = central.reduce((sum, part) => sum + part.length, 0);
+  const eocd = new Uint8Array([
+    80, 75, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(cdSize), ...u32(offset), 0, 0,
+  ]);
+  const total = offset + cdSize + eocd.length;
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const part of [...locals, ...central, eocd]) {
+    out.set(part, pos);
+    pos += part.length;
+  }
+  return out;
+}
+
 export const REDACTED_PII_PLACEHOLDER = "[REDACTED PERSONAL INFO]";
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
 
@@ -336,6 +406,24 @@ export const MCP_TOOL_DEFINITIONS = [
         category: { type: "string" },
         bleedMm: { type: "number" },
         colorProfile: { type: "string", enum: ["rgb", "cmyk"] },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "save_to_valopankki",
+    description:
+      "Save the active design as a .wegra project archive (default) or rendered image (png/jpeg/webp) into Valopankki, optionally inside a collection/folder.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string", description: "Optional project ID." },
+        title: { type: "string", description: "Asset title in Valopankki." },
+        description: { type: "string", description: "Optional description." },
+        collectionId: { type: "string", description: "Optional Valopankki collection/folder ID." },
+        tags: { type: "array", items: { type: "string" }, description: "Optional tags." },
+        format: { type: "string", enum: ["wegra", "png", "jpeg", "webp"], description: "File format (default 'wegra')." },
+        kind: { type: "string", enum: ["graphic", "photo", "logo", "symbol", "badge"], description: "Asset kind (default 'graphic')." },
       },
       additionalProperties: false,
     },
@@ -1387,6 +1475,78 @@ export function createStudioMcpExecutor({
             projectId: project.id,
             title,
             sipsi: sipsiResult,
+          });
+        }
+
+        case "save_to_valopankki": {
+          if (!config.valopankkiUrl) {
+            throw new Error("Valopankki URL (STUDIO_VALOPANKKI_URL) is not configured.");
+          }
+          const project = await resolveProject(args.projectId, "viewer");
+          const title = (typeof args.title === "string" && args.title.trim()) || project.name;
+          const format =
+            args.format === "png" || args.format === "jpeg" || args.format === "webp" ? args.format : "wegra";
+          const kind =
+            typeof args.kind === "string" && ["graphic", "photo", "logo", "symbol", "badge"].includes(args.kind)
+              ? args.kind
+              : "graphic";
+          const slug = safeFileSlug(title);
+          let fileBlob;
+          let fileName;
+          if (format === "wegra") {
+            const bytes = buildWegraArchive(project.document);
+            fileBlob = new Blob([bytes], { type: "application/zip" });
+            fileName = `${slug}.wegra`;
+          } else {
+            const { buffer, mimeType } = await renderRaster(project.document, { pageIndex: 0, format });
+            fileBlob = new Blob([buffer], { type: mimeType });
+            fileName = `${slug}.${format === "jpeg" ? "jpg" : format}`;
+          }
+          const form = new FormData();
+          form.append("file", fileBlob, fileName);
+          form.append("title", title);
+          form.append("kind", kind);
+          if (typeof args.description === "string" && args.description.trim()) {
+            form.append("description", args.description.trim());
+          }
+          if (typeof args.collectionId === "string" && args.collectionId.trim()) {
+            form.append("collectionId", args.collectionId.trim());
+          }
+          if (Array.isArray(args.tags)) {
+            for (const tag of args.tags) {
+              if (typeof tag === "string" && tag.trim()) form.append("tags", tag.trim());
+            }
+          }
+          const uploadRes = await fetchImpl(joinUrl(config.valopankkiUrl, "api/v1/assets").href, {
+            method: "POST",
+            headers: {
+              Accept: "application/json",
+              ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+            },
+            body: form,
+          });
+          if (!uploadRes.ok) {
+            throw new Error(`Valopankki upload failed with status ${uploadRes.status}.`);
+          }
+          const asset = await uploadRes.json();
+          const url =
+            asset.originalDownloadUrl ||
+            asset.previewUrl ||
+            asset.url ||
+            asset.variantUrls?.[0]?.url ||
+            asset.variants?.find(v => v.url)?.url;
+          exportsList.push({
+            kind: "valopankki",
+            url,
+            summary: `Saved "${title}" (${fileName}) to Valopankki`,
+            details: { title, fileName, format, assetId: asset.id },
+          });
+          return asToolResult({
+            ok: true,
+            projectId: project.id,
+            format,
+            fileName,
+            asset,
           });
         }
 

@@ -10,6 +10,7 @@ import {
   requestPdfExport,
   requestPngExport,
   requestVideoExport,
+  serializeWegra,
 } from "@jsilvanus/graphics-editor";
 import type {
   BatchExportItem,
@@ -512,4 +513,77 @@ export async function renderAndUploadCurrentSlide(
     asset.variants?.find(variant => variant.url)?.url;
   if (!url) throw new Error("Valopankki did not return a public URL for the uploaded slide.");
   return url;
+}
+
+export async function saveDesignToValopankki({
+  mediaLibrary,
+  document,
+  title,
+  description,
+  collectionId,
+  tags,
+  format = "wegra",
+  renderServiceUrl,
+  fetch: fetcher = globalThis.fetch,
+}: {
+  mediaLibrary: MediaLibrary;
+  document: GraphicsDocument;
+  title: string;
+  description?: string;
+  collectionId?: string;
+  tags?: string[];
+  format?: "wegra" | RasterExportFormat;
+  renderServiceUrl?: string;
+  fetch?: typeof fetch;
+}) {
+  if (!("uploadAsset" in mediaLibrary) || !mediaLibrary.uploadAsset) {
+    throw new Error("Valopankki uploads are unavailable for this account.");
+  }
+  const slug = title.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "design";
+  let file: Blob;
+  let fileName: string;
+  if (format === "wegra") {
+    const bytes = await serializeWegra({ document });
+    file = new Blob(
+      [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+      {
+        type: "application/zip",
+      },
+    );
+    fileName = `${slug}.wegra`;
+  } else {
+    if (!renderServiceUrl) {
+      throw new Error("STUDIO_RENDER_SERVICE_URL is required to export raster images to Valopankki.");
+    }
+    const singlePage = orderedPageDocument(document);
+    const page = singlePage.pages?.[0];
+    file = await requestPngExport(
+      renderServiceUrl,
+      {
+        document: page
+          ? {
+              ...singlePage,
+              width: page.width ?? singlePage.width,
+              height: page.height ?? singlePage.height,
+              background: page.background ?? singlePage.background,
+              layers: page.layers,
+              pages: undefined,
+              compositions: undefined,
+              viewports: undefined,
+            }
+          : singlePage,
+        format,
+      },
+      { fetch: fetcher, mediaLibrary },
+    );
+    fileName = `${slug}.${format === "jpeg" ? "jpg" : format}`;
+  }
+  return mediaLibrary.uploadAsset(file, {
+    fileName,
+    title,
+    description: description?.trim() || undefined,
+    kind: "graphic",
+    collectionId: collectionId || undefined,
+    tags: tags?.length ? tags : undefined,
+  });
 }

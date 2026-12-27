@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { GraphicsEditor, createMediaLibraryClient, listSissiScreens } from "@jsilvanus/graphics-editor";
-import type { GraphicsDocument, MediaLibrary, SissiScreen } from "@jsilvanus/graphics-editor";
+import type {
+  GraphicsDocument,
+  MediaLibrary,
+  MediaLibraryCollection,
+  SissiScreen,
+} from "@jsilvanus/graphics-editor";
 import { ApiError, studioApi } from "./api";
 import { AiChatPanel } from "./AiChatPanel";
 import {
@@ -25,12 +30,13 @@ import {
   pushProjectorDeck,
   renderAndUploadCurrentSlide,
   renderPageItems,
+  saveDesignToValopankki,
   type StudioConfig,
 } from "./workflows";
 
 type SaveState = "saved" | "saving" | "unsaved" | "conflict" | "error";
 
-type EditorModal = "social" | "projector" | "sissi" | "print" | "sipsi" | "share" | "template";
+type EditorModal = "social" | "projector" | "sissi" | "print" | "sipsi" | "valopankki" | "share" | "template";
 type EditorDrawer = "versions" | "comments" | "ai";
 
 interface ConflictState {
@@ -605,6 +611,117 @@ function SipsiPublishModal({
   );
 }
 
+function ValopankkiSaveModal({
+  document,
+  projectName,
+  mediaLibrary,
+  renderServiceUrl,
+  onClose,
+}: {
+  document: GraphicsDocument;
+  projectName: string;
+  mediaLibrary: MediaLibrary;
+  renderServiceUrl?: string;
+  onClose: () => void;
+}) {
+  const [title, setTitle] = useState(projectName);
+  const [description, setDescription] = useState("");
+  const [format, setFormat] = useState<"wegra" | "png" | "jpeg" | "webp">("wegra");
+  const [collectionId, setCollectionId] = useState("");
+  const [tagsText, setTagsText] = useState("");
+  const [collections, setCollections] = useState<MediaLibraryCollection[]>([]);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    mediaLibrary
+      .getCollections?.()
+      .then(list => setCollections(Array.isArray(list) ? list : []))
+      .catch(() => setCollections([]));
+  }, [mediaLibrary]);
+
+  const save = async () => {
+    setBusy(true);
+    setStatus(format === "wegra" ? "Packaging .wegra archive…" : "Rendering and uploading…");
+    setError("");
+    try {
+      const tags = tagsText
+        .split(",")
+        .map(tag => tag.trim())
+        .filter(Boolean);
+      const asset = await saveDesignToValopankki({
+        mediaLibrary,
+        document,
+        title: title.trim() || projectName,
+        description,
+        collectionId: collectionId || undefined,
+        tags,
+        format,
+        renderServiceUrl,
+      });
+      setStatus(`Saved "${asset.title || title}" (${asset.fileName}) to Valopankki`);
+    } catch (cause) {
+      setStatus("");
+      setError(message(cause, "Could not save design to Valopankki."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal onClose={onClose} title="Save to Valopankki">
+      <p>Save this design as a .wegra project file or rendered image in your Valopankki folder/collection.</p>
+      <label className="field">
+        Title
+        <input value={title} onChange={event => setTitle(event.target.value)} />
+      </label>
+      <label className="field">
+        Format
+        <select value={format} onChange={event => setFormat(event.target.value as typeof format)}>
+          <option value="wegra">.wegra design file (editable)</option>
+          <option value="png">PNG image</option>
+          <option value="jpeg">JPEG image</option>
+          <option value="webp">WebP image</option>
+        </select>
+      </label>
+      <label className="field">
+        Collection / Folder
+        <select value={collectionId} onChange={event => setCollectionId(event.target.value)}>
+          <option value="">Default / Unfiled</option>
+          {collections.map(collection => (
+            <option key={collection.id} value={collection.id}>
+              {collection.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        Description
+        <textarea rows={2} value={description} onChange={event => setDescription(event.target.value)} />
+      </label>
+      <label className="field">
+        Tags (comma-separated)
+        <input
+          placeholder="church, poster, autumn"
+          value={tagsText}
+          onChange={event => setTagsText(event.target.value)}
+        />
+      </label>
+      <ActionStatus value={status} />
+      {error && <p className="error">{error}</p>}
+      <footer>
+        <button disabled={busy} onClick={onClose} type="button">
+          Close
+        </button>
+        <button className="primary" disabled={busy || !title.trim()} onClick={save} type="button">
+          {busy ? "Saving…" : "Save to Valopankki"}
+        </button>
+      </footer>
+    </Modal>
+  );
+}
+
 export function EditorScreen({
   projectId,
   token,
@@ -1086,6 +1203,11 @@ export function EditorScreen({
                 Save as template
               </button>
             )}
+            {project && document && (
+              <button onClick={() => setModal("valopankki")} type="button">
+                Save to Valopankki
+              </button>
+            )}
             <button onClick={() => setModal("social")} type="button">
               Social pack
             </button>
@@ -1266,13 +1388,24 @@ export function EditorScreen({
           onClose={() => setModal(undefined)}
         />
       )}
+      {document && project && modal === "valopankki" && mediaLibrary && (
+        <ValopankkiSaveModal
+          document={document}
+          mediaLibrary={mediaLibrary}
+          onClose={() => setModal(undefined)}
+          projectName={project.name}
+          renderServiceUrl={config.renderServiceUrl}
+        />
+      )}
       {modal &&
         modal !== "share" &&
         modal !== "template" &&
-        (!config.renderServiceUrl ||
-          (modal === "projector" && (!config.piGatewayUrl || !token)) ||
-          (modal === "sissi" && (!config.sissiUrl || !token)) ||
-          (modal === "sipsi" && (!config.sipsiUrl || !token))) && (
+        ((modal === "valopankki" && !mediaLibrary) ||
+          (modal !== "valopankki" &&
+            (!config.renderServiceUrl ||
+              (modal === "projector" && (!config.piGatewayUrl || !token)) ||
+              (modal === "sissi" && (!config.sissiUrl || !token)) ||
+              (modal === "sipsi" && (!config.sipsiUrl || !token))))) && (
           <Modal onClose={() => setModal(undefined)} title="Publishing unavailable">
             <p className="error">Configure the Studio render, connector and Tunnus URLs before publishing.</p>
           </Modal>

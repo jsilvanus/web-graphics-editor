@@ -427,4 +427,34 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "save_to_valopankki",
+    description:
+      "Save the active design as a .wegra project archive (default) or rendered image (png/jpeg/webp) into Valopankki, optionally inside a collection/folder.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string", description: "Optional project ID." },
+        title: { type: "string", description: "Asset title in Valopankki." },
+        description: { type: "string", description: "Optional description." },
+        collectionId: { type: "string", description: "Optional Valopankki collection/folder ID." },
+        tags: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional tags.",
+        },
+        format: {
+          type: "string",
+          enum: ["wegra", "png", "jpeg", "webp"],
+          description: "File format to save (default 'wegra').",
+        },
+        kind: {
+          type: "string",
+          enum: ["graphic", "photo", "logo", "symbol", "badge"],
+          description: "Valopankki asset kind (default 'graphic').",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
 ];
