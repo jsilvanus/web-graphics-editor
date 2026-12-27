@@ -1,11 +1,11 @@
 import type { FC } from "react";
-import type { Easing, AnimationKeyframe } from "../../types";
+import type { AnimationValue, Easing, AnimationKeyframe } from "../../types";
 
 export type TimelineKeyframeEditorValue = AnimationKeyframe;
 export interface TimelineKeyframeEditorProps {
   value?: TimelineKeyframeEditorValue;
   onTimeChange: (time: number) => void;
-  onValueChange: (value: number) => void;
+  onValueChange: (value: AnimationValue) => void;
   onEasingChange: (easing: Easing) => void;
   onDelete: () => void;
 }
@@ -41,17 +41,33 @@ export const TimelineKeyframeEditor: FC<TimelineKeyframeEditorProps> = ({
           onChange={e => onTimeChange(Number(e.target.value) || 0)}
         />
       </label>
-      <label>
-        Value
-        <input
-          type="number"
-          step="0.01"
-          value={typeof value.value === "number" ? value.value : ""}
-          disabled={typeof value.value !== "number"}
-          title={typeof value.value === "number" ? undefined : "Only numeric keyframes can be edited here"}
-          onChange={e => onValueChange(Number(e.target.value) || 0)}
-        />
-      </label>
+      {typeof value.value === "boolean" ? (
+        <label>
+          Value
+          <select
+            value={String(value.value)}
+            onChange={event => onValueChange(event.target.value === "true")}
+          >
+            <option value="true">Visible</option>
+            <option value="false">Hidden</option>
+          </select>
+        </label>
+      ) : typeof value.value === "string" ? (
+        <label>
+          Value
+          <input type="text" value={value.value} onChange={event => onValueChange(event.target.value)} />
+        </label>
+      ) : (
+        <label>
+          Value
+          <input
+            type="number"
+            step="0.01"
+            value={typeof value.value === "number" ? value.value : ""}
+            onChange={e => onValueChange(Number(e.target.value) || 0)}
+          />
+        </label>
+      )}
       <label>
         Easing
         <select value={easing} onChange={e => onEasingChange(e.target.value as Easing)}>

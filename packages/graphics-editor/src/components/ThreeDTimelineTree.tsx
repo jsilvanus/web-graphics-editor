@@ -18,28 +18,8 @@ export interface ThreeDTimelineTreeProps {
     targetId: string,
     property: Graphics3DAnimatedProperty,
   ) => ReactNode;
+  onEditWorldAnimation?: (worldId: string) => void;
 }
-
-const MESH_PROPERTIES: Graphics3DAnimatedProperty[] = [
-  "positionX",
-  "positionY",
-  "positionZ",
-  "rotationX",
-  "rotationY",
-  "rotationZ",
-  "scaleX",
-  "scaleY",
-  "scaleZ",
-];
-const CAMERA_PROPERTIES: Graphics3DAnimatedProperty[] = [
-  "positionX",
-  "positionY",
-  "positionZ",
-  "rotationX",
-  "rotationY",
-  "rotationZ",
-  "fov",
-];
 
 /** The 3D timeline tree is world-driven: unanimated entities are visible immediately. */
 export const ThreeDTimelineTree: FC<ThreeDTimelineTreeProps> = ({
@@ -49,6 +29,7 @@ export const ThreeDTimelineTree: FC<ThreeDTimelineTreeProps> = ({
   expanded,
   toggle,
   renderTrack,
+  onEditWorldAnimation,
 }) => (
   <>
     {views.map(layer => {
@@ -67,27 +48,10 @@ export const ThreeDTimelineTree: FC<ThreeDTimelineTreeProps> = ({
               {(["opacity", "visibility"] as Graphics3DAnimatedProperty[]).map(p =>
                 renderTrack("view", viewId, p),
               )}
-              <div className="ge-tree-label">Objects</div>
-              {world?.meshes.length ? (
-                world.meshes.map(mesh => (
-                  <div className="ge-3d-object" key={mesh.id}>
-                    <b>◆ {mesh.name || mesh.id}</b>
-                    {MESH_PROPERTIES.map(p => renderTrack("mesh", mesh.id, p))}
-                  </div>
-                ))
-              ) : (
-                <div className="ge-tree-empty">No 3D objects</div>
-              )}
-              <div className="ge-tree-label">Cameras</div>
-              {world?.cameras.length ? (
-                world.cameras.map(camera => (
-                  <div className="ge-3d-object" key={camera.id}>
-                    <b>◉ {camera.name || camera.id}</b>
-                    {CAMERA_PROPERTIES.map(p => renderTrack("camera", camera.id, p))}
-                  </div>
-                ))
-              ) : (
-                <div className="ge-tree-empty">No 3D cameras</div>
+              {world && onEditWorldAnimation && (
+                <button type="button" onClick={() => onEditWorldAnimation(world.id)}>
+                  Edit World Timeline →
+                </button>
               )}
             </div>
           )}

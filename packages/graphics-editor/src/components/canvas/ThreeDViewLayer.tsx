@@ -111,14 +111,12 @@ export function ThreeDViewLayer({ layer, view, world, currentTime, assets = [] }
     settings.environmentIntensity,
     assets,
   ]);
-  if (!camera) return null;
-  const opacity = Math.max(0, Math.min(1, Number(layer.style?.opacity ?? 1)));
+  if (!camera || view.visible === false) return null;
   const style: React.CSSProperties = {
     width: "100%",
     height: "100%",
     overflow: "hidden",
     pointerEvents: "none",
-    opacity,
   };
   return (
     <div ref={hostRef} id={`ge-3d-live-${layer.id}`} style={style}>

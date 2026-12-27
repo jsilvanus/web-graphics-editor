@@ -57,10 +57,10 @@ This is the implementation roadmap for the 3D editor. Keep the architecture modu
 - [x] animate mesh transforms
 - [x] animate cameras
 - [x] animate lights
-- [ ] animate View properties
+- [x] animate View properties
 - [x] visibility animation
 - [x] interpolation/easing
-- [ ] 3D timeline UI cleanup
+- [x] 3D timeline UI cleanup
 - [x] connect animated 3D state to renderer
 - [x] world-local time mapping and looping
 

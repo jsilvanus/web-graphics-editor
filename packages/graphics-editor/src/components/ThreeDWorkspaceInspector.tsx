@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type {
   Graphics3DMaterial,
+  Graphics3DAnimatedProperty,
   Graphics3DCamera,
   Graphics3DLight,
   Graphics3DMesh,
@@ -38,6 +39,13 @@ export interface ThreeDWorkspaceInspectorProps {
   onUploadAsset?: (file: File) => Promise<GraphicsAsset>;
   onAddMaterial: () => void;
   onUpdateMaterial: (id: string, patch: Partial<Graphics3DMaterial>) => void;
+  currentWorldTime?: number;
+  onKeyframe?: (
+    targetType: "mesh" | "camera" | "light",
+    targetId: string,
+    property: Graphics3DAnimatedProperty,
+    value: number | string | boolean,
+  ) => void;
 }
 type Axis = "x" | "y" | "z";
 const AXES: Axis[] = ["x", "y", "z"];
@@ -46,11 +54,13 @@ function VectorFields({
   values,
   onChange,
   step = 0.1,
+  onKeyframe,
 }: {
   label: string;
   values: [number, number, number];
   onChange: (index: number, value: number) => void;
   step?: number;
+  onKeyframe?: (index: number, value: number) => void;
 }) {
   return (
     <fieldset style={{ border: 0, padding: 0, margin: "8px 0" }}>
@@ -64,6 +74,16 @@ function VectorFields({
             value={values[i]}
             onChange={e => onChange(i, Number(e.target.value))}
           />
+          {onKeyframe && (
+            <button
+              type="button"
+              title={`Keyframe ${axis}`}
+              aria-label={`Keyframe ${label} ${axis}`}
+              onClick={() => onKeyframe(i, values[i])}
+            >
+              ◆
+            </button>
+          )}
         </label>
       ))}
     </fieldset>
@@ -100,6 +120,8 @@ export function ThreeDWorkspaceInspector({
   onUploadAsset,
   onAddMaterial,
   onUpdateMaterial,
+  currentWorldTime,
+  onKeyframe,
 }: ThreeDWorkspaceInspectorProps) {
   const selected = world.meshes.find(mesh => mesh.id === selectedId);
   const light = world.lights?.find(item => item.id === selectedLightId);
@@ -217,16 +239,44 @@ export function ThreeDWorkspaceInspector({
             label="Position"
             values={selected.transform.position}
             onChange={(i, v) => changeVector("position", i, v)}
+            onKeyframe={
+              currentWorldTime === undefined
+                ? undefined
+                : (i, value) =>
+                    onKeyframe?.(
+                      "mesh",
+                      selected.id,
+                      (["positionX", "positionY", "positionZ"] as const)[i],
+                      value,
+                    )
+            }
           />
           <VectorFields
             label="Rotation (radians)"
             values={selected.transform.rotation}
             onChange={(i, v) => changeVector("rotation", i, v)}
+            onKeyframe={
+              currentWorldTime === undefined
+                ? undefined
+                : (i, value) =>
+                    onKeyframe?.(
+                      "mesh",
+                      selected.id,
+                      (["rotationX", "rotationY", "rotationZ"] as const)[i],
+                      value,
+                    )
+            }
           />
           <VectorFields
             label="Scale"
             values={selected.transform.scale}
             onChange={(i, v) => changeVector("scale", i, v)}
+            onKeyframe={
+              currentWorldTime === undefined
+                ? undefined
+                : (i, value) =>
+                    onKeyframe?.("mesh", selected.id, (["scaleX", "scaleY", "scaleZ"] as const)[i], value)
+            }
           />
           <h4>Material</h4>
           <label style={{ display: "block" }}>
@@ -358,6 +408,17 @@ export function ThreeDWorkspaceInspector({
                 p[i] = Number.isFinite(v) ? v : 0;
                 onUpdateLight(light.id, { position: p });
               }}
+              onKeyframe={
+                currentWorldTime === undefined
+                  ? undefined
+                  : (i, value) =>
+                      onKeyframe?.(
+                        "light",
+                        light.id,
+                        (["positionX", "positionY", "positionZ"] as const)[i],
+                        value,
+                      )
+              }
             />
           )}
           {light.type !== "ambient" && (
@@ -369,7 +430,26 @@ export function ThreeDWorkspaceInspector({
                 rotation[i] = Number.isFinite(v) ? v : 0;
                 onUpdateLight(light.id, { rotation });
               }}
+              onKeyframe={
+                currentWorldTime === undefined
+                  ? undefined
+                  : (i, value) =>
+                      onKeyframe?.(
+                        "light",
+                        light.id,
+                        (["rotationX", "rotationY", "rotationZ"] as const)[i],
+                        value,
+                      )
+              }
             />
+          )}
+          {currentWorldTime !== undefined && (
+            <button
+              type="button"
+              onClick={() => onKeyframe?.("light", light.id, "intensity", light.intensity ?? 1)}
+            >
+              ◆ Keyframe intensity
+            </button>
           )}
           {(light.type === "point" || light.type === "spot") && (
             <label style={{ display: "block" }}>
@@ -452,6 +532,17 @@ export function ThreeDWorkspaceInspector({
                 p[i] = v;
                 onUpdateCamera(camera.id, { position: p });
               }}
+              onKeyframe={
+                currentWorldTime === undefined
+                  ? undefined
+                  : (i, value) =>
+                      onKeyframe?.(
+                        "camera",
+                        camera.id,
+                        (["positionX", "positionY", "positionZ"] as const)[i],
+                        value,
+                      )
+              }
             />
             <VectorFields
               label="Camera rotation"
@@ -461,6 +552,17 @@ export function ThreeDWorkspaceInspector({
                 rotation[i] = v;
                 onUpdateCamera(camera.id, { rotation });
               }}
+              onKeyframe={
+                currentWorldTime === undefined
+                  ? undefined
+                  : (i, value) =>
+                      onKeyframe?.(
+                        "camera",
+                        camera.id,
+                        (["rotationX", "rotationY", "rotationZ"] as const)[i],
+                        value,
+                      )
+              }
             />
             <label style={{ display: "block" }}>
               Near{" "}
@@ -494,6 +596,14 @@ export function ThreeDWorkspaceInspector({
                   onChange={e => onUpdateCamera(camera.id, { fov: Number(e.target.value) })}
                 />
               </label>
+            )}
+            {camera.projection === "perspective" && currentWorldTime !== undefined && (
+              <button
+                type="button"
+                onClick={() => onKeyframe?.("camera", camera.id, "fov", camera.fov ?? 50)}
+              >
+                ◆ Keyframe FOV
+              </button>
             )}
             {camera.projection === "orthographic" && (
               <label style={{ display: "block" }}>

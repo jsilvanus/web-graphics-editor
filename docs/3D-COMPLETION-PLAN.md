@@ -130,16 +130,16 @@ flowchart LR
 
 **Goal:** Close every unchecked item in [`3d-feature-plan.md`](./3d-feature-plan.md) §4 (`animate View properties`, `3D timeline UI cleanup`) and enforce the two-timeline separation in [`WORLD-TIME-MODEL.md`](./WORLD-TIME-MODEL.md).
 
-- [ ] **3.1 Unify animation evaluators & wire `tracks3d` View animation** (`world-animation.ts`, `3d-animation.ts`, `composition-evaluator.ts`, `CanvasLayerContent.tsx`):
+- [x] **3.1 Unify animation evaluators & wire `tracks3d` View animation** (`world-animation.ts`, `3d-animation.ts`, `composition-evaluator.ts`, `CanvasLayerContent.tsx`):
   - Fix `evaluate3DViewAtTime()` to evaluate **both** 2D transform tracks (`x`, `y`, `width`, `height`, `rotation`, `opacity`) AND `timeline.tracks3d` entries where `targetType === "view"` (`opacity`, `visibility`, plus view `worldTime` offset/rate if keyframed).
   - Fix `composition-evaluator.ts` to evaluate the View at **main timeline `time`** (not `worldTime`), and evaluate the World separately at `mapWorldTime(time, evaluatedView.worldTime)`.
   - Unify `evaluate3DWorldAtTime` onto `evaluateWorldAtTime` so lights, meshes, and cameras always follow one code path.
   - Pass evaluated view state (`opacity`, `visibility`, `worldTime`) into `ThreeDViewLayer` on the 2D canvas.
-- [ ] **3.2 Clean up & power up `WorldTimelinePanel` and mount it in `ThreeDWorkspace`** (`WorldTimelinePanel.tsx`, `world-keyframe-edit.ts`, `ThreeDWorkspace.tsx`):
+- [x] **3.2 Clean up & power up `WorldTimelinePanel` and mount it in `ThreeDWorkspace`** (`WorldTimelinePanel.tsx`, `world-keyframe-edit.ts`, `ThreeDWorkspace.tsx`):
   - Add collapsible bottom World Timeline drawer inside `ThreeDWorkspace` with Play/Pause (`requestAnimationFrame`), scrubbable ruler, loop toggle, and duration control.
   - Evaluate `world` at `worldTime` for live viewport preview while playing/scrubbing; wire keyframe diamond (`◆`) buttons next to inspector fields calling `editWorldPropertyAtTime()` (extended to support `"light"` targets).
   - Fix `WorldTimelinePanel`: support `mesh`, `camera`, and `light` tracks; allow adding/removing tracks; seed new keyframes from the actual current evaluated value (not `0`); wire `TimelineKeyframeEditor` for value, time, easing, and delete.
-- [ ] **3.3 Clean up `ThreeDTimelineTree` & consolidate `Graphics3DViewInspector`** (`ThreeDTimelineTree.tsx`, `Graphics3DViewInspector.tsx`, `GraphicsEditor.tsx`):
+- [x] **3.3 Clean up `ThreeDTimelineTree` & consolidate `Graphics3DViewInspector`** (`ThreeDTimelineTree.tsx`, `Graphics3DViewInspector.tsx`, `GraphicsEditor.tsx`):
   - On the main `SceneTimeline`, show only **View presentation tracks** (`opacity`, `visibility`, plus a `+ Add track` picker) with a clear "Edit World Timeline →" button for world-local tracks.
   - Replace the duplicated inline inspector in `GraphicsEditor.tsx` with the consolidated `Graphics3DViewInspector` containing: World/Camera selectors, **Object Visibility filter** (`all` / `include` / `exclude` with mesh checkboxes), **World Time mapping** (offset, rate, loop, inPoint, outPoint), Render mode & `Graphics3DRenderSettingsPanel`, and buttons for **"Edit 3D World"** and **"Edit World Animation"**.
   - Remove dead `SceneTimeline.tsx.old`.

@@ -9,7 +9,7 @@ export interface WorldEditResult {
 }
 export function editWorldPropertyAtTime(
   world: Graphics3DWorld,
-  targetType: "mesh" | "camera",
+  targetType: "mesh" | "camera" | "light",
   targetId: string,
   property: Graphics3DAnimatedProperty,
   time: number,

@@ -7,7 +7,7 @@ import { WorldTimelinePanel } from "./components/WorldTimelinePanel";
 import { LayerList } from "./components/LayerList";
 import { LayerProperties } from "./components/properties/LayerProperties";
 import { CompositionProperties } from "./components/properties/CompositionProperties";
-import { Graphics3DRenderSettingsPanel } from "./components/Graphics3DRenderSettingsPanel";
+import { Graphics3DViewInspector } from "./components/Graphics3DViewInspector";
 import { AssetBrowserPanel } from "./components/studio/AssetBrowserPanel";
 import { BrandKitPanel, MEDIA_LIBRARY_ASSET_DRAG_TYPE } from "./components/studio/BrandKitPanel";
 import { DocumentSettingsPanel } from "./components/studio/DocumentSettingsPanel";
@@ -71,8 +71,6 @@ import type {
   GraphicsAsset,
   GraphicsEditorProps,
   GraphicsDocument,
-  Graphics3DView,
-  Graphics3DCamera,
   ImageCrop,
   Layer,
   LayerType,
@@ -1298,10 +1296,6 @@ export function GraphicsEditor({
           : composeDocumentAtTime(document, timeline.currentTime);
       })()
     : composeDocumentAtTime(document, timeline.currentTime);
-  const selectedCamera =
-    selected3DView && selected3DWorld
-      ? selected3DWorld.cameras.find((camera: Graphics3DCamera) => camera.id === selected3DView.cameraId)
-      : undefined;
   const editSelectedWorld = useCallback(() => {
     if (selected3DWorld) enterWorld(selected3DWorld.id);
   }, [enterWorld, selected3DWorld]);
@@ -1361,9 +1355,26 @@ export function GraphicsEditor({
   const baseCanvasLayers = activeComposition
     ? animatedLayers.filter(layer => activeComposition.layerIds.includes(layer.id))
     : animatedLayers;
+  const evaluatedViews = new Map((compositorFrame?.views3d ?? []).map(view => [view.id, view]));
+  const presentedCanvasLayers = baseCanvasLayers.map(layer => {
+    if (layer.type !== "3d-view") return layer;
+    const view = evaluatedViews.get(layer.view3dId ?? layer.id);
+    return view
+      ? {
+          ...layer,
+          x: view.x,
+          y: view.y,
+          width: view.width,
+          height: view.height,
+          rotation: view.rotation ?? 0,
+          opacity: view.opacity ?? 1,
+          visible: view.visible ?? true,
+        }
+      : layer;
+  });
   const canvasLayers = activeViewport
-    ? baseCanvasLayers.map(layer => ({ ...layer, ...viewportOverride(layer, activeViewport.id) }))
-    : baseCanvasLayers;
+    ? presentedCanvasLayers.map(layer => ({ ...layer, ...viewportOverride(layer, activeViewport.id) }))
+    : presentedCanvasLayers;
   const canvasWidth = activeViewport ? activeViewport.width : document.width;
   const canvasHeight = activeViewport ? activeViewport.height : document.height;
   const canvasBackground = document.background ?? "#111";
@@ -1750,7 +1761,7 @@ export function GraphicsEditor({
               print={rawDocument.print}
               guideKind={isSlideMode ? "slide" : undefined}
               worlds3d={document.worlds3d ?? []}
-              views3d={document.views3d ?? []}
+              views3d={compositorFrame?.views3d ?? document.views3d ?? []}
               assets={projectAssets}
               currentTime={editorTime}
               onSelectLayer={select}
@@ -1904,71 +1915,14 @@ export function GraphicsEditor({
               onEnter={() => selectedLayer.compositionId && enterComposition(selectedLayer.compositionId)}
             />
           ) : showMotionControls && selected3DView && selected3DWorld ? (
-            <div className="ge-section">
-              <strong>{selected3DView.name ?? "3D View"}</strong>
-              <label style={{ display: "block", marginTop: 8 }}>
-                World{" "}
-                <select
-                  value={selected3DView.worldId}
-                  onChange={event => {
-                    const selectedWorld = document.worlds3d?.find(item => item.id === event.target.value);
-                    update3DView(selected3DView.id, {
-                      worldId: event.target.value,
-                      cameraId: selectedWorld?.cameras[0]?.id ?? selected3DView.cameraId,
-                    });
-                  }}
-                >
-                  {(document.worlds3d ?? []).map(item => (
-                    <option key={item.id} value={item.id}>
-                      {item.name ?? item.id}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label style={{ display: "block", marginTop: 8 }}>
-                Camera{" "}
-                <select
-                  value={selected3DView.cameraId}
-                  onChange={event => update3DView(selected3DView.id, { cameraId: event.target.value })}
-                >
-                  {selected3DWorld.cameras.map((camera: Graphics3DCamera) => (
-                    <option key={camera.id} value={camera.id}>
-                      {camera.name ?? camera.id}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label style={{ display: "block", marginTop: 8 }}>
-                Render{" "}
-                <select
-                  value={selected3DView.renderMode ?? "auto"}
-                  onChange={event =>
-                    update3DView(selected3DView.id, {
-                      renderMode: event.target.value as Graphics3DView["renderMode"],
-                    })
-                  }
-                >
-                  <option value="auto">Auto / prerender in 2D</option>
-                  <option value="prerender">Prerender</option>
-                  <option value="live">Live</option>
-                </select>
-              </label>
-              <Graphics3DRenderSettingsPanel
-                settings={selected3DView.renderSettings}
-                onChange={renderSettings => update3DView(selected3DView.id, { renderSettings })}
-              />
-              <button type="button" style={{ marginTop: 10, width: "100%" }} onClick={editSelectedWorld}>
-                Edit World Animation
-              </button>
-              <div style={{ marginTop: 10, fontSize: 12, opacity: 0.75 }}>
-                World objects: {selected3DWorld.meshes.length}
-              </div>
-              {selectedCamera && (
-                <div style={{ marginTop: 6, fontSize: 12, opacity: 0.65 }}>
-                  Camera FOV: {selectedCamera.fov}°
-                </div>
-              )}
-            </div>
+            <Graphics3DViewInspector
+              view={selected3DView}
+              worlds={document.worlds3d ?? []}
+              onChange={patch => update3DView(selected3DView.id, patch)}
+              onEditWorldAnimation={id => {
+                if (id === selected3DWorld.id) editSelectedWorld();
+              }}
+            />
           ) : selectedLayer ? (
             <LayerProperties
               layer={selectedLayer}
@@ -2091,6 +2045,7 @@ export function GraphicsEditor({
               views3d={document.views3d ?? []}
               onChange={changeTimeline}
               onSeek={seek}
+              onEditWorldAnimation={enterWorld}
             />
           )}
           <div className="ge-playback">

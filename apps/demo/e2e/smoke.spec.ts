@@ -124,17 +124,51 @@ test("3D workspace modeling and unified history work", async ({ page }) => {
   await expect.poll(async () => (await torusMesh()).geometry.uv).not.toEqual(uvBeforeProjection);
   await expect(page.getByLabel("UV island preview")).toBeVisible();
   await page.getByRole("button", { name: "+ Material", exact: true }).click();
+  await page.getByRole("button", { name: "box", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Use Material 1 slot" }).check();
+  await page.getByRole("checkbox", { name: "Use Material 2 slot" }).check();
   await page.getByRole("button", { name: "Faces", exact: true }).click();
   await page.mouse.click(canvas.x + canvas.width * 0.54, canvas.y + canvas.height * 0.48);
   await page.getByLabel("Face material slot").selectOption("1");
   await page.getByRole("button", { name: "Assign material", exact: true }).click();
-  await expect.poll(async () => (await torusMesh()).geometry.faceMaterials?.includes(1)).toBe(true);
+  await expect.poll(async () => (await boxMesh()).geometry.faceMaterials?.includes(1)).toBe(true);
 
   await page.getByRole("button", { name: "Shadows", exact: true }).click();
   await page.getByRole("button", { name: "Grid", exact: true }).click();
   await page.getByRole("button", { name: "Front", exact: true }).click();
   await page.getByRole("button", { name: /directional · key/ }).click();
   await expect(page.getByRole("button", { name: "Delete light", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit World Animation", exact: true }).click();
+  const timeline = page.getByRole("region", { name: "World timeline" });
+  await timeline.getByLabel("World timeline target type").selectOption("light");
+  await timeline.getByLabel("World timeline target", { exact: true }).selectOption("key");
+  await timeline.getByLabel("World timeline property").selectOption("intensity");
+  await timeline.getByRole("button", { name: "+ Add track", exact: true }).click();
+  await timeline.getByRole("button", { name: "+ keyframe", exact: true }).click();
+  await expect
+    .poll(
+      async () =>
+        (await world()).timeline?.tracks.find(
+          (track: { targetType: string; property: string }) =>
+            track.targetType === "light" && track.property === "intensity",
+        )?.keyframes.length,
+    )
+    .toBe(1);
+  await page.getByRole("button", { name: "◆ Keyframe intensity", exact: true }).click();
+  await expect
+    .poll(
+      async () =>
+        (await world()).timeline?.tracks.find(
+          (track: { targetType: string; property: string }) =>
+            track.targetType === "light" && track.property === "intensity",
+        )?.keyframes.length,
+    )
+    .toBe(1);
+  await timeline.getByLabel("World timeline scrubber").fill("1");
+  await timeline.getByRole("button", { name: "▶", exact: true }).click();
+  await expect
+    .poll(async () => timeline.getByText(/s \/ 10\.00s/).textContent())
+    .not.toContain("1.00s / 10.00s");
 
   expect(errors).toEqual([]);
 });

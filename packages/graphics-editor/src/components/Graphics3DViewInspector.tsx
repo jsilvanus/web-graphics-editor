@@ -1,10 +1,12 @@
 import type { Graphics3DView, Graphics3DWorld, WorldTimeMapping } from "../types";
+import { Graphics3DRenderSettingsPanel } from "./Graphics3DRenderSettingsPanel";
 
 export interface Graphics3DViewInspectorProps {
   view: Graphics3DView;
   worlds: Graphics3DWorld[];
   onChange: (patch: Partial<Omit<Graphics3DView, "id">>) => void;
   onEditWorld?: (worldId: string) => void;
+  onEditWorldAnimation?: (worldId: string) => void;
 }
 
 export function Graphics3DViewInspector({
@@ -12,11 +14,15 @@ export function Graphics3DViewInspector({
   worlds,
   onChange,
   onEditWorld,
+  onEditWorldAnimation,
 }: Graphics3DViewInspectorProps) {
   const world = worlds.find(item => item.id === view.worldId);
   const mapping: WorldTimeMapping = view.worldTime ?? { offset: 0, rate: 1 };
   const cameras = world?.cameras ?? [];
   const setMapping = (patch: Partial<WorldTimeMapping>) => onChange({ worldTime: { ...mapping, ...patch } });
+  const visibility = view.visibility ?? { mode: "all" as const, objects: [] };
+  const updateVisibility = (patch: Partial<NonNullable<Graphics3DView["visibility"]>>) =>
+    onChange({ visibility: { ...visibility, ...patch } });
 
   return (
     <aside style={{ padding: 12, display: "grid", gap: 8, fontSize: 13 }}>
@@ -49,7 +55,53 @@ export function Graphics3DViewInspector({
           ))}
         </select>
       </label>
-      {world && onEditWorld && <button onClick={() => onEditWorld(world.id)}>Edit World Animation</button>}
+      <label>
+        Render{" "}
+        <select
+          value={view.renderMode ?? "auto"}
+          onChange={event => onChange({ renderMode: event.target.value as Graphics3DView["renderMode"] })}
+        >
+          <option value="auto">Auto / prerender in 2D</option>
+          <option value="prerender">Prerender</option>
+          <option value="live">Live</option>
+        </select>
+      </label>
+      <fieldset style={{ border: "1px solid #ccc", padding: 8 }}>
+        <legend>Object visibility</legend>
+        <label>
+          Mode{" "}
+          <select
+            value={visibility.mode}
+            onChange={event =>
+              updateVisibility({
+                mode: event.target.value as NonNullable<Graphics3DView["visibility"]>["mode"],
+                objects: event.target.value === "all" ? [] : visibility.objects,
+              })
+            }
+          >
+            <option value="all">All</option>
+            <option value="include">Include only</option>
+            <option value="exclude">Exclude</option>
+          </select>
+        </label>
+        {visibility.mode !== "all" &&
+          world?.meshes.map(mesh => (
+            <label key={mesh.id} style={{ display: "block", marginTop: 4 }}>
+              <input
+                type="checkbox"
+                checked={visibility.objects.includes(mesh.id)}
+                onChange={event =>
+                  updateVisibility({
+                    objects: event.target.checked
+                      ? [...visibility.objects, mesh.id]
+                      : visibility.objects.filter(id => id !== mesh.id),
+                  })
+                }
+              />{" "}
+              {mesh.name ?? mesh.id}
+            </label>
+          ))}
+      </fieldset>
       <fieldset style={{ border: "1px solid #ccc", padding: 8 }}>
         <legend>World Time</legend>
         <label style={{ display: "block" }}>
@@ -102,6 +154,25 @@ export function Graphics3DViewInspector({
           />
         </label>
       </fieldset>
+      <Graphics3DRenderSettingsPanel
+        settings={view.renderSettings}
+        onChange={renderSettings => onChange({ renderSettings })}
+      />
+      <div style={{ display: "grid", gap: 6 }}>
+        <button
+          type="button"
+          disabled={!world || !onEditWorld}
+          title={!onEditWorld ? "3D World workspace integration is supplied by the host" : undefined}
+          onClick={() => world && onEditWorld?.(world.id)}
+        >
+          Edit 3D World
+        </button>
+        {world && onEditWorldAnimation && (
+          <button type="button" onClick={() => onEditWorldAnimation(world.id)}>
+            Edit World Animation
+          </button>
+        )}
+      </div>
       <p style={{ margin: 0, opacity: 0.7 }}>
         The view is a window into the selected World. World animation is edited in the World; this view
         controls how it is sampled.
