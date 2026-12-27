@@ -3,12 +3,18 @@ export type ActorType = "human" | "ai" | "automation";
 export interface Actor {
   type: ActorType;
   userId?: string;
+  name?: string;
   source?: string;
+  provider?: string;
+  model?: string;
 }
 export interface ActorVocabularyEntry {
   type: ActorType;
   userId?: string;
   pseudonym: string;
+  source?: string;
+  provider?: string;
+  model?: string;
 }
 export interface ActorVocabulary {
   actors: Record<string, ActorVocabularyEntry>;
@@ -57,7 +63,16 @@ export interface HistoryEntry {
   timestamp: number;
   label: string;
   actor: string;
+  actorType?: ActorType;
   operation: DocumentOperation;
+  provenance?: {
+    eventType?: string;
+    aiProvider?: string;
+    aiModel?: string;
+    aiSessionId?: string;
+    aiTurnId?: string;
+    aiTool?: string;
+  };
 }
 function moveAtIndex(document: GraphicsDocument, id: string, targetIndex: number): GraphicsDocument {
   const index = document.layers.findIndex(layer => layer.id === id);

@@ -1477,6 +1477,12 @@ a {
   cursor: not-allowed;
 }
 
+.ai-composer-actions button.ai-mic-button.is-recording {
+  border-color: #b42318;
+  color: #b42318;
+  background: #fef3f2;
+}
+
 dialog.studio-native-dialog {
   width: min(720px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
@@ -1571,4 +1577,48 @@ dialog.studio-native-dialog::backdrop {
   .ai-provider-row {
     grid-template-columns: 1fr;
   }
+}
+
+.provenance-summary {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #d7e2dd;
+  border-radius: 10px;
+  background: #f8fbfa;
+}
+
+.provenance-bar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.provenance-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: #dce8e2;
+  overflow: hidden;
+}
+
+.provenance-bar-ai {
+  height: 100%;
+  background: #0d5c46;
+}
+
+.provenance-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.provenance-events {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
 }

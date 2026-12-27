@@ -4,6 +4,8 @@ import type {
   AiChatResponse,
   AiClientConfig,
   AiProviderId,
+  AiTranscribeRequest,
+  AiTranscribeResponse,
   CollaboratorPresence,
   DesignComment,
   DesignRecord,
@@ -12,10 +14,13 @@ import type {
   MeResponse,
   ProjectCollaborator,
   ProjectInput,
+  ProjectProvenanceResponse,
   ProjectShareLink,
   ProjectSharingInfo,
   ProjectUpdate,
   RestoreVersionResponse,
+  ReviewLayerProvenanceRequest,
+  ReviewLayerProvenanceResponse,
   StudioConfig,
   TemplateInput,
 } from "./types";
@@ -221,5 +226,27 @@ export const studioApi = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  transcribeAudio: (input: AiTranscribeRequest) =>
+    request<AiTranscribeResponse>("/api/ai/transcribe", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  provenance: (projectId: string, opts?: { includeManifest?: boolean; includeHistory?: boolean }) => {
+    const params = new URLSearchParams();
+    if (opts?.includeManifest) params.set("includeManifest", "true");
+    if (opts?.includeHistory) params.set("includeHistory", "true");
+    const qs = params.toString();
+    return request<ProjectProvenanceResponse>(
+      `/api/projects/${encodeURIComponent(projectId)}/provenance${qs ? `?${qs}` : ""}`,
+    );
+  },
+  reviewLayerProvenance: (projectId: string, layerId: string, input: ReviewLayerProvenanceRequest) =>
+    request<ReviewLayerProvenanceResponse>(
+      `/api/projects/${encodeURIComponent(projectId)}/provenance/${encodeURIComponent(layerId)}/review`,
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+    ),
   logout: () => request<{ redirectTo: string }>("/auth/logout", { method: "POST" }),
 };

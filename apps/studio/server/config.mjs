@@ -106,6 +106,9 @@ export function readConfig(environment = process.env) {
     sipsiUrl: value(environment, "STUDIO_SIPSI_URL"),
     sieveUrl: value(environment, "STUDIO_SIEVE_URL"),
     annoUrl: value(environment, "STUDIO_ANNO_URL"),
+    sttUrl: value(environment, "STUDIO_STT_URL"),
+    sttApiKey: value(environment, "STUDIO_STT_API_KEY"),
+    sttLanguage: value(environment, "STUDIO_STT_LANGUAGE", "fi") || "fi",
     secureCookies: value(environment, "NODE_ENV") === "production",
     ai: readAiEnvConfig(environment),
     oidc: {

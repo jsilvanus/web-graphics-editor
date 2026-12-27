@@ -484,3 +484,36 @@ export type {
   EventsPanelData,
   CuratedEvent,
 } from "./components/studio/EventsPanel";
+export { createHistory, appendHistory, reconstructVersion, mergeDocumentHistory } from "./history/store";
+export type { DocumentHistory, HistoryCheckpoint } from "./history/store";
+export { applyOperation, invertOperation, diffOperations } from "./history/operations";
+export type {
+  Actor,
+  ActorType,
+  ActorVocabulary,
+  ActorVocabularyEntry,
+  DocumentOperation,
+  HistoryEntry,
+} from "./history/operations";
+export {
+  canonicalizeLayerContent,
+  hashLayerContent,
+  hashDocumentContent,
+  actorIdForActor,
+  upsertActor,
+  extractAffectedLayerIds,
+  verifyHashChain,
+  summarizeLayerProvenance,
+  summarizeDocumentProvenance,
+  buildC2PAProvenanceManifest,
+} from "./provenance";
+export type {
+  LayerProvenanceEventType,
+  LayerProvenanceEvent,
+  LayerProvenanceRecord,
+  LayerProvenanceSummary,
+  DocumentProvenanceSummary,
+  C2PAAction,
+  LayerC2PAReference,
+  DocumentProvenanceManifest,
+} from "./provenance";

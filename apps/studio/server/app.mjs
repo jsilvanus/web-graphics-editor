@@ -10,10 +10,12 @@ import {
 } from "./ai.mjs";
 import { CollaborationHub } from "./collab.mjs";
 import { CATEGORY_NAMES } from "./database.mjs";
+import { buildC2PAManifest, summarizeProjectProvenance } from "./provenance.mjs";
 import { fontsPlugin } from "./fonts.mjs";
 import { createStudioMcpExecutor } from "./mcp.mjs";
 import { metricsPlugin } from "./metrics.mjs";
 import { clearSessionCookie, sessionCookie, sessionIdFromRequest } from "./session.mjs";
+import { transcribeAudio } from "./stt.mjs";
 
 const categories = new Set(CATEGORY_NAMES);
 const COLLAB_ROLES = new Set(["editor", "viewer"]);
@@ -259,6 +261,16 @@ export function buildApp({
       (typeof request.headers["x-project-id"] === "string" && request.headers["x-project-id"].trim()) ||
       (typeof request.query?.projectId === "string" && request.query.projectId.trim()) ||
       undefined;
+    const aiContext = {
+      provider:
+        (typeof request.headers["x-ai-provider"] === "string" && request.headers["x-ai-provider"].trim()) || "mcp",
+      model:
+        (typeof request.headers["x-ai-model"] === "string" && request.headers["x-ai-model"].trim()) || "external-mcp",
+      sessionId:
+        (typeof request.headers["x-ai-session-id"] === "string" && request.headers["x-ai-session-id"].trim()) || undefined,
+      turnId:
+        (typeof request.headers["x-ai-turn-id"] === "string" && request.headers["x-ai-turn-id"].trim()) || undefined,
+    };
     const executor = createStudioMcpExecutor({
       database,
       config,
@@ -266,6 +278,7 @@ export function buildApp({
       collabHub,
       thumbnailStore,
       activeProjectId,
+      aiContext,
       fetchImpl,
     });
     return executor.handleJsonRpc(body);
@@ -277,9 +290,57 @@ export function buildApp({
     const session = await requireUser(request, reply);
     if (!session) return;
     const effective = await getEffectiveAiConfig({ config, database });
-    return sanitizeAiConfigForClient(effective, {
-      canConfigureAi: isAiAdminUser(session, config),
-    });
+    return {
+      ...sanitizeAiConfigForClient(effective, {
+        canConfigureAi: isAiAdminUser(session, config),
+      }),
+      sttEnabled: Boolean(config?.sttUrl),
+      sttLanguage: config?.sttLanguage || "fi",
+    };
+  });
+
+  app.post("/api/ai/transcribe", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    if (!config?.sttUrl) {
+      return reply.code(503).send({ error: "Speech-to-text service is not configured" });
+    }
+    const body = payload(request, reply);
+    if (!body) return;
+    const rawAudio = typeof body.audioBase64 === "string" ? body.audioBase64.trim() : "";
+    if (!rawAudio) {
+      return reply.code(400).send({ error: "audioBase64 is required" });
+    }
+    const dataUrlMatch = /^data:([^;,]+)(?:;[^,]*)?;base64,(.+)$/i.exec(rawAudio);
+    const base64Payload = dataUrlMatch ? dataUrlMatch[2] : rawAudio;
+    const inferredMimeType = dataUrlMatch ? dataUrlMatch[1] : undefined;
+    const audioBuffer = Buffer.from(base64Payload, "base64");
+    if (audioBuffer.length === 0) {
+      return reply.code(400).send({ error: "Audio payload must not be empty" });
+    }
+    try {
+      return await transcribeAudio({
+        sttUrl: config.sttUrl,
+        apiKey: config.sttApiKey,
+        audioBuffer,
+        filename: typeof body.filename === "string" ? body.filename : undefined,
+        mimeType:
+          typeof body.mimeType === "string" && body.mimeType.trim()
+            ? body.mimeType
+            : inferredMimeType,
+        language:
+          typeof body.language === "string" && body.language.trim()
+            ? body.language
+            : config.sttLanguage || "fi",
+        prompt: typeof body.prompt === "string" ? body.prompt : undefined,
+        fetchImpl,
+      });
+    } catch (error) {
+      const status = typeof error?.statusCode === "number" ? error.statusCode : 502;
+      return reply.code(status).send({
+        error: error instanceof Error ? error.message : "Speech-to-text transcription failed",
+      });
+    }
   });
 
   app.put("/api/admin/ai/config", async (request, reply) => {
@@ -387,6 +448,12 @@ export function buildApp({
     const result = await database.updateProject(request.params.id, session.user, body, {
       shareToken: shareTokenFromRequest(request),
       autoSnapshot: body.document !== undefined,
+      provenanceContext: {
+        actorId: `human:${session.user.id}`,
+        actorType: "human",
+        source: "user",
+        device: "web",
+      },
     });
     if (!result) {
       return reply.code(404).send({ error: "Project not found" });
@@ -414,6 +481,9 @@ export function buildApp({
       clientId: typeof body.clientId === "string" ? body.clientId : null,
       document: result.document,
     });
+    if (body.document !== undefined) {
+      collabHub.broadcast(result.id, "provenance.updated", { projectId: result.id, revision: result.revision });
+    }
     return result;
   });
 
@@ -881,11 +951,115 @@ export function buildApp({
     if (!template) {
       return reply.code(404).send({ error: "Template not found" });
     }
-    const project = await database.createProject(session.user.id, {
-      ...template,
-      name: `${template.name} design`,
-    });
+    const project = await database.createProject(
+      session.user.id,
+      {
+        ...template,
+        name: `${template.name} design`,
+      },
+      { initialEventType: "template-fill", templateId: template.id },
+    );
     return reply.code(201).send(project);
+  });
+
+  // --- Provenance & Review ---
+
+  app.get("/api/projects/:id/provenance", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "viewer");
+    if (!access) return;
+    const project = access.project;
+    const rows = await database.listLayerProvenance(project.id, {
+      layerId: typeof request.query?.layerId === "string" ? request.query.layerId : undefined,
+      eventType: typeof request.query?.eventType === "string" ? request.query.eventType : undefined,
+    });
+    const summarized = summarizeProjectProvenance({
+      document: project.document,
+      rows,
+      actors: project.actors ?? { actors: {} },
+    });
+    let layers = summarized.layers;
+    if (request.query?.onlyAi === "true") {
+      layers = layers.filter(l => l.summary.hasAiContent);
+    }
+    if (request.query?.unreviewedOnly === "true") {
+      layers = layers.filter(l => l.summary.reviewStatus === "unreviewed");
+    }
+    const response = {
+      projectId: project.id,
+      revision: project.revision,
+      documentHash: summarized.documentHash,
+      actors: summarized.actors,
+      summary: summarized.summary,
+      layers,
+    };
+    if (request.query?.includeHistory === "true") {
+      response.history = project.history ?? { entries: [], checkpoints: [] };
+    }
+    if (request.query?.includeManifest === "true") {
+      response.manifest = buildC2PAManifest(summarized);
+    }
+    return response;
+  });
+
+  app.post("/api/projects/:id/provenance/:layerId/review", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const body = payload(request, reply);
+    if (!body) return;
+    const decision = body.decision;
+    if (decision !== "accept" && decision !== "reject") {
+      return reply.code(400).send({ error: "decision must be 'accept' or 'reject'" });
+    }
+    const result = await database.reviewLayerProvenance(request.params.id, request.params.layerId, {
+      decision,
+      user: session.user,
+      note: typeof body.note === "string" ? body.note : undefined,
+      revertToPrevious: Boolean(body.revertToPrevious),
+      shareToken: shareTokenFromRequest(request),
+    });
+    if (!result) {
+      return reply.code(404).send({ error: "Project not found" });
+    }
+    if (result.forbidden) {
+      return reply.code(403).send({ error: "Viewers cannot review provenance" });
+    }
+    if (result.notFound) {
+      return reply.code(404).send({ error: result.reason || "Layer provenance not found" });
+    }
+    const refreshed = result.project || (await database.getProject(request.params.id, session.user, shareTokenFromRequest(request)));
+    const rows = await database.listLayerProvenance(request.params.id);
+    const summarized = summarizeProjectProvenance({
+      document: refreshed.document,
+      rows,
+      actors: refreshed.actors ?? { actors: {} },
+    });
+    if (result.project) {
+      collabHub.broadcast(result.project.id, "project.updated", {
+        projectId: result.project.id,
+        revision: result.project.revision,
+        name: result.project.name,
+        category: result.project.category,
+        updatedAt: result.project.updatedAt,
+        updatedBy: {
+          id: session.user.id,
+          name: session.user.name || session.user.email || session.user.id,
+        },
+        clientId: typeof body.clientId === "string" ? body.clientId : null,
+        document: result.project.document,
+      });
+    }
+    collabHub.broadcast(request.params.id, "provenance.updated", {
+      projectId: request.params.id,
+      layerId: request.params.layerId,
+    });
+    return {
+      event: result.event,
+      summary: summarized.summary,
+      layer: summarized.layers.find(l => l.layerId === request.params.layerId) ?? null,
+      ...(result.project ? { project: result.project } : {}),
+    };
   });
 
   // --- Folders ---

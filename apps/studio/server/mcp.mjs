@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { buildC2PAManifest, canonicalJson, summarizeProjectProvenance } from "./provenance.mjs";
 
 const CRC_TABLE = new Uint32Array(256);
 for (let i = 0; i < 256; i++) {
@@ -13,25 +14,40 @@ function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function buildWegraArchive(document) {
+function buildWegraArchive(document, { history = null, actors = { actors: {} }, provenanceManifest = null } = {}) {
   const encoder = new TextEncoder();
+  const normalizedActors = actors?.actors ? actors : { actors: {} };
   const files = [
     {
       name: "manifest.json",
       data: encoder.encode(
-        JSON.stringify({
+        canonicalJson({
           format: "wegra",
           version: 2,
           document: "document.json",
-          history: false,
+          history: Boolean(history),
           provenance: "provenance/actors.json",
+          ...(provenanceManifest ? { provenanceManifest: "provenance/manifest.json" } : {}),
           assets: [],
         }),
       ),
     },
-    { name: "document.json", data: encoder.encode(JSON.stringify(document)) },
-    { name: "provenance/actors.json", data: encoder.encode(JSON.stringify({})) },
+    { name: "document.json", data: encoder.encode(canonicalJson(document)) },
+    { name: "provenance/actors.json", data: encoder.encode(canonicalJson(normalizedActors)) },
   ];
+  if (provenanceManifest) {
+    files.push({
+      name: "provenance/manifest.json",
+      data: encoder.encode(canonicalJson(provenanceManifest)),
+    });
+  }
+  if (history) {
+    files.push({
+      name: "history/history.json",
+      data: encoder.encode(canonicalJson(history)),
+    });
+  }
+  files.sort((a, b) => a.name.localeCompare(b.name));
   const u16 = n => [n & 255, (n >>> 8) & 255];
   const u32 = n => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
   const locals = [];
@@ -686,12 +702,36 @@ export function createStudioMcpExecutor({
   collabHub,
   thumbnailStore,
   activeProjectId,
+  aiContext = {},
   fetchImpl = globalThis.fetch,
 }) {
   let latestUpdatedProject = null;
   const exportsList = [];
 
   const accessToken = session?.tokens?.accessToken || "";
+  const aiProvider = aiContext?.provider || "mcp";
+  const aiModel = aiContext?.model || "external-mcp";
+  const aiSessionId = aiContext?.sessionId || randomUUID();
+  const aiTurnId = aiContext?.turnId || randomUUID();
+  const aiPrompt = aiContext?.prompt;
+  const aiActorId = `ai:${aiProvider}:${aiModel}`;
+
+  const aiProvenanceContext = (aiTool, description, eventType = "ai-modification") => ({
+    actorId: aiActorId,
+    actorType: "ai",
+    pseudonym: `${aiProvider} (${aiModel})`,
+    source: "ai",
+    device: "mcp",
+    aiProvider,
+    aiModel,
+    aiSessionId,
+    aiTurnId,
+    aiPrompt,
+    aiTool,
+    createEventType: eventType === "template-fill" ? "template-fill" : "ai-generation",
+    editEventType: eventType,
+    description,
+  });
 
   const broadcastProjectUpdate = project => {
     if (!collabHub || !project) return;
@@ -707,6 +747,10 @@ export function createStudioMcpExecutor({
       },
       clientId: null,
       document: project.document,
+    });
+    collabHub.broadcast(project.id, "provenance.updated", {
+      projectId: project.id,
+      revision: project.revision,
     });
   };
 
@@ -1016,12 +1060,19 @@ export function createStudioMcpExecutor({
 
           let saved;
           if (createNew) {
-            saved = await database.createProject(session.user.id, {
-              name: typeof args.name === "string" && args.name.trim() ? args.name.trim() : `${template.name} design`,
-              category: template.category,
-              description: template.description || "",
-              document: nextDoc,
-            });
+            saved = await database.createProject(
+              session.user.id,
+              {
+                name: typeof args.name === "string" && args.name.trim() ? args.name.trim() : `${template.name} design`,
+                category: template.category,
+                description: template.description || "",
+                document: nextDoc,
+              },
+              {
+                initialEventType: args.fieldValues ? "ai-generation" : "template-fill",
+                provenanceContext: aiProvenanceContext("create_from_template", `Created from template "${template.name}"`, "ai-generation"),
+              },
+            );
           } else {
             const current = await resolveProject(args.projectId, "editor");
             saved = await database.updateProject(
@@ -1032,7 +1083,10 @@ export function createStudioMcpExecutor({
                 category: template.category,
                 document: nextDoc,
               },
-              { autoSnapshot: true },
+              {
+                autoSnapshot: true,
+                provenanceContext: aiProvenanceContext("create_from_template", `Applied template "${template.name}"`, "ai-modification"),
+              },
             );
             broadcastProjectUpdate(saved);
           }
@@ -1067,19 +1121,34 @@ export function createStudioMcpExecutor({
             ...(typeof args.opacity === "number" ? { opacity: args.opacity } : {}),
             ...(typeof args.text === "string" ? { text: args.text } : {}),
             ...(typeof args.src === "string" ? { src: args.src } : {}),
+            ...(typeof args.assetId === "string" ? { assetId: args.assetId } : {}),
+            ...(typeof args.svgTint === "string" ? { svgTint: args.svgTint } : {}),
+            ...(typeof args.qrText === "string" ? { qrText: args.qrText } : {}),
+            ...(typeof args.photoFrame === "string" ? { photoFrame: args.photoFrame } : {}),
             ...(typeof args.path === "string" ? { path: args.path } : {}),
             ...(args.style && typeof args.style === "object" ? { style: args.style } : {}),
             ...(args.textStyle && typeof args.textStyle === "object" ? { textStyle: args.textStyle } : {}),
             ...(typeof args.columns === "number" ? { columns: args.columns } : {}),
             ...(typeof args.columnGap === "number" ? { columnGap: args.columnGap } : {}),
             ...(Array.isArray(args.eventItems) ? { eventItems: args.eventItems } : {}),
+            provenance: {
+              source: "ai",
+              createdBy: aiActorId,
+              createdAt: new Date().toISOString(),
+              aiProvider,
+              aiModel,
+              reviewStatus: "unreviewed",
+            },
           };
           const nextDoc = setTargetLayers(project.document, [...target.layers, newLayer], target.pageIndex);
           const saved = await database.updateProject(
             project.id,
             session.user,
             { document: nextDoc },
-            { autoSnapshot: true },
+            {
+              autoSnapshot: true,
+              provenanceContext: aiProvenanceContext("add_layer", `AI added ${newLayer.type} layer`, "ai-generation"),
+            },
           );
           latestUpdatedProject = saved;
           broadcastProjectUpdate(saved);
@@ -1114,6 +1183,15 @@ export function createStudioMcpExecutor({
             ...(safePatch.textStyle && typeof safePatch.textStyle === "object"
               ? { textStyle: { ...(existing.textStyle || {}), ...safePatch.textStyle } }
               : {}),
+            provenance: {
+              ...(existing.provenance || { source: "ai" }),
+              source: "ai",
+              lastModifiedBy: aiActorId,
+              lastModifiedAt: new Date().toISOString(),
+              aiProvider,
+              aiModel,
+              reviewStatus: "unreviewed",
+            },
           };
           const nextLayers = target.layers.map((layer, i) => (i === idx ? updatedLayer : layer));
           const nextDoc = setTargetLayers(project.document, nextLayers, target.pageIndex);
@@ -1121,7 +1199,10 @@ export function createStudioMcpExecutor({
             project.id,
             session.user,
             { document: nextDoc },
-            { autoSnapshot: true },
+            {
+              autoSnapshot: true,
+              provenanceContext: aiProvenanceContext("update_layer", `AI updated layer ${layerId}`, "ai-modification"),
+            },
           );
           latestUpdatedProject = saved;
           broadcastProjectUpdate(saved);
@@ -1148,7 +1229,10 @@ export function createStudioMcpExecutor({
             project.id,
             session.user,
             { document: nextDoc },
-            { autoSnapshot: true },
+            {
+              autoSnapshot: true,
+              provenanceContext: aiProvenanceContext("delete_layer", `AI deleted layer ${layerId}`, "ai-modification"),
+            },
           );
           latestUpdatedProject = saved;
           broadcastProjectUpdate(saved);
@@ -1494,7 +1578,18 @@ export function createStudioMcpExecutor({
           let fileBlob;
           let fileName;
           if (format === "wegra") {
-            const bytes = buildWegraArchive(project.document);
+            const rows = await database.listLayerProvenance(project.id);
+            const summarized = summarizeProjectProvenance({
+              document: project.document,
+              rows,
+              actors: project.actors ?? { actors: {} },
+            });
+            const provenanceManifest = buildC2PAManifest(summarized);
+            const bytes = buildWegraArchive(project.document, {
+              history: project.history ?? null,
+              actors: project.actors ?? { actors: {} },
+              provenanceManifest,
+            });
             fileBlob = new Blob([bytes], { type: "application/zip" });
             fileName = `${slug}.wegra`;
           } else {

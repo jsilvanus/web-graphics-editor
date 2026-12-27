@@ -32,6 +32,7 @@ import { EDITOR_STYLES } from "./styles";
 import { useCanvasInteraction } from "./hooks/useCanvasInteraction";
 import { useCanvasViewport } from "./hooks/useCanvasViewport";
 import { useEditorHistory, type DocumentCommand } from "./hooks/useEditorHistory";
+import { upsertActor } from "./provenance";
 import { useEditorSelection } from "./hooks/useEditorSelection";
 import { useEditorTransaction } from "./hooks/useEditorTransaction";
 import { useEditorKeyboard } from "./hooks/useEditorKeyboard";
@@ -260,12 +261,22 @@ export function GraphicsEditor({
   onMediaLibraryStatusChange,
   onUploadAsset,
   backgroundRemovalUrl,
+  actor,
+  initialHistory,
+  initialActors,
+  onHistoryChange,
   onChange,
 }: GraphicsEditorProps & {
   sieveClient?: EventsPanelSieveClient;
   annoClient?: EventsPanelAnnoClient;
 }) {
   const showMotionControls = mode === "motion";
+  const resolvedActor = useMemo(
+    () => upsertActor(initialActors, actor ?? { type: "human", source: "ui", name: "Local User" }),
+    [initialActors, actor],
+  );
+  const actorsRef = useRef(resolvedActor.vocabulary);
+  actorsRef.current = resolvedActor.vocabulary;
   const {
     document: rawDocument,
     setDocument: rawSetDocument,
@@ -278,7 +289,12 @@ export function GraphicsEditor({
     canRedo,
     resetHistory,
     history,
-  } = useEditorHistory(withDefaultTimeline(initialDocument));
+  } = useEditorHistory(withDefaultTimeline(initialDocument), {
+    initialHistory,
+    defaultActorId: resolvedActor.actorId,
+    defaultActor: actor ?? { type: "human", source: "ui", name: "Local User" },
+    onHistoryChange: nextHistory => onHistoryChange?.(nextHistory, actorsRef.current),
+  });
   const [activePageId, setActivePageId] = useState<string | undefined>(() => initialDocument.pages?.[0]?.id);
   const [presenting, setPresenting] = useState(false);
   const [activeViewportId, setActiveViewportId] = useState<string>("");
@@ -705,7 +721,14 @@ export function GraphicsEditor({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [clear, drawing, duplicateLayers, removeLayers, select, selectedIds, viewport]);
   const { add3DView, update3DView } = use3DViews(document, commit, select);
-  const { saveWegra, openWegra } = useWegraIO(document, timeline, history, resetHistory, clear);
+  const { saveWegra, openWegra } = useWegraIO(
+    document,
+    timeline,
+    history,
+    resetHistory,
+    clear,
+    actorsRef.current,
+  );
   const transientSeek = useCallback(
     (next: typeof timeline) => setDocument(current => ({ ...current, timeline: next }), false),
     [setDocument],

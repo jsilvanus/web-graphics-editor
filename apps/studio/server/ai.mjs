@@ -379,6 +379,9 @@ export async function runAiChat({
     activeProject = access.project;
   }
 
+  const latestUserMessage = [...messages].reverse().find(m => m?.role === "user");
+  const promptText =
+    typeof latestUserMessage?.content === "string" ? latestUserMessage.content.slice(0, 2000) : undefined;
   const executor = createStudioMcpExecutor({
     database,
     config,
@@ -386,6 +389,13 @@ export async function runAiChat({
     collabHub,
     thumbnailStore,
     activeProjectId: activeProject?.id,
+    aiContext: {
+      provider: selectedProviderId,
+      model: selectedModel,
+      sessionId: randomUUID(),
+      turnId: randomUUID(),
+      prompt: promptText,
+    },
     fetchImpl,
   });
 

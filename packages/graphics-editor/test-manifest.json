@@ -100,7 +100,8 @@
             "src/pii.test.ts",
             "src/qr.test.ts",
             "src/canva-polish.test.tsx",
-            "src/mcp/mcp.test.ts"
+            "src/mcp/mcp.test.ts",
+            "src/provenance.test.ts"
           ]
         },
         {

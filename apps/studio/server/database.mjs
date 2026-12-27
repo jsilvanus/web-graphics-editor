@@ -1,5 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
+import {
+  diffDocumentOperations,
+  diffLayerProvenanceEvents,
+  hashDocumentContent,
+  hashLayerContent,
+  upsertActorEntry,
+} from "./provenance.mjs";
 import { STARTER_TEMPLATES } from "./starter-templates.mjs";
 
 export const CATEGORY_NAMES = [
@@ -43,6 +50,8 @@ const parseProjectRow = (row, { accessRole, userId } = {}) => {
     category: row.category,
     description: row.description,
     document: parseJson(row.document),
+    history: parseJson(row.history) ?? null,
+    actors: parseJson(row.actors) ?? { actors: {} },
     thumbnailUrl: row.thumbnail_url,
     revision: Number(row.revision ?? 1),
     accessRole: resolvedRole,
@@ -73,8 +82,41 @@ const parseVersionRow = row => ({
   versionNumber: Number(row.version_number),
   label: row.label ?? null,
   document: parseJson(row.document),
+  historyIndex: row.history_index != null ? Number(row.history_index) : null,
+  contentHash: row.content_hash ?? null,
+  actorType: row.actor_type ?? "human",
   createdBy: row.created_by,
   createdByName: row.created_by_name ?? row.created_by,
+  createdAt: toIso(row.created_at),
+});
+
+const parseLayerProvenanceRow = row => ({
+  id: row.id,
+  projectId: row.project_id,
+  layerId: row.layer_id,
+  pageId: row.page_id ?? undefined,
+  eventType: row.event_type,
+  source: row.source,
+  contentHash: row.content_hash,
+  contentHashAlgorithm: row.content_hash_algorithm ?? "sha256",
+  previousHash: row.previous_hash ?? undefined,
+  actorId: row.actor_id,
+  userId: row.user_id ?? undefined,
+  device: row.device ?? "web",
+  aiProvider: row.ai_provider ?? undefined,
+  aiModel: row.ai_model ?? undefined,
+  aiSessionId: row.ai_session_id ?? undefined,
+  aiTurnId: row.ai_turn_id ?? undefined,
+  aiPrompt: row.ai_prompt ?? undefined,
+  aiTool: row.ai_tool ?? undefined,
+  confidence: row.confidence != null ? Number(row.confidence) : undefined,
+  reviewedBy: row.reviewed_by ?? undefined,
+  reviewedByName: row.reviewed_by_name ?? undefined,
+  reviewedAt: toIso(row.reviewed_at) ?? undefined,
+  historyEntryId: row.history_entry_id ?? undefined,
+  description: row.description ?? undefined,
+  metadata: parseJson(row.metadata) ?? undefined,
+  timestamp: new Date(row.created_at).getTime(),
   createdAt: toIso(row.created_at),
 });
 
@@ -180,6 +222,8 @@ export class StudioDatabase {
         updated_at TIMESTAMPTZ NOT NULL
       );
       ALTER TABLE projects ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE projects ADD COLUMN IF NOT EXISTS history JSONB;
+      ALTER TABLE projects ADD COLUMN IF NOT EXISTS actors JSONB NOT NULL DEFAULT '{"actors":{}}'::jsonb;
       CREATE TABLE IF NOT EXISTS templates (
         id TEXT PRIMARY KEY,
         owner_id TEXT,
@@ -205,6 +249,43 @@ export class StudioDatabase {
         UNIQUE (design_id, version_number)
       );
       CREATE INDEX IF NOT EXISTS idx_design_versions_design ON design_versions(design_id, version_number DESC);
+      ALTER TABLE design_versions ADD COLUMN IF NOT EXISTS history_index INTEGER;
+      ALTER TABLE design_versions ADD COLUMN IF NOT EXISTS content_hash TEXT;
+      ALTER TABLE design_versions ADD COLUMN IF NOT EXISTS actor_type TEXT NOT NULL DEFAULT 'human';
+      CREATE TABLE IF NOT EXISTS layer_provenance (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        layer_id TEXT NOT NULL,
+        page_id TEXT,
+        event_type TEXT NOT NULL CHECK (event_type IN (
+          'human-created', 'human-edit', 'human-dictated',
+          'ai-generation', 'ai-modification',
+          'human-acceptance', 'human-rejection', 'template-fill'
+        )),
+        source TEXT NOT NULL DEFAULT 'user',
+        content_hash TEXT NOT NULL,
+        content_hash_algorithm TEXT NOT NULL DEFAULT 'sha256',
+        previous_hash TEXT,
+        actor_id TEXT NOT NULL,
+        user_id TEXT,
+        device TEXT NOT NULL DEFAULT 'web',
+        ai_provider TEXT,
+        ai_model TEXT,
+        ai_session_id TEXT,
+        ai_turn_id TEXT,
+        ai_prompt TEXT,
+        ai_tool TEXT,
+        confidence DOUBLE PRECISION,
+        reviewed_by TEXT,
+        reviewed_by_name TEXT,
+        reviewed_at TIMESTAMPTZ,
+        history_entry_id TEXT,
+        description TEXT,
+        metadata JSONB,
+        created_at TIMESTAMPTZ NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_layer_provenance_project_time ON layer_provenance(project_id, created_at ASC);
+      CREATE INDEX IF NOT EXISTS idx_layer_provenance_project_layer ON layer_provenance(project_id, layer_id, created_at ASC);
       CREATE TABLE IF NOT EXISTS project_collaborators (
         project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
         user_id TEXT NOT NULL,
@@ -368,16 +449,31 @@ export class StudioDatabase {
     return access?.project;
   }
 
-  async createProject(ownerId, input) {
+  async createProject(ownerId, input, options = {}) {
     await this.ready;
     const user = normalizeUser(ownerId);
     const id = randomUUID();
     const timestamp = now();
+    const initialHistory = input.history ?? {
+      entries: [],
+      checkpoints: [{ id: "checkpoint-0", timestamp: Date.now(), operationIndex: 0, document: input.document }],
+    };
+    const ctx = options.provenanceContext ?? {};
+    const actorId = ctx.actorId || `human:${user.id}`;
+    const initialActors = upsertActorEntry(input.actors, {
+      actorId,
+      type: ctx.actorType || "human",
+      userId: user.id,
+      pseudonym: ctx.pseudonym || user.name || user.id,
+      source: ctx.source || "web",
+      provider: ctx.aiProvider,
+      model: ctx.aiModel,
+    });
     const result = await this.client.query(
       `INSERT INTO projects (
-        id, owner_id, folder_id, name, category, description, document, thumbnail_url,
+        id, owner_id, folder_id, name, category, description, document, history, actors, thumbnail_url,
         revision, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $9)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $11)
       RETURNING *`,
       [
         id,
@@ -387,10 +483,28 @@ export class StudioDatabase {
         input.category,
         input.description || "",
         JSON.stringify(input.document),
+        JSON.stringify(initialHistory),
+        JSON.stringify(initialActors),
         input.thumbnailUrl || null,
         timestamp,
       ],
     );
+    const events = diffLayerProvenanceEvents(null, input.document, {
+      actorId,
+      actorType: ctx.actorType || "human",
+      userId: user.id,
+      createEventType: options.initialEventType || ctx.createEventType || "human-created",
+      source: ctx.source || (options.initialEventType === "template-fill" ? "template" : "user"),
+      device: ctx.device || "web",
+      aiProvider: ctx.aiProvider,
+      aiModel: ctx.aiModel,
+      aiSessionId: ctx.aiSessionId,
+      aiTurnId: ctx.aiTurnId,
+      aiPrompt: ctx.aiPrompt,
+      aiTool: ctx.aiTool,
+      description: options.initialEventType === "template-fill" ? "Created from template" : undefined,
+    });
+    await this.recordLayerProvenance(id, events);
     return parseProjectRow(result.rows[0], { accessRole: "owner", userId: user.id });
   }
 
@@ -414,13 +528,97 @@ export class StudioDatabase {
     const nextDocument = patch.document ?? current.document;
     const nextThumbnailUrl = patch.thumbnailUrl === undefined ? current.thumbnailUrl : patch.thumbnailUrl;
 
+    const ctx = options.provenanceContext ?? {};
+    const actorId = ctx.actorId || `human:${user.id}`;
+    const actorType = ctx.actorType || "human";
+    let nextActors = current.actors ?? { actors: {} };
+    if (patch.actors?.actors) {
+      nextActors = { actors: { ...nextActors.actors, ...patch.actors.actors } };
+    }
+    nextActors = upsertActorEntry(nextActors, {
+      actorId,
+      type: actorType,
+      userId: user.id,
+      pseudonym: ctx.pseudonym || user.name || user.id,
+      source: ctx.source || (actorType === "ai" ? "mcp" : "web"),
+      provider: ctx.aiProvider,
+      model: ctx.aiModel,
+    });
+
+    let nextHistory = current.history ?? {
+      entries: [],
+      checkpoints: [{ id: "checkpoint-0", timestamp: Date.now(), operationIndex: 0, document: current.document }],
+    };
+    let generatedEntryId = ctx.historyEntryId;
+    if (patch.history?.entries) {
+      const seen = new Set(nextHistory.entries.map(e => e.id));
+      const mergedEntries = [...nextHistory.entries];
+      for (const entry of patch.history.entries) {
+        if (!seen.has(entry.id)) {
+          seen.add(entry.id);
+          mergedEntries.push(entry);
+        }
+      }
+      mergedEntries.sort((a, b) => a.timestamp - b.timestamp);
+      const cpMap = new Map(nextHistory.checkpoints.map(cp => [cp.id, cp]));
+      for (const cp of patch.history.checkpoints ?? []) {
+        if (!cpMap.has(cp.id)) cpMap.set(cp.id, cp);
+      }
+      nextHistory = {
+        entries: mergedEntries,
+        checkpoints: [...cpMap.values()].sort((a, b) => a.operationIndex - b.operationIndex),
+      };
+    } else if (patch.document !== undefined) {
+      const ops = diffDocumentOperations(current.document, nextDocument);
+      if (ops.length > 0) {
+        generatedEntryId = generatedEntryId || `op-${Date.now()}-${randomUUID().slice(0, 8)}`;
+        const operation = ops.length === 1 ? ops[0] : { type: "batch", operations: ops };
+        const entries = [
+          ...nextHistory.entries,
+          {
+            id: generatedEntryId,
+            timestamp: Date.now(),
+            label: ctx.description || operation.type,
+            actor: actorId,
+            actorType,
+            operation,
+            ...(actorType === "ai"
+              ? {
+                  provenance: {
+                    eventType: ctx.editEventType || "ai-modification",
+                    aiProvider: ctx.aiProvider,
+                    aiModel: ctx.aiModel,
+                    aiSessionId: ctx.aiSessionId,
+                    aiTurnId: ctx.aiTurnId,
+                    aiTool: ctx.aiTool,
+                  },
+                }
+              : {}),
+          },
+        ];
+        const checkpoints =
+          entries.length % 50 === 0
+            ? [
+                ...nextHistory.checkpoints,
+                {
+                  id: `checkpoint-${entries.length}`,
+                  timestamp: Date.now(),
+                  operationIndex: entries.length,
+                  document: nextDocument,
+                },
+              ]
+            : nextHistory.checkpoints;
+        nextHistory = { entries, checkpoints };
+      }
+    }
+
     let result;
     if (patch.expectedRevision !== undefined && patch.expectedRevision !== null) {
       result = await this.client.query(
         `UPDATE projects SET
           folder_id = $2, name = $3, category = $4, description = $5,
-          document = $6, thumbnail_url = $7, revision = revision + 1, updated_at = $8
-         WHERE id = $1 AND revision = $9
+          document = $6, history = $7, actors = $8, thumbnail_url = $9, revision = revision + 1, updated_at = $10
+         WHERE id = $1 AND revision = $11
          RETURNING *`,
         [
           id,
@@ -429,6 +627,8 @@ export class StudioDatabase {
           nextCategory,
           nextDescription,
           JSON.stringify(nextDocument),
+          JSON.stringify(nextHistory),
+          JSON.stringify(nextActors),
           nextThumbnailUrl,
           timestamp,
           patch.expectedRevision,
@@ -442,7 +642,7 @@ export class StudioDatabase {
       result = await this.client.query(
         `UPDATE projects SET
           folder_id = $2, name = $3, category = $4, description = $5,
-          document = $6, thumbnail_url = $7, revision = revision + 1, updated_at = $8
+          document = $6, history = $7, actors = $8, thumbnail_url = $9, revision = revision + 1, updated_at = $10
          WHERE id = $1
          RETURNING *`,
         [
@@ -452,6 +652,8 @@ export class StudioDatabase {
           nextCategory,
           nextDescription,
           JSON.stringify(nextDocument),
+          JSON.stringify(nextHistory),
+          JSON.stringify(nextActors),
           nextThumbnailUrl,
           timestamp,
         ],
@@ -459,6 +661,19 @@ export class StudioDatabase {
     }
 
     const updated = parseProjectRow(result.rows[0], { accessRole: access.role, userId: user.id });
+
+    if (patch.document !== undefined) {
+      const provEvents = diffLayerProvenanceEvents(current.document, updated.document, {
+        ...ctx,
+        actorId,
+        actorType,
+        userId: user.id,
+        historyEntryId: generatedEntryId,
+      });
+      if (provEvents.length > 0) {
+        await this.recordLayerProvenance(id, provEvents);
+      }
+    }
 
     if (patch.document !== undefined && options.autoSnapshot) {
       const intervalMs = options.autoSnapshotIntervalMs ?? 120_000;
@@ -477,6 +692,8 @@ export class StudioDatabase {
           document: updated.document,
           createdBy: user.id,
           createdByName: user.name,
+          historyIndex: nextHistory.entries.length,
+          actorType,
         });
       }
     }
@@ -526,14 +743,21 @@ export class StudioDatabase {
     return result.rows[0] ? parseVersionRow(result.rows[0]) : undefined;
   }
 
-  async createVersion(designId, { label = null, document, createdBy, createdByName }) {
+  async createVersion(designId, { label = null, document, createdBy, createdByName, historyIndex = null, contentHash = null, actorType = "human" }) {
     await this.ready;
     const id = randomUUID();
     const timestamp = now();
     const normalizedLabel = typeof label === "string" && label.trim() ? label.trim() : null;
+    const resolvedHash = contentHash || hashDocumentContent(document);
+    let resolvedHistoryIndex = historyIndex;
+    if (resolvedHistoryIndex === null || resolvedHistoryIndex === undefined) {
+      const proj = await this.client.query("SELECT history FROM projects WHERE id = $1", [designId]);
+      const hist = parseJson(proj.rows[0]?.history);
+      resolvedHistoryIndex = Array.isArray(hist?.entries) ? hist.entries.length : 0;
+    }
     const result = await this.client.query(
       `INSERT INTO design_versions (
-        id, design_id, version_number, label, document, created_by, created_by_name, created_at
+        id, design_id, version_number, label, document, history_index, content_hash, actor_type, created_by, created_by_name, created_at
       ) VALUES (
         $1,
         $2,
@@ -542,7 +766,10 @@ export class StudioDatabase {
         $4,
         $5,
         $6,
-        $7
+        $7,
+        $8,
+        $9,
+        $10
       )
       RETURNING *`,
       [
@@ -550,12 +777,197 @@ export class StudioDatabase {
         designId,
         normalizedLabel,
         JSON.stringify(document),
+        resolvedHistoryIndex,
+        resolvedHash,
+        actorType,
         createdBy,
         createdByName || createdBy,
         timestamp,
       ],
     );
     return parseVersionRow(result.rows[0]);
+  }
+
+  async recordLayerProvenance(projectId, events) {
+    await this.ready;
+    if (!Array.isArray(events) || events.length === 0) return [];
+    const inserted = [];
+    for (const ev of events) {
+      const id = ev.id || randomUUID();
+      const createdAt = ev.createdAt || now();
+      let previousHash = ev.previousHash ?? null;
+      if (previousHash === null && ev.eventType !== "human-created" && ev.eventType !== "template-fill") {
+        previousHash = await this.getLatestLayerHash(projectId, ev.layerId);
+      }
+      const result = await this.client.query(
+        `INSERT INTO layer_provenance (
+          id, project_id, layer_id, page_id, event_type, source, content_hash, content_hash_algorithm,
+          previous_hash, actor_id, user_id, device, ai_provider, ai_model, ai_session_id, ai_turn_id,
+          ai_prompt, ai_tool, confidence, reviewed_by, reviewed_by_name, reviewed_at,
+          history_entry_id, description, metadata, created_at
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8,
+          $9, $10, $11, $12, $13, $14, $15, $16,
+          $17, $18, $19, $20, $21, $22,
+          $23, $24, $25, $26
+        )
+        RETURNING *`,
+        [
+          id,
+          projectId,
+          ev.layerId,
+          ev.pageId ?? null,
+          ev.eventType,
+          ev.source || "user",
+          ev.contentHash,
+          ev.contentHashAlgorithm || "sha256",
+          previousHash,
+          ev.actorId,
+          ev.userId ?? null,
+          ev.device || "web",
+          ev.aiProvider ?? null,
+          ev.aiModel ?? null,
+          ev.aiSessionId ?? null,
+          ev.aiTurnId ?? null,
+          ev.aiPrompt ?? null,
+          ev.aiTool ?? null,
+          ev.confidence ?? null,
+          ev.reviewedBy ?? null,
+          ev.reviewedByName ?? null,
+          ev.reviewedAt ?? null,
+          ev.historyEntryId ?? null,
+          ev.description ?? null,
+          ev.metadata ? JSON.stringify(ev.metadata) : null,
+          createdAt,
+        ],
+      );
+      inserted.push(parseLayerProvenanceRow(result.rows[0]));
+    }
+    return inserted;
+  }
+
+  async getLatestLayerHash(projectId, layerId) {
+    await this.ready;
+    const result = await this.client.query(
+      `SELECT content_hash FROM layer_provenance
+       WHERE project_id = $1 AND layer_id = $2
+       ORDER BY created_at DESC LIMIT 1`,
+      [projectId, layerId],
+    );
+    return result.rows[0]?.content_hash ?? null;
+  }
+
+  async listLayerProvenance(projectId, filters = {}) {
+    await this.ready;
+    const clauses = ["project_id = $1"];
+    const params = [projectId];
+    if (filters.layerId) {
+      params.push(filters.layerId);
+      clauses.push(`layer_id = $${params.length}`);
+    }
+    if (filters.eventType) {
+      params.push(filters.eventType);
+      clauses.push(`event_type = $${params.length}`);
+    }
+    const result = await this.client.query(
+      `SELECT * FROM layer_provenance WHERE ${clauses.join(" AND ")} ORDER BY created_at ASC`,
+      params,
+    );
+    return result.rows.map(parseLayerProvenanceRow);
+  }
+
+  async reviewLayerProvenance(projectId, layerId, { decision, user: reviewerInput, note, revertToPrevious = false, shareToken = null }) {
+    await this.ready;
+    const user = normalizeUser(reviewerInput);
+    const access = await this.getProjectAccess(projectId, user, shareToken);
+    if (!access) return undefined;
+    if (access.role === "viewer") return { forbidden: true };
+
+    const events = await this.listLayerProvenance(projectId, { layerId });
+    const hasAi = events.some(e => e.eventType === "ai-generation" || e.eventType === "ai-modification");
+    if (!hasAi) {
+      return { notFound: true, reason: "Layer has no AI provenance events to review." };
+    }
+
+    const project = access.project;
+    let updatedProject;
+    let contentHash = await this.getLatestLayerHash(projectId, layerId);
+    let reverted = false;
+
+    if (decision === "reject" && revertToPrevious) {
+      const currentDoc = structuredClone(project.document);
+      const firstAi = events.find(e => e.eventType === "ai-generation" || e.eventType === "ai-modification");
+      const historyEntries = project.history?.entries ?? [];
+      let priorLayer = null;
+
+      if (firstAi?.eventType === "ai-modification") {
+        // Find the earliest AI operation touching this layer to reconstruct or locate pre-AI state
+        for (const entry of historyEntries) {
+          const op = entry.operation;
+          if (!op) continue;
+          const matchOp = op.type === "batch" ? op.operations : [op];
+          const touched = matchOp.some(sub => sub.layerId === layerId || sub.layer?.id === layerId);
+          if (touched && entry.actorType === "ai") {
+            const idx = historyEntries.indexOf(entry);
+            const cp = [...(project.history?.checkpoints ?? [])].reverse().find(c => c.operationIndex <= idx);
+            const baseLayers = cp?.document?.layers ?? [];
+            priorLayer = baseLayers.find(l => l.id === layerId) ?? null;
+            break;
+          }
+        }
+      }
+
+      const filterOrRestore = layers => {
+        if (!Array.isArray(layers)) return layers;
+        if (firstAi?.eventType === "ai-generation" || !priorLayer) {
+          return layers.filter(l => l.id !== layerId);
+        }
+        return layers.map(l => (l.id === layerId ? priorLayer : l));
+      };
+      currentDoc.layers = filterOrRestore(currentDoc.layers);
+      if (Array.isArray(currentDoc.pages)) {
+        currentDoc.pages = currentDoc.pages.map(p => ({ ...p, layers: filterOrRestore(p.layers) }));
+      }
+      reverted = true;
+      updatedProject = await this.updateProject(
+        projectId,
+        user,
+        { document: currentDoc },
+        {
+          shareToken,
+          provenanceContext: {
+            actorId: `human:${user.id}`,
+            actorType: "human",
+            source: "user",
+            device: "web",
+            description: `Reverted AI edit on layer ${layerId}`,
+          },
+        },
+      );
+      contentHash = priorLayer ? hashLayerContent(priorLayer) : await this.getLatestLayerHash(projectId, layerId);
+    }
+
+    const reviewTimestamp = now();
+    const [reviewEvent] = await this.recordLayerProvenance(projectId, [
+      {
+        layerId,
+        eventType: decision === "accept" ? "human-acceptance" : "human-rejection",
+        source: "user",
+        contentHash: contentHash || hashLayerContent({ id: layerId }),
+        previousHash: await this.getLatestLayerHash(projectId, layerId),
+        actorId: `human:${user.id}`,
+        userId: user.id,
+        device: "web",
+        reviewedBy: user.id,
+        reviewedByName: user.name,
+        reviewedAt: reviewTimestamp,
+        description: decision === "accept" ? "Accepted AI edit" : reverted ? "Rejected and reverted AI edit" : "Rejected AI edit",
+        metadata: { note: note || null, reverted },
+        createdAt: reviewTimestamp,
+      },
+    ]);
+
+    return { event: reviewEvent, project: updatedProject, reverted };
   }
 
   async restoreVersion(designId, userOrId, versionId, options = {}) {

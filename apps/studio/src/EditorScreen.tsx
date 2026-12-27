@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { GraphicsEditor, createMediaLibraryClient, listSissiScreens } from "@jsilvanus/graphics-editor";
 import type {
+  ActorVocabulary,
+  DocumentHistory,
   GraphicsDocument,
   MediaLibrary,
   MediaLibraryCollection,
@@ -12,11 +14,19 @@ import {
   CommentsDrawer,
   ConflictBanner,
   PresenceBar,
+  ProvenanceDrawer,
   SaveTemplateModal,
   ShareModal,
   VersionHistoryDrawer,
 } from "./CollaborationPanels";
-import type { CollaboratorPresence, DesignComment, DesignRecord, DesignVersion, StudioUser } from "./types";
+import type {
+  CollaboratorPresence,
+  DesignComment,
+  DesignRecord,
+  DesignVersion,
+  ProjectProvenanceResponse,
+  StudioUser,
+} from "./types";
 import {
   SOCIAL_TARGETS,
   createBatchExportZip,
@@ -37,7 +47,7 @@ import {
 type SaveState = "saved" | "saving" | "unsaved" | "conflict" | "error";
 
 type EditorModal = "social" | "projector" | "sissi" | "print" | "sipsi" | "valopankki" | "share" | "template";
-type EditorDrawer = "versions" | "comments" | "ai";
+type EditorDrawer = "versions" | "comments" | "ai" | "provenance";
 
 interface ConflictState {
   latest: DesignRecord;
@@ -613,12 +623,14 @@ function SipsiPublishModal({
 
 function ValopankkiSaveModal({
   document,
+  projectId,
   projectName,
   mediaLibrary,
   renderServiceUrl,
   onClose,
 }: {
   document: GraphicsDocument;
+  projectId: string;
   projectName: string;
   mediaLibrary: MediaLibrary;
   renderServiceUrl?: string;
@@ -650,9 +662,25 @@ function ValopankkiSaveModal({
         .split(",")
         .map(tag => tag.trim())
         .filter(Boolean);
+      let history;
+      let actors;
+      let provenance;
+      if (format === "wegra") {
+        try {
+          const prov = await studioApi.provenance(projectId, { includeManifest: true, includeHistory: true });
+          history = prov.history;
+          actors = prov.actors;
+          provenance = prov.manifest;
+        } catch {
+          // Proceed without server provenance if unavailable.
+        }
+      }
       const asset = await saveDesignToValopankki({
         mediaLibrary,
         document,
+        history,
+        actors,
+        provenance,
         title: title.trim() || projectName,
         description,
         collectionId: collectionId || undefined,
@@ -749,11 +777,15 @@ export function EditorScreen({
   const [versionsLoading, setVersionsLoading] = useState(false);
   const [comments, setComments] = useState<DesignComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
+  const [provenance, setProvenance] = useState<ProjectProvenanceResponse>();
+  const [provenanceLoading, setProvenanceLoading] = useState(false);
 
   const clientIdRef = useRef<string>(createClientId());
   const latestSave = useRef<Promise<void>>(Promise.resolve());
   const projectRef = useRef<DesignRecord | undefined>(undefined);
   const documentRef = useRef<GraphicsDocument | undefined>(undefined);
+  const historyRef = useRef<DocumentHistory | undefined>(undefined);
+  const actorsRef = useRef<ActorVocabulary | undefined>(undefined);
   const saveStateRef = useRef<SaveState>("saved");
   const drawerRef = useRef<EditorDrawer | undefined>(undefined);
 
@@ -771,6 +803,18 @@ export function EditorScreen({
     () => comments.filter(comment => !comment.parentId && !comment.resolved).length,
     [comments],
   );
+  const unreviewedAiCount = provenance?.summary?.aiUnreviewedLayers ?? 0;
+
+  const refreshProvenance = useCallback(async () => {
+    setProvenanceLoading(true);
+    try {
+      setProvenance(await studioApi.provenance(projectId));
+    } catch {
+      // ignore background provenance load errors
+    } finally {
+      setProvenanceLoading(false);
+    }
+  }, [projectId]);
 
   const mediaLibrary = useMemo(() => {
     if (!config.valopankkiUrl || !token) return undefined;
@@ -943,6 +987,9 @@ export function EditorScreen({
       source.addEventListener("comment.created", handleCommentEvent);
       source.addEventListener("comment.updated", handleCommentEvent);
       source.addEventListener("comment.deleted", handleCommentEvent);
+      source.addEventListener("provenance.updated", () => {
+        void refreshProvenance();
+      });
     }
 
     const handleBeforeUnload = () => {
@@ -971,7 +1018,10 @@ export function EditorScreen({
         document: currentDocument as unknown as Record<string, unknown>,
         expectedRevision,
         clientId: clientIdRef.current,
+        ...(historyRef.current ? { history: historyRef.current } : {}),
+        ...(actorsRef.current ? { actors: actorsRef.current } : {}),
       });
+      void refreshProvenance();
       projectRef.current = saved;
       setConflict(undefined);
       if (documentRef.current === currentDocument) {
@@ -1122,6 +1172,16 @@ export function EditorScreen({
         </button>
         <button
           type="button"
+          className={`tool ${drawer === "provenance" ? "active" : ""}`}
+          onClick={() => {
+            if (drawer !== "provenance") void refreshProvenance();
+            setDrawer(current => (current === "provenance" ? undefined : "provenance"));
+          }}
+        >
+          Provenance{unreviewedAiCount > 0 ? ` (${unreviewedAiCount} AI)` : ""}
+        </button>
+        <button
+          type="button"
           className={`tool ${drawer === "comments" ? "active" : ""}`}
           onClick={() => setDrawer(current => (current === "comments" ? undefined : "comments"))}
         >
@@ -1188,6 +1248,15 @@ export function EditorScreen({
             )}
             <button onClick={() => setDrawer("versions")} type="button">
               History
+            </button>
+            <button
+              onClick={() => {
+                if (drawer !== "provenance") void refreshProvenance();
+                setDrawer(current => (current === "provenance" ? undefined : "provenance"));
+              }}
+              type="button"
+            >
+              Provenance{unreviewedAiCount > 0 ? ` (${unreviewedAiCount} AI)` : ""}
             </button>
             <button onClick={() => setDrawer("comments")} type="button">
               Comments{openCommentCount > 0 ? ` (${openCommentCount})` : ""}
@@ -1266,10 +1335,21 @@ export function EditorScreen({
           {project && document ? (
             <GraphicsEditor
               key={`${project.id}-${editorSyncNonce}`}
+              actor={
+                currentUser
+                  ? { type: "human", userId: currentUser.id, name: currentUser.name, source: "tunnus" }
+                  : undefined
+              }
               document={document}
+              initialActors={project.actors}
+              initialHistory={project.history ?? undefined}
               mediaLibrary={mediaLibrary}
               mode={isDeck ? "slides" : "design"}
               onChange={updateDocument}
+              onHistoryChange={(nextHistory, nextActors) => {
+                historyRef.current = nextHistory;
+                actorsRef.current = nextActors;
+              }}
               onUploadAsset={
                 canEdit && mediaLibrary?.uploadAsset
                   ? async file => {
@@ -1321,10 +1401,28 @@ export function EditorScreen({
           onProjectUpdated={updatedProject => {
             if (updatedProject.id === projectId) {
               applyServerProject(updatedProject, "Synced changes from AI Assistant");
+              void refreshProvenance();
             }
           }}
           projectId={projectId}
           projectName={project?.name}
+        />
+      )}
+      {drawer === "provenance" && (
+        <ProvenanceDrawer
+          canEdit={canEdit}
+          clientId={clientIdRef.current}
+          loading={provenanceLoading}
+          onClose={() => setDrawer(undefined)}
+          onProjectUpdated={updatedProject => {
+            if (updatedProject.id === projectId) {
+              applyServerProject(updatedProject, "Reverted AI edit");
+            }
+          }}
+          onRefresh={refreshProvenance}
+          onUpdated={setProvenance}
+          projectId={projectId}
+          provenance={provenance}
         />
       )}
       {project && modal === "share" && (
@@ -1393,6 +1491,7 @@ export function EditorScreen({
           document={document}
           mediaLibrary={mediaLibrary}
           onClose={() => setModal(undefined)}
+          projectId={project.id}
           projectName={project.name}
           renderServiceUrl={config.renderServiceUrl}
         />

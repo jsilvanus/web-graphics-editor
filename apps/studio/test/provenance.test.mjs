@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildApp } from "../server/app.mjs";
+import { readConfig } from "../server/config.mjs";
+import { StudioDatabase } from "../server/database.mjs";
+import { MemoryThumbnailStore } from "../server/thumbnails.mjs";
+
+const users = {
+  owner: { id: "user-owner", name: "Owner User", email: "owner@example.invalid" },
+  viewer: { id: "user-viewer", name: "Viewer User", email: "viewer@example.invalid" },
+};
+
+function createTestServer() {
+  const database = new StudioDatabase("memory://");
+  const config = readConfig({
+    STUDIO_VALOPANKKI_URL: "https://valopankki.example.invalid",
+  });
+  const app = buildApp({
+    config,
+    database,
+    thumbnailStore: new MemoryThumbnailStore(),
+    userForRequest: request => {
+      const id = request.headers["x-test-user"] || "owner";
+      return {
+        user: users[id] || users.owner,
+        tokens: { accessToken: `tunnus-${id}` },
+      };
+    },
+  });
+  return { app, database };
+}
+
+test("provenance tracks human edits, AI/MCP edits, review accept/reject+revert, and C2PA manifest", async () => {
+  const { app, database } = createTestServer();
+  try {
+    // 1. Create project -> initial human-created provenance
+    const createRes = await app.inject({
+      method: "POST",
+      url: "/api/projects",
+      payload: {
+        name: "Sunday Poster",
+        category: "Poster / Leaflet",
+        document: {
+          width: 1080,
+          height: 1080,
+          background: "#ffffff",
+          layers: [
+            { id: "bg", name: "Background", type: "rectangle", x: 0, y: 0, width: 1080, height: 1080 },
+          ],
+        },
+      },
+    });
+    assert.equal(createRes.statusCode, 201);
+    const project = createRes.json();
+
+    // 2. Human edit -> human-edit + hash chain
+    const patchRes = await app.inject({
+      method: "PATCH",
+      url: `/api/projects/${project.id}`,
+      payload: {
+        expectedRevision: project.revision,
+        document: {
+          width: 1080,
+          height: 1080,
+          background: "#ffffff",
+          layers: [
+            { id: "bg", name: "Background", type: "rectangle", x: 0, y: 0, width: 1080, height: 1080, style: { fill: "#f4f6f4" } },
+          ],
+        },
+      },
+    });
+    assert.equal(patchRes.statusCode, 200);
+
+    // 3. AI/MCP add_layer -> ai-generation
+    const mcpAddRes = await app.inject({
+      method: "POST",
+      url: "/api/mcp",
+      headers: {
+        "x-project-id": project.id,
+        "x-ai-provider": "openai",
+        "x-ai-model": "gpt-4o",
+      },
+      payload: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "add_layer",
+          arguments: {
+            id: "ai-title",
+            type: "text",
+            name: "AI Title",
+            x: 80,
+            y: 80,
+            width: 600,
+            height: 100,
+            text: "Tervetuloa messuun",
+          },
+        },
+      },
+    });
+    assert.equal(mcpAddRes.statusCode, 200);
+    assert.equal(mcpAddRes.json().result.isError, false);
+
+    // 4. Fetch provenance + C2PA manifest
+    const provRes = await app.inject({
+      method: "GET",
+      url: `/api/projects/${project.id}/provenance?includeManifest=true&includeHistory=true`,
+    });
+    assert.equal(provRes.statusCode, 200);
+    const prov = provRes.json();
+    assert.equal(prov.summary.totalLayers, 2);
+    assert.equal(prov.summary.aiGeneratedLayers, 1);
+    assert.equal(prov.summary.aiUnreviewedLayers, 1);
+    assert.equal(prov.summary.aiContentPercentage, 50);
+    assert.equal(prov.manifest.format, "wegra-provenance-c2pa");
+    assert.ok(prov.history.entries.length >= 2);
+    assert.ok(prov.actors.actors["ai:openai:gpt-4o"]);
+
+    const bgLayer = prov.layers.find(l => l.layerId === "bg");
+    assert.equal(bgLayer.events.length, 2);
+    assert.equal(bgLayer.events[1].previousHash, bgLayer.events[0].contentHash);
+    assert.equal(bgLayer.summary.hashChainValid, true);
+
+    // 5. Viewer cannot review
+    await app.inject({
+      method: "POST",
+      url: `/api/projects/${project.id}/collaborators`,
+      payload: { userId: "user-viewer", role: "viewer" },
+    });
+    const viewerReview = await app.inject({
+      method: "POST",
+      url: `/api/projects/${project.id}/provenance/ai-title/review`,
+      headers: { "x-test-user": "viewer" },
+      payload: { decision: "accept" },
+    });
+    assert.equal(viewerReview.statusCode, 403);
+
+    // 6. Owner accepts AI edit
+    const acceptRes = await app.inject({
+      method: "POST",
+      url: `/api/projects/${project.id}/provenance/ai-title/review`,
+      payload: { decision: "accept", note: "Looks good" },
+    });
+    assert.equal(acceptRes.statusCode, 200);
+    assert.equal(acceptRes.json().summary.aiUnreviewedLayers, 0);
+    assert.equal(acceptRes.json().summary.aiAcceptedLayers, 1);
+
+    // 7. Owner rejects and reverts AI edit -> layer removed from document
+    const rejectRes = await app.inject({
+      method: "POST",
+      url: `/api/projects/${project.id}/provenance/ai-title/review`,
+      payload: { decision: "reject", revertToPrevious: true },
+    });
+    assert.equal(rejectRes.statusCode, 200);
+    assert.equal(rejectRes.json().project.document.layers.some(l => l.id === "ai-title"), false);
+    assert.equal(rejectRes.json().summary.aiContentPercentage, 0);
+  } finally {
+    await app.close();
+    await database.close();
+  }
+});

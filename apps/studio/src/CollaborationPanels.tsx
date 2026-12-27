@@ -8,6 +8,7 @@ import {
   type DesignComment,
   type DesignRecord,
   type DesignVersion,
+  type ProjectProvenanceResponse,
   type ProjectSharingInfo,
   type StudioUser,
 } from "./types";
@@ -938,5 +939,240 @@ export function SaveTemplateModal({
         </form>
       </section>
     </div>
+  );
+}
+
+export function ProvenanceDrawer({
+  projectId,
+  provenance,
+  loading,
+  canEdit,
+  clientId,
+  onRefresh,
+  onUpdated,
+  onProjectUpdated,
+  onClose,
+}: {
+  projectId: string;
+  provenance?: ProjectProvenanceResponse;
+  loading: boolean;
+  canEdit: boolean;
+  clientId: string;
+  onRefresh: () => void;
+  onUpdated: (next: ProjectProvenanceResponse) => void;
+  onProjectUpdated?: (project: DesignRecord) => void;
+  onClose: () => void;
+}) {
+  const [filter, setFilter] = useState<"all" | "ai" | "unreviewed" | "human">("all");
+  const [busyLayerId, setBusyLayerId] = useState<string>();
+  const [error, setError] = useState("");
+  const [downloadingManifest, setDownloadingManifest] = useState(false);
+
+  const layers = provenance?.layers ?? [];
+  const filtered = layers.filter(layer => {
+    if (filter === "ai") return layer.summary.hasAiContent;
+    if (filter === "unreviewed") return layer.summary.reviewStatus === "unreviewed";
+    if (filter === "human") return !layer.summary.hasAiContent;
+    return true;
+  });
+
+  const handleReview = async (layerId: string, decision: "accept" | "reject", revertToPrevious = false) => {
+    setBusyLayerId(layerId);
+    setError("");
+    try {
+      const result = await studioApi.reviewLayerProvenance(projectId, layerId, {
+        decision,
+        revertToPrevious,
+        clientId,
+      });
+      if (result.project) {
+        onProjectUpdated?.(result.project);
+      }
+      const next = await studioApi.provenance(projectId);
+      onUpdated(next);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not record provenance review.");
+    } finally {
+      setBusyLayerId(undefined);
+    }
+  };
+
+  const handleDownloadManifest = async () => {
+    setDownloadingManifest(true);
+    setError("");
+    try {
+      const data = await studioApi.provenance(projectId, { includeManifest: true });
+      if (!data.manifest) return;
+      const blob = new Blob([JSON.stringify(data.manifest, null, 2)], { type: "application/json" });
+      const href = URL.createObjectURL(blob);
+      const a = window.document.createElement("a");
+      a.href = href;
+      a.download = `provenance-${projectId.slice(0, 8)}.c2pa.json`;
+      a.click();
+      URL.revokeObjectURL(href);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not download C2PA manifest.");
+    } finally {
+      setDownloadingManifest(false);
+    }
+  };
+
+  const summary = provenance?.summary;
+  const actors = provenance?.actors?.actors ?? {};
+
+  return (
+    <Drawer onClose={onClose} title="Edit provenance & audit">
+      {summary && (
+        <div className="provenance-summary">
+          <div className="provenance-bar-header">
+            <strong>{summary.aiContentPercentage}% AI-assisted</strong>
+            <span className="muted">
+              {summary.humanLayers} human · {summary.aiGeneratedLayers} AI created ·{" "}
+              {summary.aiModifiedLayers} AI edited
+            </span>
+          </div>
+          <div
+            aria-label="Human vs AI layer proportion"
+            className="provenance-bar"
+            role="progressbar"
+            aria-valuemax={100}
+            aria-valuemin={0}
+            aria-valuenow={summary.aiContentPercentage}
+          >
+            <div className="provenance-bar-ai" style={{ width: `${summary.aiContentPercentage}%` }} />
+          </div>
+          <div className="provenance-metrics">
+            <span className="badge">Layers: {summary.totalLayers}</span>
+            {summary.aiUnreviewedLayers > 0 && (
+              <span className="badge warning">Needs review: {summary.aiUnreviewedLayers}</span>
+            )}
+            {summary.aiAcceptedLayers > 0 && (
+              <span className="badge success">Accepted: {summary.aiAcceptedLayers}</span>
+            )}
+            <button
+              className="secondary-btn"
+              disabled={downloadingManifest}
+              onClick={handleDownloadManifest}
+              type="button"
+            >
+              {downloadingManifest ? "Exporting…" : "C2PA manifest"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="segmented-tabs" role="tablist" aria-label="Filter layer provenance">
+        {(
+          [
+            ["all", "All"],
+            ["ai", "AI-touched"],
+            ["unreviewed", "Needs review"],
+            ["human", "Human"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            aria-selected={filter === id}
+            className={filter === id ? "active" : ""}
+            onClick={() => setFilter(id)}
+            role="tab"
+            type="button"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {error && <p className="error">{error}</p>}
+      {loading ? (
+        <p className="muted">Loading provenance…</p>
+      ) : filtered.length === 0 ? (
+        <p className="muted">No layers match this filter.</p>
+      ) : (
+        <ul className="version-list">
+          {filtered.map(layer => {
+            const s = layer.summary;
+            const busy = busyLayerId === layer.layerId;
+            return (
+              <li className="version-item" key={layer.layerId}>
+                <div className="version-meta">
+                  <strong>{layer.layerName || layer.layerId}</strong>
+                  <span className="badge">{layer.layerType || "layer"}</span>
+                  <span className="muted-badge">
+                    {s.aiOrigin === "ai-generated"
+                      ? "AI generated"
+                      : s.aiOrigin === "ai-modified"
+                        ? "AI modified"
+                        : "Human"}
+                  </span>
+                  {s.reviewStatus !== "not-applicable" && (
+                    <span className={`badge ${s.reviewStatus === "unreviewed" ? "warning" : ""}`}>
+                      {s.reviewStatus === "unreviewed"
+                        ? "Needs review"
+                        : s.reviewStatus === "accepted"
+                          ? "Accepted"
+                          : "Rejected"}
+                    </span>
+                  )}
+                  <span className="muted-badge" title={s.currentContentHash}>
+                    sha256:{s.currentContentHash?.slice(0, 8) || "—"} {s.hashChainValid ? "✓" : "⚠"}
+                  </span>
+                </div>
+                {canEdit && s.hasAiContent && (
+                  <div className="version-actions">
+                    <button
+                      disabled={busy}
+                      onClick={() => handleReview(layer.layerId, "accept", false)}
+                      type="button"
+                    >
+                      Accept AI edit
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => handleReview(layer.layerId, "reject", false)}
+                      type="button"
+                    >
+                      Reject
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => handleReview(layer.layerId, "reject", true)}
+                      type="button"
+                    >
+                      Reject &amp; revert
+                    </button>
+                  </div>
+                )}
+                <ul className="provenance-events">
+                  {layer.events.map((ev, index) => {
+                    const actorLabel = actors[ev.actorId]?.pseudonym || ev.actorId;
+                    return (
+                      <li key={ev.id || `${layer.layerId}-${index}`}>
+                        <span className="badge">{ev.eventType}</span> <span>{actorLabel}</span>{" "}
+                        {ev.aiProvider && (
+                          <span className="muted">
+                            ({ev.aiProvider}/{ev.aiModel || "default"}
+                            {ev.aiTool ? ` · ${ev.aiTool}` : ""})
+                          </span>
+                        )}
+                        <span className="muted">
+                          {" "}
+                          · {formatTimestamp(ev.createdAt || new Date(ev.timestamp).toISOString())}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="drawer-footer">
+        <button onClick={onRefresh} type="button">
+          Refresh
+        </button>
+      </div>
+    </Drawer>
   );
 }

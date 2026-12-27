@@ -752,3 +752,130 @@ test("AI Chat executes agentic MCP tool loops across OpenAI, Copilot, Claude, an
   });
   assert.equal(blockedSwitch.statusCode, 403);
 });
+
+test("Speech-to-text endpoint enforces auth, handles unconfigured state, and forwards audio to liturgos-auditor", async t => {
+  const database = new StudioDatabase();
+  const thumbnailStore = new MemoryThumbnailStore();
+
+  const unconfiguredApp = buildApp({
+    config: readConfig({}),
+    database,
+    thumbnailStore,
+    userForRequest: request => {
+      const id = request.headers["x-test-user"];
+      return id ? { user: { id, name: id } } : undefined;
+    },
+  });
+  t.after(async () => {
+    await unconfiguredApp.close();
+  });
+
+  // 1. Unauthenticated request rejected with 401
+  const unauthRes = await unconfiguredApp.inject({
+    method: "POST",
+    url: "/api/ai/transcribe",
+    payload: { audioBase64: Buffer.from("RIFF").toString("base64") },
+  });
+  assert.equal(unauthRes.statusCode, 401);
+
+  // 2. GET /api/ai/config reports sttEnabled: false when STUDIO_STT_URL is unset
+  const unconfiguredCfg = await unconfiguredApp.inject({
+    url: "/api/ai/config",
+    headers: { "x-test-user": "alice" },
+  });
+  assert.equal(unconfiguredCfg.statusCode, 200);
+  assert.equal(unconfiguredCfg.json().sttEnabled, false);
+  assert.equal(unconfiguredCfg.json().sttLanguage, "fi");
+
+  // 3. POST /api/ai/transcribe returns 503 when STUDIO_STT_URL is unset
+  const unavailableRes = await unconfiguredApp.inject({
+    method: "POST",
+    url: "/api/ai/transcribe",
+    headers: { "x-test-user": "alice" },
+    payload: { audioBase64: Buffer.from("RIFF").toString("base64") },
+  });
+  assert.equal(unavailableRes.statusCode, 503);
+
+  // 4. Configured liturgos-auditor forwarding
+  const sttRequests = [];
+  const configuredApp = buildApp({
+    config: readConfig({
+      STUDIO_STT_URL: "https://auditor.example.org/",
+      STUDIO_STT_API_KEY: "auditor-secret-key",
+      STUDIO_STT_LANGUAGE: "fi",
+    }),
+    database,
+    thumbnailStore,
+    fetchImpl: async (url, init = {}) => {
+      const href = String(url);
+      if (href === "https://auditor.example.org/v1/audio/transcriptions") {
+        const form = init.body;
+        assert.ok(form instanceof FormData, "Expected FormData body");
+        const uploadedFile = form.get("file");
+        assert.ok(uploadedFile instanceof Blob, "Expected Blob file field");
+        sttRequests.push({
+          href,
+          method: init.method,
+          authorization: init.headers?.authorization,
+          language: form.get("language"),
+          filename: uploadedFile.name,
+          mimeType: uploadedFile.type,
+          byteLength: uploadedFile.size,
+        });
+        return jsonResponse({
+          text: "Lisää sunnuntain jumalanpalvelus etusivulle",
+          language: "fi",
+        });
+      }
+      throw new Error(`Unexpected fetch URL in STT test: ${href}`);
+    },
+    userForRequest: request => {
+      const id = request.headers["x-test-user"];
+      return id ? { user: { id, name: id } } : undefined;
+    },
+  });
+  t.after(async () => {
+    await configuredApp.close();
+    await database.close();
+  });
+
+  const configuredCfg = await configuredApp.inject({
+    url: "/api/ai/config",
+    headers: { "x-test-user": "alice" },
+  });
+  assert.equal(configuredCfg.statusCode, 200);
+  assert.equal(configuredCfg.json().sttEnabled, true);
+  assert.equal(configuredCfg.json().sttLanguage, "fi");
+
+  // Missing audio returns 400
+  const missingAudioRes = await configuredApp.inject({
+    method: "POST",
+    url: "/api/ai/transcribe",
+    headers: { "x-test-user": "alice" },
+    payload: { audioBase64: "" },
+  });
+  assert.equal(missingAudioRes.statusCode, 400);
+
+  // Valid audio is forwarded to /v1/audio/transcriptions with Bearer auth and language=fi
+  const audioBytes = Buffer.from("WEBM-TEST-AUDIO-BYTES");
+  const okRes = await configuredApp.inject({
+    method: "POST",
+    url: "/api/ai/transcribe",
+    headers: { "x-test-user": "alice" },
+    payload: {
+      audioBase64: audioBytes.toString("base64"),
+      mimeType: "audio/webm",
+    },
+  });
+  assert.equal(okRes.statusCode, 200);
+  assert.deepEqual(okRes.json(), {
+    text: "Lisää sunnuntain jumalanpalvelus etusivulle",
+    language: "fi",
+  });
+  assert.equal(sttRequests.length, 1);
+  assert.equal(sttRequests[0].method, "POST");
+  assert.equal(sttRequests[0].authorization, "Bearer auditor-secret-key");
+  assert.equal(sttRequests[0].language, "fi");
+  assert.equal(sttRequests[0].filename, "recording.webm");
+  assert.equal(sttRequests[0].byteLength, audioBytes.length);
+});

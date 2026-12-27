@@ -63,6 +63,31 @@ function downloadDataUrl(dataUrl: string, filename: string) {
   link.click();
 }
 
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const commaIndex = result.indexOf(",");
+      resolve(commaIndex >= 0 ? result.slice(commaIndex + 1) : result);
+    };
+    reader.onerror = () => reject(new Error("Could not read recorded audio."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function pickAudioMimeType(): string {
+  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+    return "";
+  }
+  for (const candidate of ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"]) {
+    if (MediaRecorder.isTypeSupported(candidate)) {
+      return candidate;
+    }
+  }
+  return "";
+}
+
 export function AdminAiConfigModal({
   config,
   onSaved,
@@ -367,9 +392,15 @@ export function AiChatPanel({
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const [error, setError] = useState("");
   const [showAdminModal, setShowAdminModal] = useState(false);
   const scrollEndRef = useRef<HTMLDivElement>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const mountedRef = useRef(true);
 
   const syncSelectionFromConfig = useCallback((cfg: AiClientConfig) => {
     const enabledIds = PROVIDER_ORDER.filter(id => cfg.providers[id]?.enabled);
@@ -395,6 +426,126 @@ export function AiChatPanel({
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [turns, busy]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const recorder = mediaRecorderRef.current;
+      if (recorder && recorder.state !== "inactive") {
+        recorder.onstop = null;
+        recorder.stop();
+      }
+      mediaStreamRef.current?.getTracks().forEach(track => track.stop());
+      mediaStreamRef.current = null;
+      mediaRecorderRef.current = null;
+    };
+  }, []);
+
+  const sttEnabled = Boolean(aiConfig?.sttEnabled);
+  const micSupported =
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof MediaRecorder !== "undefined";
+
+  const stopRecording = useCallback(() => {
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== "inactive") {
+      recorder.stop();
+    }
+    setRecording(false);
+  }, []);
+
+  const startRecording = useCallback(async () => {
+    if (!sttEnabled || busy || transcribing || recording) return;
+    if (!micSupported) {
+      setError("Microphone recording is not supported in this browser.");
+      return;
+    }
+    setError("");
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (cause) {
+      const name = cause instanceof DOMException ? cause.name : "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        setError("Microphone permission was denied. Allow microphone access to dictate.");
+      } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+        setError("No microphone was found on this device.");
+      } else {
+        setError(errorMessage(cause, "Could not access microphone."));
+      }
+      return;
+    }
+
+    mediaStreamRef.current = stream;
+    audioChunksRef.current = [];
+
+    try {
+      const preferredMimeType = pickAudioMimeType();
+      const recorder = preferredMimeType
+        ? new MediaRecorder(stream, { mimeType: preferredMimeType })
+        : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = event => {
+        if (event.data && event.data.size > 0) {
+          audioChunksRef.current.push(event.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach(track => track.stop());
+        mediaStreamRef.current = null;
+        mediaRecorderRef.current = null;
+        if (!mountedRef.current) return;
+
+        const mimeType = recorder.mimeType || preferredMimeType || "audio/webm";
+        const blob = new Blob(audioChunksRef.current, { type: mimeType });
+        audioChunksRef.current = [];
+        if (blob.size === 0) {
+          setError("No audio was recorded.");
+          return;
+        }
+
+        setTranscribing(true);
+        try {
+          const audioBase64 = await blobToBase64(blob);
+          const result = await studioApi.transcribeAudio({
+            audioBase64,
+            mimeType,
+            language: aiConfig?.sttLanguage || "fi",
+          });
+          if (!mountedRef.current) return;
+          const transcribed = result.text.trim();
+          if (transcribed) {
+            setPrompt(current => {
+              const trimmed = current.trimEnd();
+              return trimmed ? `${trimmed} ${transcribed}` : transcribed;
+            });
+          } else {
+            setError("No speech was detected in the recording.");
+          }
+        } catch (cause) {
+          if (mountedRef.current) {
+            setError(errorMessage(cause, "Speech-to-text transcription failed."));
+          }
+        } finally {
+          if (mountedRef.current) {
+            setTranscribing(false);
+          }
+        }
+      };
+
+      recorder.start();
+      setRecording(true);
+    } catch (cause) {
+      stream.getTracks().forEach(track => track.stop());
+      mediaStreamRef.current = null;
+      mediaRecorderRef.current = null;
+      setError(errorMessage(cause, "Could not start audio recording."));
+    }
+  }, [aiConfig?.sttLanguage, busy, micSupported, recording, sttEnabled, transcribing]);
 
   const enabledProviders = useMemo(
     () => (aiConfig ? PROVIDER_ORDER.map(id => aiConfig.providers[id]).filter(p => p?.enabled) : []),
@@ -675,14 +826,45 @@ export function AiChatPanel({
             value={prompt}
           />
           <div className="ai-composer-actions">
+            {sttEnabled ? (
+              <button
+                aria-pressed={recording}
+                className={`ai-mic-button ${recording ? "is-recording" : ""}`}
+                disabled={
+                  busy || transcribing || (!recording && (enabledProviders.length === 0 || !micSupported))
+                }
+                onClick={recording ? stopRecording : () => void startRecording()}
+                title={
+                  !micSupported
+                    ? "Microphone recording is not supported in this browser"
+                    : recording
+                      ? "Stop listening and transcribe"
+                      : `Dictate message (${aiConfig?.sttLanguage || "fi"})`
+                }
+                type="button"
+              >
+                {recording ? "Listening… (Click to stop)" : transcribing ? "Transcribing…" : "Dictate"}
+              </button>
+            ) : (
+              !configLoading && (
+                <button
+                  className="ai-mic-button"
+                  disabled
+                  title="Voice dictation is unavailable (speech-to-text service is not configured)"
+                  type="button"
+                >
+                  Dictate
+                </button>
+              )
+            )}
             {turns.length > 0 && (
-              <button disabled={busy} onClick={() => setTurns([])} type="button">
+              <button disabled={busy || recording || transcribing} onClick={() => setTurns([])} type="button">
                 Clear
               </button>
             )}
             <button
               className="primary"
-              disabled={busy || !prompt.trim() || enabledProviders.length === 0}
+              disabled={busy || recording || transcribing || !prompt.trim() || enabledProviders.length === 0}
               type="submit"
             >
               {busy ? "Working…" : "Send"}

@@ -36,8 +36,17 @@ export function appendHistory(
   actor: string,
   label: string,
   checkpointInterval = DEFAULT_CHECKPOINT_INTERVAL,
+  meta?: Pick<HistoryEntry, "actorType" | "provenance">,
 ): DocumentHistory {
-  const entry: HistoryEntry = { id: createOperationId(), timestamp: Date.now(), label, actor, operation };
+  const entry: HistoryEntry = {
+    id: createOperationId(),
+    timestamp: Date.now(),
+    label,
+    actor,
+    ...(meta?.actorType ? { actorType: meta.actorType } : {}),
+    operation,
+    ...(meta?.provenance ? { provenance: meta.provenance } : {}),
+  };
   const entries = [...history.entries, entry];
   const checkpoints =
     entries.length % checkpointInterval === 0
@@ -63,4 +72,31 @@ export function reconstructVersion(history: DocumentHistory, operationIndex: num
   for (let i = checkpoint.operationIndex; i < target; i++)
     document = applyOperation(document, history.entries[i].operation);
   return document;
+}
+
+export function mergeDocumentHistory(
+  base: DocumentHistory | undefined,
+  incoming: DocumentHistory | undefined,
+): DocumentHistory {
+  if (!base && !incoming) {
+    return { entries: [], checkpoints: [] };
+  }
+  if (!base) return structuredClone(incoming!);
+  if (!incoming) return structuredClone(base);
+  const seen = new Set(base.entries.map(e => e.id));
+  const mergedEntries = [...base.entries];
+  for (const entry of incoming.entries) {
+    if (!seen.has(entry.id)) {
+      seen.add(entry.id);
+      mergedEntries.push(entry);
+    }
+  }
+  mergedEntries.sort((a, b) => a.timestamp - b.timestamp);
+  const cpMap = new Map<string, HistoryCheckpoint>();
+  for (const cp of base.checkpoints) cpMap.set(cp.id, cp);
+  for (const cp of incoming.checkpoints) {
+    if (!cpMap.has(cp.id)) cpMap.set(cp.id, cp);
+  }
+  const checkpoints = [...cpMap.values()].sort((a, b) => a.operationIndex - b.operationIndex);
+  return { entries: mergedEntries, checkpoints };
 }

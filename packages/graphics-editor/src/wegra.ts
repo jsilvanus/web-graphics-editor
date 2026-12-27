@@ -1,6 +1,7 @@
 import type { GraphicsAsset, GraphicsDocument } from "./types";
 import type { ActorVocabulary } from "./history/operations";
 import type { DocumentHistory } from "./history/store";
+import type { DocumentProvenanceManifest } from "./provenance";
 import { assertValidGraphicsDocument } from "./validation";
 
 export const WEGRA_FORMAT = "wegra" as const;
@@ -14,6 +15,7 @@ export interface WegraManifest {
   document: "document.json";
   history: boolean;
   provenance: "provenance/actors.json";
+  provenanceManifest?: "provenance/manifest.json";
   assets: string[];
 }
 
@@ -21,6 +23,7 @@ export interface WegraProject {
   document: GraphicsDocument;
   history?: DocumentHistory;
   actors?: ActorVocabulary;
+  provenance?: DocumentProvenanceManifest;
 }
 
 const encoder = new TextEncoder(),
@@ -81,6 +84,9 @@ export function migrateWegraManifest(value: unknown): WegraManifest {
     document: "document.json",
     history: current.history === true,
     provenance: "provenance/actors.json",
+    ...(current.provenanceManifest === "provenance/manifest.json"
+      ? { provenanceManifest: "provenance/manifest.json" as const }
+      : {}),
     assets,
   };
 }
@@ -219,6 +225,7 @@ export async function serializeWegra(project: WegraProject): Promise<Uint8Array>
     document: "document.json",
     history: !!project.history,
     provenance: "provenance/actors.json",
+    ...(project.provenance ? { provenanceManifest: "provenance/manifest.json" as const } : {}),
     assets: embedded
       .filter(a => a.url.startsWith("assets/"))
       .map(a => a.url)
@@ -229,6 +236,12 @@ export async function serializeWegra(project: WegraProject): Promise<Uint8Array>
     { name: "document.json", data: encoder.encode(canonicalJson(document)) },
     { name: "provenance/actors.json", data: encoder.encode(canonicalJson(project.actors ?? { actors: {} })) },
   );
+  if (project.provenance) {
+    files.push({
+      name: "provenance/manifest.json",
+      data: encoder.encode(canonicalJson(project.provenance)),
+    });
+  }
   if (project.history)
     files.push({ name: "history/history.json", data: encoder.encode(canonicalJson(project.history)) });
   return zip(files);
@@ -279,5 +292,12 @@ export function deserializeWegra(bytes: Uint8Array): WegraProject {
       manifest.history && files["history/history.json"]
         ? (JSON.parse(decoder.decode(files["history/history.json"])) as DocumentHistory)
         : undefined,
+    ...(files["provenance/manifest.json"]
+      ? {
+          provenance: JSON.parse(
+            decoder.decode(files["provenance/manifest.json"]),
+          ) as DocumentProvenanceManifest,
+        }
+      : {}),
   };
 }

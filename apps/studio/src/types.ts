@@ -1,3 +1,12 @@
+import type {
+  ActorVocabulary,
+  DocumentHistory,
+  DocumentProvenanceManifest,
+  DocumentProvenanceSummary,
+  LayerProvenanceEvent,
+  LayerProvenanceSummary,
+} from "@jsilvanus/graphics-editor";
+
 export const DESIGN_CATEGORIES = [
   "Social Media",
   "Church Projector Slides",
@@ -53,6 +62,8 @@ export interface AiClientConfig {
   defaultProvider: AiProviderId;
   allowUserProviderToggle: boolean;
   canConfigureAi: boolean;
+  sttEnabled?: boolean;
+  sttLanguage?: string;
   providers: Record<AiProviderId, AiProviderClientConfig>;
 }
 
@@ -105,6 +116,19 @@ export interface AiChatResponse {
   exports?: AiExportArtifact[];
 }
 
+export interface AiTranscribeRequest {
+  audioBase64: string;
+  mimeType?: string;
+  filename?: string;
+  language?: string;
+  prompt?: string;
+}
+
+export interface AiTranscribeResponse {
+  text: string;
+  language: string;
+}
+
 export interface DesignRecord {
   id: string;
   ownerId?: string | null;
@@ -113,6 +137,8 @@ export interface DesignRecord {
   category: DesignCategory;
   description: string;
   document: Record<string, unknown>;
+  history?: DocumentHistory | null;
+  actors?: ActorVocabulary;
   thumbnailUrl?: string | null;
   revision?: number;
   accessRole?: ProjectAccessRole;
@@ -133,6 +159,8 @@ export interface ProjectInput {
 export type ProjectUpdate = Partial<ProjectInput> & {
   expectedRevision?: number;
   clientId?: string;
+  history?: DocumentHistory;
+  actors?: ActorVocabulary;
 };
 
 export interface TemplateInput {
@@ -149,6 +177,41 @@ export interface FolderRecord {
   parentId: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface LayerProvenanceView {
+  layerId: string;
+  layerName?: string;
+  layerType?: string;
+  pageId?: string;
+  deleted?: boolean;
+  events: LayerProvenanceEvent[];
+  summary: LayerProvenanceSummary;
+}
+
+export interface ProjectProvenanceResponse {
+  projectId: string;
+  revision: number;
+  documentHash: string;
+  actors: ActorVocabulary;
+  summary: DocumentProvenanceSummary;
+  layers: LayerProvenanceView[];
+  history?: DocumentHistory;
+  manifest?: DocumentProvenanceManifest;
+}
+
+export interface ReviewLayerProvenanceRequest {
+  decision: "accept" | "reject";
+  note?: string;
+  revertToPrevious?: boolean;
+  clientId?: string;
+}
+
+export interface ReviewLayerProvenanceResponse {
+  event: LayerProvenanceEvent;
+  summary: DocumentProvenanceSummary;
+  layer: LayerProvenanceView | null;
+  project?: DesignRecord;
 }
 
 export interface DesignVersion {
@@ -191,6 +254,41 @@ export interface ProjectCollaborator {
   updatedAt: string;
 }
 
+export interface LayerProvenanceView {
+  layerId: string;
+  layerName?: string;
+  layerType?: string;
+  pageId?: string;
+  deleted?: boolean;
+  events: LayerProvenanceEvent[];
+  summary: LayerProvenanceSummary;
+}
+
+export interface ProjectProvenanceResponse {
+  projectId: string;
+  revision: number;
+  documentHash: string;
+  actors: ActorVocabulary;
+  summary: DocumentProvenanceSummary;
+  layers: LayerProvenanceView[];
+  history?: DocumentHistory;
+  manifest?: DocumentProvenanceManifest;
+}
+
+export interface ReviewLayerProvenanceRequest {
+  decision: "accept" | "reject";
+  note?: string;
+  revertToPrevious?: boolean;
+  clientId?: string;
+}
+
+export interface ReviewLayerProvenanceResponse {
+  event: LayerProvenanceEvent;
+  summary: DocumentProvenanceSummary;
+  layer: LayerProvenanceView | null;
+  project?: DesignRecord;
+}
+
 export interface ProjectShareLink {
   id: string;
   projectId: string;
@@ -223,4 +321,39 @@ export interface DesignComment {
   resolvedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface LayerProvenanceView {
+  layerId: string;
+  layerName?: string;
+  layerType?: string;
+  pageId?: string;
+  deleted?: boolean;
+  events: LayerProvenanceEvent[];
+  summary: LayerProvenanceSummary;
+}
+
+export interface ProjectProvenanceResponse {
+  projectId: string;
+  revision: number;
+  documentHash: string;
+  actors: ActorVocabulary;
+  summary: DocumentProvenanceSummary;
+  layers: LayerProvenanceView[];
+  history?: DocumentHistory;
+  manifest?: DocumentProvenanceManifest;
+}
+
+export interface ReviewLayerProvenanceRequest {
+  decision: "accept" | "reject";
+  note?: string;
+  revertToPrevious?: boolean;
+  clientId?: string;
+}
+
+export interface ReviewLayerProvenanceResponse {
+  event: LayerProvenanceEvent;
+  summary: DocumentProvenanceSummary;
+  layer: LayerProvenanceView | null;
+  project?: DesignRecord;
 }

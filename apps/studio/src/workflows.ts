@@ -13,7 +13,10 @@ import {
   serializeWegra,
 } from "@jsilvanus/graphics-editor";
 import type {
+  ActorVocabulary,
   BatchExportItem,
+  DocumentHistory,
+  DocumentProvenanceManifest,
   GraphicsDocument,
   LibraryImageEncoder,
   MediaLibrary,
@@ -518,6 +521,9 @@ export async function renderAndUploadCurrentSlide(
 export async function saveDesignToValopankki({
   mediaLibrary,
   document,
+  history,
+  actors,
+  provenance,
   title,
   description,
   collectionId,
@@ -528,6 +534,9 @@ export async function saveDesignToValopankki({
 }: {
   mediaLibrary: MediaLibrary;
   document: GraphicsDocument;
+  history?: DocumentHistory;
+  actors?: ActorVocabulary;
+  provenance?: DocumentProvenanceManifest;
   title: string;
   description?: string;
   collectionId?: string;
@@ -543,7 +552,7 @@ export async function saveDesignToValopankki({
   let file: Blob;
   let fileName: string;
   if (format === "wegra") {
-    const bytes = await serializeWegra({ document });
+    const bytes = await serializeWegra({ document, history, actors, provenance });
     file = new Blob(
       [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
       {

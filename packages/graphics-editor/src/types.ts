@@ -384,6 +384,14 @@ export interface Provenance {
   sourceUri?: string;
   parentIds?: string[];
   createdAt?: string;
+  contentHash?: string;
+  lastModifiedBy?: string;
+  lastModifiedAt?: string;
+  aiProvider?: string;
+  aiModel?: string;
+  reviewStatus?: "unreviewed" | "accepted" | "rejected";
+  reviewedBy?: string;
+  reviewedAt?: string;
 }
 export interface Graphics3DTransform {
   position: [number, number, number];
@@ -560,5 +568,12 @@ export interface GraphicsEditorProps {
   onUploadAsset?: AssetUploadHost;
   /** Base URL of the trusted render host used for server-side background removal. */
   backgroundRemovalUrl?: string;
+  actor?: import("./history/operations").Actor;
+  initialHistory?: import("./history/store").DocumentHistory;
+  initialActors?: import("./history/operations").ActorVocabulary;
+  onHistoryChange?: (
+    history: import("./history/store").DocumentHistory,
+    actors: import("./history/operations").ActorVocabulary,
+  ) => void;
   onChange: (document: GraphicsDocument) => void;
 }
