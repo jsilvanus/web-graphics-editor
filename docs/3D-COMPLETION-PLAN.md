@@ -106,15 +106,15 @@ flowchart LR
 
 **Goal:** Close every unchecked item in [`3d-feature-plan.md`](./3d-feature-plan.md) §2 (`textures/images`, `UV coordinates/editor`, `material assignment per face`).
 
-- [ ] **2.1 UV generation & preservation** (`3d-primitives.ts`, new `src/mesh/uv.ts`):
+- [x] **2.1 UV generation & preservation** (`3d-primitives.ts`, new `src/mesh/uv.ts`):
   - Generate proper `[u, v]` arrays on all primitives (Box, Sphere, Cylinder, Cone, Plane, Torus).
   - Create pure UV projection utilities (`projectBoxUV`, `projectPlanarUV`, `projectCylindricalUV`, `projectSphericalUV`, `transformUV`) for arbitrary edited meshes, and preserve/interpolate UVs during `split-edge`, `extrude`, `inset`, and `bevel` (with safe fallback regeneration).
-- [ ] **2.2 Texture loading & PBR material pipeline** (`types.ts`, `3d-renderer-material.ts`, new `src/3d-texture-cache.ts`, `ThreeDWorkspaceViewport.tsx`):
+- [x] **2.2 Texture loading & PBR material pipeline** (`types.ts`, `3d-renderer-material.ts`, new `src/3d-texture-cache.ts`, `ThreeDWorkspaceViewport.tsx`):
   - Extend `Graphics3DMaterial` (backward-compatibly) with optional `id`, `name`, `uvScale`, `uvOffset`, `uvRotation`, and optional PBR map asset IDs (`normalAssetId`, `roughnessAssetId`, `emissiveAssetId`, `emissiveColor`, `emissiveIntensity`) alongside existing `textureAssetId`.
   - Build a reference-counted `TextureCache` resolving `GraphicsAsset` URLs/data URLs to `THREE.Texture` (`SRGBColorSpace` for color maps, `RepeatWrapping`, clean `.dispose()`).
   - Pass `assets?: GraphicsAsset[]` into `createThreeScene` / `ThreeGraphics3DRenderer` / `ThreeDWorkspace` / `ThreeDViewLayer` so textures render identically in both the 3D workspace and 2D composition views.
   - Add texture picker / upload / clear + UV projection & tiling controls in `ThreeDWorkspaceInspector`, plus a lightweight 2D UV Inspector/Preview canvas visualizing UV islands over the selected texture.
-- [ ] **2.3 Per-face materials** (`types.ts`, `3d-renderer-geometry.ts`, `3d-renderer-scene.ts`, `ThreeDMeshEditControls.tsx`):
+- [x] **2.3 Per-face materials** (`types.ts`, `3d-renderer-geometry.ts`, `3d-renderer-scene.ts`, `ThreeDMeshEditControls.tsx`):
   - Add world-level `materials?: Graphics3DMaterial[]` (aligning with `WEGRA3D_FORMAT.md` §6) and mesh-level `materialSlots?: string[]` + `geometry.faceMaterials?: number[]` (defaulting to single `mesh.material` for backward compatibility).
   - Convert `faceMaterials` into Three.js `BufferGeometry` groups (`addGroup`) with an array of `MeshStandardMaterial`s in both `ThreeDWorkspaceViewport` and `3d-renderer-scene.ts`.
   - In Face edit mode, add "Assign material slot" to apply a material to selected faces.

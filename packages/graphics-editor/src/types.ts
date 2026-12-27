@@ -399,6 +399,8 @@ export interface Graphics3DTransform {
   scale: [number, number, number];
 }
 export interface Graphics3DMaterial {
+  id?: string;
+  name?: string;
   color?: string;
   opacity?: number;
   metalness?: number;
@@ -407,12 +409,24 @@ export interface Graphics3DMaterial {
   /** Interpolate normals across faces. Defaults to flat shading, which shows the modelled topology. */
   smoothShading?: boolean;
   textureAssetId?: string;
+  normalAssetId?: string;
+  roughnessAssetId?: string;
+  emissiveAssetId?: string;
+  emissiveColor?: string;
+  emissiveIntensity?: number;
+  uvScale?: [number, number];
+  uvOffset?: [number, number];
+  uvRotation?: number;
 }
 export interface Graphics3DMeshGeometry {
   vertices: number[];
   indices: number[];
   normals?: number[];
   uv?: number[];
+  /** UV pair for every index occurrence, allowing texture seams on indexed meshes. */
+  faceUv?: number[];
+  /** One material-slot index per triangular face, aligned with the index buffer. */
+  faceMaterials?: number[];
 }
 export interface Graphics3DMesh {
   id: string;
@@ -422,6 +436,8 @@ export interface Graphics3DMesh {
   opacity?: number;
   visible?: boolean;
   material?: Graphics3DMaterial;
+  /** IDs from the world's materials array; `faceMaterials` indexes into this array. */
+  materialSlots?: string[];
   provenance?: Provenance;
 }
 export interface Graphics3DLight {
@@ -468,6 +484,7 @@ export interface Graphics3DWorld {
   id: string;
   name?: string;
   meshes: Graphics3DMesh[];
+  materials?: Graphics3DMaterial[];
   lights?: Graphics3DLight[];
   cameras: Graphics3DCamera[];
   timeline?: Graphics3DWorldTimeline;

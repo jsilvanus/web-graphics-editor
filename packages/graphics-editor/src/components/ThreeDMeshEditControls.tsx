@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Graphics3DMesh } from "../types";
+import type { Graphics3DMaterial, Graphics3DMesh } from "../types";
 import { inspectGraphicsMeshHealth } from "../mesh/validate";
 import type { MeshEditMode, ThreeDMeshEditController } from "./ThreeDMeshEditOverlay";
 
@@ -7,6 +7,7 @@ export interface ThreeDMeshEditControlsProps {
   mode: MeshEditMode;
   controller: ThreeDMeshEditController | null;
   mesh?: Graphics3DMesh;
+  materials?: Graphics3DMaterial[];
   disabled?: boolean;
 }
 
@@ -14,11 +15,13 @@ export function ThreeDMeshEditControls({
   mode,
   controller,
   mesh,
+  materials = [],
   disabled = false,
 }: ThreeDMeshEditControlsProps) {
   const [distance, setDistance] = useState(0.5);
   const [bevelAmount, setBevelAmount] = useState(0.2);
   const [insetAmount, setInsetAmount] = useState(0.2);
+  const [materialSlot, setMaterialSlot] = useState(0);
   const [weldTolerance, setWeldTolerance] = useState(0.05);
   const [, refreshHistory] = useState(0);
   useEffect(() => controller?.subscribeHistory(() => refreshHistory(value => value + 1)), [controller]);
@@ -27,6 +30,9 @@ export function ThreeDMeshEditControls({
   const selectionPivot = controller?.getSelectionPivot() ?? null;
   const health = mesh ? inspectGraphicsMeshHealth(mesh) : null;
   const issueCount = health ? health.manifoldEdges + health.windingEdges + health.degenerateFaces : 0;
+  const activeMaterialSlot = mesh?.materialSlots?.length
+    ? Math.min(materialSlot, mesh.materialSlots.length - 1)
+    : -1;
 
   return (
     <div
@@ -252,6 +258,32 @@ export function ThreeDMeshEditControls({
           <button disabled={disabled || !controller} onClick={() => controller?.recalculateNormals()}>
             Recalc Normals
           </button>
+          {!!mesh?.materialSlots?.length && (
+            <>
+              <label style={{ fontSize: 12 }}>
+                Material{" "}
+                <select
+                  aria-label="Face material slot"
+                  value={activeMaterialSlot}
+                  onChange={event => setMaterialSlot(Number(event.target.value))}
+                >
+                  {mesh.materialSlots.map((id, index) => (
+                    <option key={id} value={index}>
+                      {materials.find(material => material.id === id)?.name ?? id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                disabled={disabled || !controller}
+                onClick={() =>
+                  activeMaterialSlot >= 0 && controller?.assignSelectedFacesMaterial(activeMaterialSlot)
+                }
+              >
+                Assign material
+              </button>
+            </>
+          )}
         </>
       )}
     </div>

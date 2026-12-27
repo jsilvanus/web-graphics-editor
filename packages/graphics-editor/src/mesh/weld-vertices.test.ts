@@ -32,4 +32,18 @@ describe("weldVertices", () => {
     expect(result.geometry.vertices).toEqual(mesh.geometry.vertices);
     expect(result.geometry.indices).toEqual(mesh.geometry.indices);
   });
+
+  it("preserves UV seams when welding coincident vertices", () => {
+    const mesh = {
+      ...createBoxMesh("seam"),
+      geometry: {
+        vertices: [0, 0, 0, 0, 0, 0, 1, 0, 0],
+        indices: [0, 1, 2],
+        uv: [0, 0, 1, 0, 0, 1],
+      },
+    };
+    const result = weldVertices(mesh);
+    expect(result.geometry.vertices).toHaveLength(9);
+    expect(result.geometry.indices).toEqual(mesh.geometry.indices);
+  });
 });

@@ -1,5 +1,16 @@
-import type { Graphics3DCamera, Graphics3DLight, Graphics3DMesh, Graphics3DWorld } from "../types";
+import { useEffect, useState } from "react";
+import type {
+  Graphics3DMaterial,
+  Graphics3DCamera,
+  Graphics3DLight,
+  Graphics3DMesh,
+  Graphics3DWorld,
+  GraphicsAsset,
+} from "../types";
 import { ThreeDMeshGeometryEditor } from "./ThreeDMeshGeometryEditor";
+import { ThreeDMaterialEditor } from "./ThreeDMaterialEditor";
+import { ThreeDUVInspector } from "./ThreeDUVInspector";
+import { removeMaterialSlot } from "../mesh/materials";
 
 export type WorkspacePrimitive = "box" | "sphere" | "cylinder" | "cone" | "plane" | "torus";
 
@@ -23,6 +34,10 @@ export interface ThreeDWorkspaceInspectorProps {
   onAddCamera: () => void;
   onDeleteCamera: () => void;
   onAddLight: () => void;
+  assets: GraphicsAsset[];
+  onUploadAsset?: (file: File) => Promise<GraphicsAsset>;
+  onAddMaterial: () => void;
+  onUpdateMaterial: (id: string, patch: Partial<Graphics3DMaterial>) => void;
 }
 type Axis = "x" | "y" | "z";
 const AXES: Axis[] = ["x", "y", "z"];
@@ -81,10 +96,29 @@ export function ThreeDWorkspaceInspector({
   onAddCamera,
   onDeleteCamera,
   onAddLight,
+  assets,
+  onUploadAsset,
+  onAddMaterial,
+  onUpdateMaterial,
 }: ThreeDWorkspaceInspectorProps) {
   const selected = world.meshes.find(mesh => mesh.id === selectedId);
   const light = world.lights?.find(item => item.id === selectedLightId);
   const camera = world.cameras.find(item => item.id === cameraId) ?? world.cameras[0];
+  const [activeMaterialId, setActiveMaterialId] = useState<string | null>(null);
+  useEffect(() => {
+    if (activeMaterialId && !world.materials?.some(material => material.id === activeMaterialId))
+      setActiveMaterialId(null);
+  }, [activeMaterialId, world.materials]);
+  const activeMaterial = activeMaterialId
+    ? world.materials?.find(material => material.id === activeMaterialId)
+    : undefined;
+  const editableMaterial = activeMaterial ?? selected?.material ?? {};
+  const updateActiveMaterial = (patch: Partial<Graphics3DMaterial>) => {
+    if (!selected) return;
+    if (activeMaterial?.id) onUpdateMaterial(activeMaterial.id, patch);
+    else onUpdateMesh(selected.id, { material: { ...selected.material, ...patch } });
+  };
+  const textureAsset = assets.find(asset => asset.id === editableMaterial.textureAssetId);
   const changeVector = (kind: "position" | "rotation" | "scale", index: number, value: number) => {
     if (!selected) return;
     const values = [...selected.transform[kind]] as [number, number, number];
@@ -196,83 +230,77 @@ export function ThreeDWorkspaceInspector({
           />
           <h4>Material</h4>
           <label style={{ display: "block" }}>
-            Color{" "}
-            <input
-              type="color"
-              value={selected.material?.color ?? "#78a9ff"}
-              onChange={e =>
-                onUpdateMesh(selected.id, { material: { ...selected.material, color: e.target.value } })
-              }
-            />
+            Edit{" "}
+            <select
+              aria-label="Material editor"
+              value={activeMaterialId ?? ""}
+              onChange={event => setActiveMaterialId(event.target.value || null)}
+            >
+              <option value="">Mesh material</option>
+              {(world.materials ?? [])
+                .filter(material => material.id)
+                .map(material => (
+                  <option key={material.id} value={material.id}>
+                    {material.name ?? material.id}
+                  </option>
+                ))}
+            </select>{" "}
+            <button type="button" onClick={onAddMaterial}>
+              + Material
+            </button>
           </label>
-          <label style={{ display: "block" }}>
-            Opacity{" "}
-            <input
-              type="number"
-              min="0"
-              max="1"
-              step="0.05"
-              value={selected.material?.opacity ?? selected.opacity ?? 1}
-              onChange={e =>
-                onUpdateMesh(selected.id, {
-                  opacity: Number(e.target.value),
-                  material: { ...selected.material, opacity: Number(e.target.value) },
-                })
-              }
-            />
-          </label>
-          <label style={{ display: "block" }}>
-            Roughness{" "}
-            <input
-              type="number"
-              min="0"
-              max="1"
-              step="0.05"
-              value={selected.material?.roughness ?? 0.75}
-              onChange={e =>
-                onUpdateMesh(selected.id, {
-                  material: { ...selected.material, roughness: Number(e.target.value) },
-                })
-              }
-            />
-          </label>
-          <label style={{ display: "block" }}>
-            Metalness{" "}
-            <input
-              type="number"
-              min="0"
-              max="1"
-              step="0.05"
-              value={selected.material?.metalness ?? 0}
-              onChange={e =>
-                onUpdateMesh(selected.id, {
-                  material: { ...selected.material, metalness: Number(e.target.value) },
-                })
-              }
-            />
-          </label>
-          <label style={{ display: "block" }}>
-            <input
-              type="checkbox"
-              checked={!!selected.material?.wireframe}
-              onChange={e =>
-                onUpdateMesh(selected.id, { material: { ...selected.material, wireframe: e.target.checked } })
-              }
-            />{" "}
-            Wireframe
-          </label>
-          <label style={{ display: "block" }}>
-            <input
-              type="checkbox"
-              checked={!!selected.material?.smoothShading}
-              onChange={e =>
-                onUpdateMesh(selected.id, {
-                  material: { ...selected.material, smoothShading: e.target.checked },
-                })
-              }
-            />{" "}
-            Smooth shading
-          </label>
+          <div style={{ margin: "6px 0" }}>
+            {(world.materials ?? [])
+              .filter(material => material.id)
+              .map(material => {
+                const attached = selected.materialSlots?.includes(material.id!) ?? false;
+                return (
+                  <label key={material.id} style={{ display: "block", fontSize: 12 }}>
+                    <input
+                      type="checkbox"
+                      checked={attached}
+                      onChange={event => {
+                        const slots = selected.materialSlots ?? [];
+                        if (event.target.checked) {
+                          onUpdateMesh(selected.id, { materialSlots: [...slots, material.id!] });
+                          return;
+                        }
+                        const removed = slots.indexOf(material.id!);
+                        if (removed < 0) return;
+                        const { materialSlots, faceMaterials } = removeMaterialSlot(
+                          slots,
+                          selected.geometry.faceMaterials,
+                          removed,
+                        );
+                        onUpdateMesh(selected.id, {
+                          materialSlots,
+                          geometry: {
+                            ...selected.geometry,
+                            faceMaterials: materialSlots.length ? faceMaterials : undefined,
+                          },
+                        });
+                      }}
+                    />{" "}
+                    Use {material.name ?? material.id} slot
+                  </label>
+                );
+              })}
+          </div>
+          <ThreeDMaterialEditor
+            material={editableMaterial}
+            assets={assets}
+            onChange={updateActiveMaterial}
+            onUploadAsset={onUploadAsset}
+          />
+          <ThreeDUVInspector
+            mesh={selected}
+            asset={textureAsset}
+            onChange={(uv, faceUv) =>
+              onUpdateMesh(selected.id, {
+                geometry: { ...selected.geometry, uv, faceUv },
+              })
+            }
+          />
           <ThreeDMeshGeometryEditor mesh={selected} onChange={patch => onUpdateMesh(selected.id, patch)} />
         </details>
       )}

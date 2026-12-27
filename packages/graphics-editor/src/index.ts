@@ -158,6 +158,17 @@ export {
   createPlaneMesh,
   createTorusMesh,
 } from "./3d-primitives";
+export {
+  projectBoxUV,
+  projectPlanarUV,
+  projectCylindricalUV,
+  projectSphericalUV,
+  projectUV,
+  projectFaceUV,
+  transformUV,
+} from "./mesh/uv";
+export { TextureCache, textureAssetsForMaterials } from "./3d-texture-cache";
+export type { TexturePurpose } from "./3d-texture-cache";
 export { moveMeshVertices, deleteMeshFaces, mergeMeshVertices, extrudeMeshFace } from "./3d-mesh";
 export {
   graphicsMeshToHalfEdge,

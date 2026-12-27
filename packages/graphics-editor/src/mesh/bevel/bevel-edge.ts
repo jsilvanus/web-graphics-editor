@@ -1,6 +1,7 @@
 import type { Graphics3DMesh } from "../../types";
 import { edgeKey, meshEdges } from "../../3d-mesh-topology";
 import { faceCornerForEdge } from "./bevel-topology";
+import { preserveFaceMaterials, preserveFaceUV, preserveUV } from "../uv";
 
 interface FaceEdgeOffset {
   a: number;
@@ -139,15 +140,18 @@ export function bevelSelectedEdges(mesh: Graphics3DMesh, keys: Set<string>, amou
     }
   }
 
+  const geometry = {
+    ...mesh.geometry,
+    vertices,
+    indices,
+    normals: undefined,
+    uv: preserveUV(mesh.geometry, vertices),
+  };
+  geometry.faceMaterials = preserveFaceMaterials(mesh.geometry, geometry);
+  geometry.faceUv = preserveFaceUV(mesh.geometry, geometry);
   return {
     ...mesh,
-    geometry: {
-      ...mesh.geometry,
-      vertices,
-      indices,
-      normals: undefined,
-      uv: undefined,
-    },
+    geometry,
   };
 }
 

@@ -3,6 +3,7 @@ import type { HalfEdgeMesh } from "./half-edge";
 import { fromPolygons, polygonsFromHalfEdges } from "./from-polygons";
 import { halfEdgeToTriangleGeometry } from "./geometry";
 import { assertValidHalfEdgeMesh } from "./validate";
+import { preserveFaceMaterials, preserveFaceUV, preserveUV } from "./uv";
 
 /** Build the editable topology representation directly from a Graphics3DMesh. */
 export function graphicsMeshToHalfEdge(mesh: Graphics3DMesh): HalfEdgeMesh {
@@ -34,17 +35,18 @@ export function graphicsMeshToHalfEdge(mesh: Graphics3DMesh): HalfEdgeMesh {
 export function halfEdgeToGraphicsMesh(mesh: Graphics3DMesh, topology: HalfEdgeMesh): Graphics3DMesh {
   assertValidHalfEdgeMesh(topology);
   const geometry = halfEdgeToTriangleGeometry(topology);
+  const nextGeometry = {
+    ...mesh.geometry,
+    vertices: geometry.vertices,
+    indices: geometry.indices,
+    normals: undefined,
+    uv: preserveUV(mesh.geometry, geometry.vertices),
+  };
+  nextGeometry.faceMaterials = preserveFaceMaterials(mesh.geometry, nextGeometry);
+  nextGeometry.faceUv = preserveFaceUV(mesh.geometry, nextGeometry);
   return {
     ...mesh,
-    geometry: {
-      ...mesh.geometry,
-      vertices: geometry.vertices,
-      indices: geometry.indices,
-      // Topology-changing operations invalidate derived vertex attributes.
-      // The renderer will regenerate normals when they are absent.
-      normals: undefined,
-      uv: undefined,
-    },
+    geometry: nextGeometry,
   };
 }
 

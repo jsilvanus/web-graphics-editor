@@ -1,5 +1,6 @@
 import type { Graphics3DMesh } from "../../types";
 import { faceNormal, faceVertexIndices } from "../../3d-mesh-operations";
+import { preserveFaceMaterials, preserveFaceUV, preserveUV } from "../uv";
 
 type Vec3 = [number, number, number];
 type Edge = { a: number; b: number; faces: number[] };
@@ -137,5 +138,17 @@ export function extrudeRegion(
     else indices.push(edge.a, tb, edge.b, edge.a, ta, tb);
   }
 
-  return { ...mesh, geometry: { ...mesh.geometry, vertices, indices, normals: undefined, uv: undefined } };
+  const geometry = {
+    ...mesh.geometry,
+    vertices,
+    indices,
+    normals: undefined,
+    uv: preserveUV(mesh.geometry, vertices),
+  };
+  geometry.faceMaterials = preserveFaceMaterials(mesh.geometry, geometry);
+  geometry.faceUv = preserveFaceUV(mesh.geometry, geometry);
+  return {
+    ...mesh,
+    geometry,
+  };
 }

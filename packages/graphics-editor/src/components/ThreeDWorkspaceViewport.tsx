@@ -2,7 +2,13 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } f
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
-import type { Graphics3DCamera, Graphics3DLight, Graphics3DMesh, Graphics3DWorld } from "../types";
+import type {
+  Graphics3DCamera,
+  Graphics3DLight,
+  Graphics3DMesh,
+  Graphics3DWorld,
+  GraphicsAsset,
+} from "../types";
 import { createThreeGeometry } from "../3d-renderer";
 import { makeWorkspaceCamera } from "../3d-workspace-camera";
 import { updateWorldCamera, updateWorldMesh } from "../3d-workspace-model";
@@ -12,12 +18,16 @@ import {
   type ThreeDMeshEditController,
 } from "./ThreeDMeshEditOverlay";
 import { ThreeDMeshEditControls } from "./ThreeDMeshEditControls";
+import { TextureCache } from "../3d-texture-cache";
+import { createThreeMaterial } from "../3d-renderer-material";
+import { resolveMeshMaterials } from "../3d-renderer-scene";
 
 type TransformMode = "translate" | "rotate" | "scale";
 type Vec3 = [number, number, number];
 
 export interface ThreeDWorkspaceViewportProps {
   world: Graphics3DWorld;
+  assets: GraphicsAsset[];
   cameraId: string;
   selectedId: string | null;
   selectedLightId: string | null;
@@ -117,6 +127,7 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
     scene.add(transform.getHelper());
 
     const meshObjects = new Map<string, THREE.Mesh>();
+    const textures = new TextureCache();
     const lightObjects = new Map<string, THREE.Light>();
     const lightHelpers = new Map<string, THREE.Object3D>();
     // Each stored camera has a real camera (used for "camera view") and a short-range child copy that the
@@ -222,8 +233,12 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
       }
     };
 
-    const syncMeshes = (meshes: Graphics3DMesh[]) => {
-      for (const mesh of meshes) {
+    const syncMeshes = (world: Graphics3DWorld) => {
+      const materials = new Map(
+        (world.materials ?? []).flatMap(material => (material.id ? [[material.id, material] as const] : [])),
+      );
+      const assets = new Map(inputs().assets.map(asset => [asset.id, asset]));
+      for (const mesh of world.meshes) {
         let object = meshObjects.get(mesh.id);
         if (!object) {
           object = new THREE.Mesh(createThreeGeometry(mesh), new THREE.MeshStandardMaterial());
@@ -243,25 +258,33 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
         object.visible = mesh.visible !== false;
         object.castShadow = true;
         object.receiveShadow = true;
-        const material = object.material as THREE.MeshStandardMaterial;
-        material.color.set(mesh.material?.color ?? DEFAULT_MESH_COLOR);
-        material.roughness = mesh.material?.roughness ?? 0.75;
-        material.metalness = mesh.material?.metalness ?? 0;
-        material.wireframe = mesh.material?.wireframe ?? false;
-        const flatShading = !mesh.material?.smoothShading;
-        if (material.flatShading !== flatShading) {
-          material.flatShading = flatShading;
-          material.needsUpdate = true;
+        const materialSource = JSON.stringify({
+          direct: mesh.material,
+          opacity: mesh.opacity,
+          slots: mesh.materialSlots,
+          materials: mesh.materialSlots?.map(id => materials.get(id)),
+          assets: inputs().assets.map(asset => [asset.id, asset.url]),
+        });
+        if (object.userData.materialSource !== materialSource) {
+          if (Array.isArray(object.material)) object.material.forEach(material => material.dispose());
+          else object.material.dispose();
+          const materialObjects = resolveMeshMaterials(mesh, materials).map(material =>
+            createThreeMaterial(material.color ? material : { ...material, color: DEFAULT_MESH_COLOR }, {
+              cache: textures,
+              assets,
+            }),
+          );
+          object.material = materialObjects.length === 1 ? materialObjects[0] : materialObjects;
+          object.userData.materialSource = materialSource;
         }
-        material.opacity = mesh.material?.opacity ?? mesh.opacity ?? 1;
-        material.transparent = material.opacity < 1;
       }
       for (const [id, object] of meshObjects)
-        if (!meshes.some(mesh => mesh.id === id)) {
+        if (!world.meshes.some(mesh => mesh.id === id)) {
           if (transform.object === object) transform.detach();
           scene.remove(object);
           object.geometry.dispose();
-          (object.material as THREE.Material).dispose();
+          if (Array.isArray(object.material)) object.material.forEach(material => material.dispose());
+          else object.material.dispose();
           meshObjects.delete(id);
         }
     };
@@ -361,7 +384,7 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
       axes.visible = inputs().showAxes;
       renderer.shadowMap.enabled = inputs().shadows;
       syncLights(world.lights ?? []);
-      syncMeshes(world.meshes);
+      syncMeshes(world);
       syncCameras(world.cameras, cameraId);
       syncTransformAttachment();
       syncSelectionHelper();
@@ -529,8 +552,10 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
       selectionHelper.dispose();
       for (const object of meshObjects.values()) {
         object.geometry.dispose();
-        (object.material as THREE.Material).dispose();
+        if (Array.isArray(object.material)) object.material.forEach(material => material.dispose());
+        else object.material.dispose();
       }
+      textures.dispose();
       for (const light of lightObjects.values()) light.dispose();
       for (const helper of lightHelpers.values()) disposeLightHelper(helper);
       for (const entry of cameraObjects.values()) entry.helper.dispose();
@@ -693,6 +718,7 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
         mode={meshEditMode}
         controller={meshEditController}
         mesh={selectedId ? props.world.meshes.find(mesh => mesh.id === selectedId) : undefined}
+        materials={props.world.materials}
         disabled={subObjectDisabled}
       />
     </div>

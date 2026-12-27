@@ -187,4 +187,20 @@ describe("3D world history operations", () => {
     expect(applyWorldOperation(initial, operation)).toEqual(changed);
     expect(applyWorldOperation(changed, operation, true)).toEqual(initial);
   });
+  it("undoes world material creation and updates", () => {
+    const initial = world();
+    const changed: Graphics3DWorld = {
+      ...initial,
+      materials: [{ id: "mat", name: "Blue", color: "#0000ff" }],
+    };
+    const operation = createWorldChangeOperation(initial, changed)!;
+    expect(operation.type).toBe("add-world-material");
+    expect(applyWorldOperation(changed, operation, true)).toEqual(initial);
+    const updated = {
+      ...changed,
+      materials: [{ ...changed.materials![0], roughness: 0.2 }],
+    };
+    const update = createWorldChangeOperation(changed, updated)!;
+    expect(applyWorldOperation(updated, update, true)).toEqual(changed);
+  });
 });

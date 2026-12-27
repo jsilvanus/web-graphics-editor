@@ -2,6 +2,7 @@ import type { Graphics3DMesh } from "./types";
 import { fromPolygons } from "./mesh/from-polygons";
 import { assertValidHalfEdgeMesh } from "./mesh/validate";
 import { faceVertices } from "./mesh/topology";
+import { preserveFaceMaterials, preserveFaceUV, preserveUV } from "./mesh/uv";
 
 type Vec3 = [number, number, number];
 const vertex = (g: Graphics3DMesh["geometry"], index: number): Vec3 => [
@@ -101,5 +102,17 @@ export function extrudeFace(mesh: Graphics3DMesh, faceIndex: number, distance: n
     na,
     nc,
   );
-  return { ...mesh, geometry: { ...mesh.geometry, vertices, indices } };
+  const geometry = {
+    ...mesh.geometry,
+    vertices,
+    indices,
+    normals: undefined,
+    uv: preserveUV(mesh.geometry, vertices),
+  };
+  geometry.faceMaterials = preserveFaceMaterials(mesh.geometry, geometry);
+  geometry.faceUv = preserveFaceUV(mesh.geometry, geometry);
+  return {
+    ...mesh,
+    geometry,
+  };
 }

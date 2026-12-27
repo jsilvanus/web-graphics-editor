@@ -55,7 +55,7 @@ test("3D workspace modeling and unified history work", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/?editor=3d");
 
-  await expect(page.locator("canvas")).toHaveCount(1);
+  await expect(page.locator("canvas")).toHaveCount(2);
   await expect(page.getByRole("button", { name: "box", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -74,7 +74,7 @@ test("3D workspace modeling and unified history work", async ({ page }) => {
   const before = (await boxMesh()).geometry.vertices.length;
 
   await page.getByRole("button", { name: "Faces", exact: true }).click();
-  const canvas = (await page.locator("canvas").boundingBox())!;
+  const canvas = (await page.locator("canvas").first().boundingBox())!;
   // The box sits in the middle of the default editor view.
   await page.mouse.click(canvas.x + canvas.width * 0.54, canvas.y + canvas.height * 0.48);
   await page.getByRole("button", { name: "Extrude", exact: true }).click();
@@ -104,6 +104,31 @@ test("3D workspace modeling and unified history work", async ({ page }) => {
   await expect.poll(async () => (await world()).meshes.length).toBe(5);
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await world()).meshes.length).toBe(4);
+
+  await page.getByRole("button", { name: "Torus", exact: true }).click();
+  await page.getByRole("button", { name: "+ Material", exact: true }).click();
+  await page.getByLabel("Material editor").selectOption({ label: "Material 1" });
+  await page.getByRole("combobox", { name: "Base texture" }).selectOption({ label: "Demo grid texture" });
+  await expect.poll(async () => (await world()).materials[0]?.textureAssetId).toBe("demo-grid-texture");
+  await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
+    name: "3d-texture.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2'/>"),
+  });
+  await expect.poll(async () => (await world()).materials[0]?.textureAssetId).toContain("3d-texture.svg");
+  const torusMesh = async () =>
+    (await world()).meshes.find((mesh: { name?: string }) => mesh.name === "Torus");
+  const uvBeforeProjection = (await torusMesh()).geometry.uv;
+  await page.getByText("UV editor", { exact: true }).click();
+  await page.getByLabel("UV projection").selectOption("spherical");
+  await expect.poll(async () => (await torusMesh()).geometry.uv).not.toEqual(uvBeforeProjection);
+  await expect(page.getByLabel("UV island preview")).toBeVisible();
+  await page.getByRole("button", { name: "+ Material", exact: true }).click();
+  await page.getByRole("button", { name: "Faces", exact: true }).click();
+  await page.mouse.click(canvas.x + canvas.width * 0.54, canvas.y + canvas.height * 0.48);
+  await page.getByLabel("Face material slot").selectOption("1");
+  await page.getByRole("button", { name: "Assign material", exact: true }).click();
+  await expect.poll(async () => (await torusMesh()).geometry.faceMaterials?.includes(1)).toBe(true);
 
   await page.getByRole("button", { name: "Shadows", exact: true }).click();
   await page.getByRole("button", { name: "Grid", exact: true }).click();
