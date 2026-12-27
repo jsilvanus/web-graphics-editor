@@ -79,5 +79,5 @@ This is the implementation roadmap for the 3D editor. Keep the architecture modu
 
 ## 6. Import/export
 
-- [ ] `.wegra` serialization of 3D worlds
-- [ ] Blender import/export
+- [x] `.wegra` serialization of 3D worlds
+- [x] Blender import/export

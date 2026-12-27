@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { Layer, Graphics3DView, Graphics3DWorld, GraphicsAsset } from "../../types";
-import { ThreeGraphics3DRenderer } from "../../3d-renderer";
 import { create3DRenderCacheKey, get3DRenderCache, set3DRenderCache } from "../../3d-render-cache";
 import { get3DOutputSize } from "../../3d-render-resolution";
 import { evaluateWorldAtTime } from "../../world-animation";
+import { render3DOffscreen } from "../../3d-offscreen-renderer";
 
 export interface ThreeDViewLayerProps {
   layer: Layer;
@@ -16,7 +16,6 @@ export interface ThreeDViewLayerProps {
 export function ThreeDViewLayer({ layer, view, world, currentTime, assets = [] }: ThreeDViewLayerProps) {
   const [cachedImage, setCachedImage] = useState<string | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const rendererRef = useRef<ThreeGraphics3DRenderer | null>(null);
   const mappedWorld = evaluateWorldAtTime(world, currentTime, view.worldTime ?? { offset: 0, rate: 1 });
   const camera = mappedWorld.cameras.find(item => item.id === view.cameraId);
   const mode = view.renderMode ?? "auto";
@@ -46,26 +45,18 @@ export function ThreeDViewLayer({ layer, view, world, currentTime, assets = [] }
     ? `${create3DRenderCacheKey(renderWorld, camera, view, output.width, output.height, pixelRatio, assets)}@${mappedWorld.worldTime}`
     : "";
   useEffect(() => {
-    if (!live || !camera) return;
-    const host = hostRef.current;
-    if (!host) return;
-    const renderer = new ThreeGraphics3DRenderer();
-    renderer.mount(host, false);
-    rendererRef.current = renderer;
-    return () => {
-      renderer.dispose();
-      rendererRef.current = null;
-    };
-  }, [live, camera?.id, layer.id]);
-  useEffect(() => {
     if (!camera) return;
     let cancelled = false;
     const render = async () => {
       if (live) {
-        const renderer = rendererRef.current;
-        if (!renderer) return;
-        await renderer.preload(renderWorld, assets);
-        if (!cancelled) renderer.render(renderWorld, camera, view, renderOptions);
+        const image = await render3DOffscreen({
+          world: renderWorld,
+          camera,
+          view,
+          assets,
+          options: renderOptions,
+        });
+        if (!cancelled) setCachedImage(image);
         return;
       }
       const cached = get3DRenderCache(renderKey);
@@ -73,21 +64,16 @@ export function ThreeDViewLayer({ layer, view, world, currentTime, assets = [] }
         if (!cancelled) setCachedImage(cached.image);
         return;
       }
-      const host = document.createElement("div");
-      const renderer = new ThreeGraphics3DRenderer();
-      renderer.mount(host, true);
-      try {
-        await renderer.preload(renderWorld, assets);
-        if (cancelled) return;
-        renderer.render(renderWorld, camera, view, renderOptions);
-        const canvas = renderer.getCanvas();
-        if (canvas) {
-          const image = canvas.toDataURL("image/png");
-          set3DRenderCache(renderKey, image);
-          setCachedImage(image);
-        }
-      } finally {
-        renderer.dispose();
+      const image = await render3DOffscreen({
+        world: renderWorld,
+        camera,
+        view,
+        assets,
+        options: renderOptions,
+      });
+      if (!cancelled) {
+        set3DRenderCache(renderKey, image);
+        setCachedImage(image);
       }
     };
     void render().catch(error => console.error("Failed to render textured 3D view.", error));
@@ -120,7 +106,7 @@ export function ThreeDViewLayer({ layer, view, world, currentTime, assets = [] }
   };
   return (
     <div ref={hostRef} id={`ge-3d-live-${layer.id}`} style={style}>
-      {!live && cachedImage && (
+      {cachedImage && (
         <img
           src={cachedImage}
           alt=""

@@ -155,14 +155,14 @@ flowchart LR
 
 **Goal:** Eliminate WebGL context leaks/jank and close [`3d-feature-plan.md`](./3d-feature-plan.md) §6 (`.wegra serialization of 3D worlds` and `Blender import/export`).
 
-- [ ] **4.1 Shared offscreen WebGL renderer & fast cache keys** (`ThreeDViewLayer.tsx`, `3d-render-cache.ts`, new `src/3d-offscreen-renderer.ts`):
+- [x] **4.1 Shared offscreen WebGL renderer & fast cache keys** (`ThreeDViewLayer.tsx`, `3d-render-cache.ts`, new `src/3d-offscreen-renderer.ts`):
   - Replace per-render `new ThreeGraphics3DRenderer()` with a shared lazy singleton offscreen renderer (with `webglcontextlost` recovery and geometry/material disposal after each snapshot).
   - Stabilize `useEffect` dependencies in `ThreeDViewLayer` and replace full-array `JSON.stringify` in `create3DRenderCacheKey` with a fast `WeakMap`-memoized structural hash for `Graphics3DMeshGeometry` arrays.
-- [ ] **4.2 Standalone `.wegra3d` & embedded `.wegra` v3 serialization** (new `src/wegra3d.ts`, `wegra.ts`):
+- [x] **4.2 Standalone `.wegra3d` & embedded `.wegra` v3 serialization** (new `src/wegra3d.ts`, `wegra.ts`):
   - Implement `serializeWegra3D(world, { assets, history, provenance })` and `deserializeWegra3D(bytes)` conforming to [`WEGRA3D_FORMAT.md`](./WEGRA3D_FORMAT.md): `manifest.json`, `world.json`, `objects/<id>.json`, `materials/<id>.json`, `cameras/<id>.json`, `lights/<id>.json`, `assets/...`, `history/operations.jsonl`, `provenance/provenance.json`.
   - Upgrade `.wegra` (`WEGRA_VERSION = 3` with automatic v1 → v2 → v3 migration) to embed `worlds3d/<worldId>/...` while preserving backward compatibility for v1/v2 inline `worlds3d` in `document.json`.
   - Keep canonical JSON sorting and deterministic ZIP ordering ([`WEGRA-CANONICALIZATION.md`](./WEGRA-CANONICALIZATION.md)).
-- [ ] **4.3 Blender-ready glTF 2.0 / GLB import & export** (`3d-interchange.ts`, new `src/3d-interchange.test.ts`):
+- [x] **4.3 Blender-ready glTF 2.0 / GLB import & export** (`3d-interchange.ts`, new `src/3d-interchange.test.ts`):
   - **Hierarchy & transforms:** Compose `matrixWorld` cleanly on import (so parented Blender empties/collections land in exact world position) and preserve mesh names/IDs in `extras`.
   - **Materials & textures:** Embed texture assets into GLB on export (`map`, `normalMap`, `roughnessMap`, `emissiveMap`) and extract embedded GLB images back into `GraphicsAsset`s on import; preserve multi-material face groups (`geometry.groups`) and `smoothShading`.
   - **Animations:** Export `world.timeline` tracks as `THREE.AnimationClip` and import glTF `animations[]` into `Graphics3DWorldTimeline`.

@@ -169,6 +169,25 @@ test("3D workspace modeling and unified history work", async ({ page }) => {
   await expect
     .poll(async () => timeline.getByText(/s \/ 10\.00s/).textContent())
     .not.toContain("1.00s / 10.00s");
+  await page.getByText("Import / Export", { exact: true }).click();
+  const glbDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export GLB", exact: true }).click();
+  const glb = await glbDownload;
+  const glbPath = await glb.path();
+  expect(glbPath).toBeTruthy();
+  await page.getByLabel("Import GLB/glTF").setInputFiles(glbPath!);
+  await expect.poll(async () => (await world()).meshes.length).toBeGreaterThan(0);
+  await expect
+    .poll(async () =>
+      (await world()).materials?.some((material: { textureAssetId?: string }) =>
+        Boolean(material.textureAssetId),
+      ),
+    )
+    .toBe(true);
+  const wegraDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export .wegra3d", exact: true }).click();
+  const wegra = await wegraDownload;
+  expect(await wegra.path()).toBeTruthy();
 
   expect(errors).toEqual([]);
 });
@@ -192,6 +211,7 @@ test("image panel picks and uploads assets from mocked hosts", async ({ page }) 
     mimeType: "image/svg+xml",
     buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2'/>"),
   });
+
   await expect
     .poll(
       async () =>
@@ -209,6 +229,20 @@ test("image panel picks and uploads assets from mocked hosts", async ({ page }) 
       (await documentJson(page)).assets.some((asset: { name: string }) => asset.name === "uploaded.svg"),
     )
     .toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test("2D 3D-view rendering reuses one shared offscreen WebGL context", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/?editor=2d&mode=motion");
+  await page.getByRole("button", { name: "＋ 3D View", exact: true }).click();
+  await expect(page.locator("img[alt='']")).toHaveCount(1);
+  const offscreen = page.locator("body > div:not(#root) canvas");
+  await expect(offscreen).toHaveCount(1);
+  const timeline = page.getByRole("region", { name: "Scene timeline" });
+  for (let index = 0; index < 3; index++)
+    await timeline.getByRole("button", { name: "▶", exact: true }).click();
+  await expect(offscreen).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 

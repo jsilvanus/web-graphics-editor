@@ -149,6 +149,9 @@ function App() {
           <FillInPreviewContext.Provider value={{ enabled: previewValues, values: fillInValues }}>
             <GraphicsEditor
               document={document}
+              mode={
+                new URLSearchParams(window.location.search).get("mode") === "motion" ? "motion" : "design"
+              }
               mediaLibrary={mediaLibrary}
               onMediaLibraryStatusChange={onMediaLibraryStatusChange}
               onUploadAsset={uploadDemoImage}

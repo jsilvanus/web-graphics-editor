@@ -151,6 +151,11 @@ export {
 } from "./3d-renderer";
 export type { Graphics3DRenderer, Graphics3DRenderOptions } from "./3d-renderer";
 export {
+  render3DOffscreen,
+  release3DOffscreenRenderer,
+  shared3DOffscreenContextCount,
+} from "./3d-offscreen-renderer";
+export {
   createBoxMesh,
   createCylinderMesh,
   createSphereMesh,
@@ -179,8 +184,10 @@ export {
   addGraphicsMeshFace,
   deleteGraphicsMeshFace,
 } from "./mesh";
-export { export3DWorld, import3DWorld } from "./3d-interchange";
-export type { Graphics3DInterchangeResult } from "./3d-interchange";
+export { export3DWorld, import3DWorld, import3DWorldDetailed } from "./3d-interchange";
+export type { Graphics3DInterchangeResult, Graphics3DImportResult } from "./3d-interchange";
+export { serializeWegra3D, deserializeWegra3D, WEGRA3D_FORMAT, WEGRA3D_VERSION } from "./wegra3d";
+export type { Wegra3DManifest, Wegra3DProject } from "./wegra3d";
 export { ThreeDWorkspace } from "./ThreeDWorkspace";
 export type { ThreeDWorkspaceProps } from "./ThreeDWorkspace";
 export { evaluate3DProperty, evaluate3DWorldAtTime, evaluate3DViewAtTime } from "./3d-animation";

@@ -79,6 +79,7 @@ import type {
   TextRun,
   Viewport,
 } from "./types";
+import type { WorldHistory } from "./history/worldOperations";
 
 function elementLayer(type: LayerType): Layer {
   const id = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -719,6 +720,9 @@ export function GraphicsEditor({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [clear, drawing, duplicateLayers, removeLayers, select, selectedIds, viewport]);
   const { add3DView, update3DView } = use3DViews(document, commit, select);
+  const [worldHistories, setWorldHistories] = useState<WorldHistory[]>(
+    (document.worlds3d ?? []).map(world => ({ worldId: world.id, entries: [] })),
+  );
   const { saveWegra, openWegra } = useWegraIO(
     document,
     timeline,
@@ -726,6 +730,8 @@ export function GraphicsEditor({
     resetHistory,
     clear,
     actorsRef.current,
+    worldHistories,
+    setWorldHistories,
   );
   const transientSeek = useCallback(
     (next: typeof timeline) => setDocument(current => ({ ...current, timeline: next }), false),

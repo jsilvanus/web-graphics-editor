@@ -2,11 +2,12 @@ import type { GraphicsAsset, GraphicsDocument } from "./types";
 import type { ActorVocabulary } from "./history/operations";
 import type { DocumentHistory } from "./history/store";
 import type { DocumentProvenanceManifest } from "./provenance";
+import type { WorldHistory } from "./history/worldOperations";
 import { assertValidGraphicsDocument } from "./validation";
 
 export const WEGRA_FORMAT = "wegra" as const;
-export const WEGRA_VERSION = 2 as const;
-export const SUPPORTED_WEGRA_VERSIONS = [1, 2] as const;
+export const WEGRA_VERSION = 3 as const;
+export const SUPPORTED_WEGRA_VERSIONS = [1, 2, 3] as const;
 export type SupportedWegraVersion = (typeof SUPPORTED_WEGRA_VERSIONS)[number];
 
 export interface WegraManifest {
@@ -17,6 +18,7 @@ export interface WegraManifest {
   provenance: "provenance/actors.json";
   provenanceManifest?: "provenance/manifest.json";
   assets: string[];
+  worlds3d?: string[];
 }
 
 export interface WegraProject {
@@ -24,6 +26,7 @@ export interface WegraProject {
   history?: DocumentHistory;
   actors?: ActorVocabulary;
   provenance?: DocumentProvenanceManifest;
+  worldHistories?: WorldHistory[];
 }
 
 const encoder = new TextEncoder(),
@@ -57,9 +60,18 @@ function migrateV1ToV2(value: unknown): unknown {
   return { ...manifest, version: 2 };
 }
 
+function migrateV2ToV3(value: unknown): unknown {
+  if (!value || typeof value !== "object") throw new Error("Invalid WEGRA manifest");
+  const manifest = value as Record<string, unknown>;
+  if (manifest.format !== WEGRA_FORMAT || manifest.version !== 2)
+    throw new Error("Invalid WEGRA v2 manifest");
+  return { ...manifest, version: 3, worlds3d: [] };
+}
+
 type ManifestMigration = (value: unknown) => unknown;
 export const WEGRA_MIGRATIONS: Readonly<Record<number, ManifestMigration>> = {
   1: migrateV1ToV2,
+  2: migrateV2ToV3,
 };
 
 export function migrateWegraManifest(value: unknown): WegraManifest {
@@ -88,6 +100,9 @@ export function migrateWegraManifest(value: unknown): WegraManifest {
       ? { provenanceManifest: "provenance/manifest.json" as const }
       : {}),
     assets,
+    ...(Array.isArray(current.worlds3d)
+      ? { worlds3d: current.worlds3d.filter((x): x is string => typeof x === "string") }
+      : {}),
   };
 }
 
@@ -115,7 +130,12 @@ function concat(...parts: Uint8Array[]) {
   return out;
 }
 
-function zip(files: { name: string; data: Uint8Array }[]) {
+export interface WegraZipEntry {
+  name: string;
+  data: Uint8Array;
+}
+
+export function createWegraZip(files: WegraZipEntry[]) {
   const ordered = [...files].sort((a, b) => a.name.localeCompare(b.name));
   const locals: Uint8Array[] = [],
     central: Uint8Array[] = [];
@@ -188,7 +208,7 @@ function zip(files: { name: string; data: Uint8Array }[]) {
   );
 }
 
-async function assetBytes(asset: GraphicsAsset) {
+export async function assetBytes(asset: GraphicsAsset) {
   if (asset.url.startsWith("data:")) {
     const comma = asset.url.indexOf(","),
       meta = asset.url.slice(5, comma),
@@ -204,50 +224,7 @@ async function assetBytes(asset: GraphicsAsset) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
-export async function serializeWegra(project: WegraProject): Promise<Uint8Array> {
-  const assets = project.document.assets ?? [];
-  const embedded: GraphicsAsset[] = [];
-  const files: { name: string; data: Uint8Array }[] = [];
-  for (const asset of assets) {
-    try {
-      const data = await assetBytes(asset),
-        path = `assets/${asset.id}`;
-      files.push({ name: path, data });
-      embedded.push({ ...asset, url: path });
-    } catch {
-      embedded.push(asset);
-    }
-  }
-  const document = { ...project.document, assets: embedded };
-  const manifest: WegraManifest = {
-    format: WEGRA_FORMAT,
-    version: WEGRA_VERSION,
-    document: "document.json",
-    history: !!project.history,
-    provenance: "provenance/actors.json",
-    ...(project.provenance ? { provenanceManifest: "provenance/manifest.json" as const } : {}),
-    assets: embedded
-      .filter(a => a.url.startsWith("assets/"))
-      .map(a => a.url)
-      .sort(),
-  };
-  files.unshift(
-    { name: "manifest.json", data: encoder.encode(canonicalJson(manifest)) },
-    { name: "document.json", data: encoder.encode(canonicalJson(document)) },
-    { name: "provenance/actors.json", data: encoder.encode(canonicalJson(project.actors ?? { actors: {} })) },
-  );
-  if (project.provenance) {
-    files.push({
-      name: "provenance/manifest.json",
-      data: encoder.encode(canonicalJson(project.provenance)),
-    });
-  }
-  if (project.history)
-    files.push({ name: "history/history.json", data: encoder.encode(canonicalJson(project.history)) });
-  return zip(files);
-}
-
-export function deserializeWegra(bytes: Uint8Array): WegraProject {
+export function readWegraZip(bytes: Uint8Array): Record<string, Uint8Array> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
     files: Record<string, Uint8Array> = {};
   let p = 0;
@@ -264,6 +241,66 @@ export function deserializeWegra(bytes: Uint8Array): WegraProject {
     } else if (sig === 0x06054b50) break;
     else p++;
   }
+  return files;
+}
+
+export async function serializeWegra(project: WegraProject): Promise<Uint8Array> {
+  const assets = project.document.assets ?? [];
+  const embedded: GraphicsAsset[] = [];
+  const files: { name: string; data: Uint8Array }[] = [];
+  for (const asset of assets) {
+    try {
+      const data = await assetBytes(asset),
+        path = `assets/${asset.id}`;
+      files.push({ name: path, data });
+      embedded.push({ ...asset, url: path });
+    } catch {
+      embedded.push(asset);
+    }
+  }
+  const worlds3d = project.document.worlds3d ?? [];
+  const { worlds3d: _inlineWorlds, ...withoutInlineWorlds } = project.document;
+  const document = { ...withoutInlineWorlds, assets: embedded };
+  const manifest: WegraManifest = {
+    format: WEGRA_FORMAT,
+    version: WEGRA_VERSION,
+    document: "document.json",
+    history: !!project.history,
+    provenance: "provenance/actors.json",
+    ...(project.provenance ? { provenanceManifest: "provenance/manifest.json" as const } : {}),
+    assets: embedded
+      .filter(a => a.url.startsWith("assets/"))
+      .map(a => a.url)
+      .sort(),
+    worlds3d: worlds3d.map(world => `worlds3d/${encodeURIComponent(world.id)}/`),
+  };
+  files.unshift(
+    { name: "manifest.json", data: encoder.encode(canonicalJson(manifest)) },
+    { name: "document.json", data: encoder.encode(canonicalJson(document)) },
+    { name: "provenance/actors.json", data: encoder.encode(canonicalJson(project.actors ?? { actors: {} })) },
+  );
+  if (project.provenance) {
+    files.push({
+      name: "provenance/manifest.json",
+      data: encoder.encode(canonicalJson(project.provenance)),
+    });
+  }
+  if (project.history)
+    files.push({ name: "history/history.json", data: encoder.encode(canonicalJson(project.history)) });
+  for (const world of worlds3d) {
+    const worldProject = {
+      world,
+      assets: assets,
+      history: project.worldHistories?.find(history => history.worldId === world.id),
+      provenance: world.provenance,
+    };
+    files.push(...(await createWegra3DFiles(worldProject, `worlds3d/${encodeURIComponent(world.id)}/`)));
+  }
+  return createWegraZip(files);
+}
+
+export function deserializeWegra(bytes: Uint8Array): WegraProject {
+  const files = readWegraZip(bytes);
   if (!files["manifest.json"]) throw new Error("WEGRA archive is missing manifest.json");
   const rawManifest = JSON.parse(decoder.decode(files["manifest.json"])) as unknown;
   const manifest = migrateWegraManifest(rawManifest);
@@ -283,6 +320,17 @@ export function deserializeWegra(bytes: Uint8Array): WegraProject {
         : asset.url;
     return { ...asset, url };
   });
+  const embeddedWorlds = (manifest.worlds3d ?? []).map(path =>
+    deserializeWegra3DFiles(files, path.endsWith("/") ? path : `${path}/`),
+  );
+  if (embeddedWorlds.length) {
+    document.worlds3d = embeddedWorlds.map(project => project.world);
+    const embeddedAssets = embeddedWorlds.flatMap(project => project.assets ?? []);
+    document.assets = [
+      ...(document.assets ?? []).filter(asset => !embeddedAssets.some(item => item.id === asset.id)),
+      ...embeddedAssets,
+    ];
+  }
   return {
     document,
     actors: JSON.parse(
@@ -292,6 +340,13 @@ export function deserializeWegra(bytes: Uint8Array): WegraProject {
       manifest.history && files["history/history.json"]
         ? (JSON.parse(decoder.decode(files["history/history.json"])) as DocumentHistory)
         : undefined,
+    ...(embeddedWorlds.some(project => project.history)
+      ? {
+          worldHistories: embeddedWorlds
+            .map(project => project.history)
+            .filter((history): history is WorldHistory => Boolean(history)),
+        }
+      : {}),
     ...(files["provenance/manifest.json"]
       ? {
           provenance: JSON.parse(
@@ -301,3 +356,5 @@ export function deserializeWegra(bytes: Uint8Array): WegraProject {
       : {}),
   };
 }
+
+import { createWegra3DFiles, deserializeWegra3DFiles } from "./wegra3d";
