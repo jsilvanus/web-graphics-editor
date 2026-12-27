@@ -10,10 +10,16 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./pii-redaction": {
+      "types": "./pii-redaction.d.mts",
+      "import": "./pii-redaction.mjs"
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "pii-redaction.mjs",
+    "pii-redaction.d.mts"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",

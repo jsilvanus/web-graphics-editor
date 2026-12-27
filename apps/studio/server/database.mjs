@@ -26,6 +26,19 @@ const toIso = value => (value instanceof Date ? value.toISOString() : value ?? n
 
 const parseJson = value => (typeof value === "string" ? JSON.parse(value) : value);
 
+function extractUserParish(user) {
+  if (!user || typeof user !== "object") return null;
+  if (typeof user.parish === "string" && user.parish.trim()) {
+    return user.parish.trim().toLowerCase();
+  }
+  const email = typeof user.email === "string" ? user.email.trim().toLowerCase() : "";
+  const at = email.lastIndexOf("@");
+  if (at > 0 && at < email.length - 1) {
+    return email.slice(at + 1);
+  }
+  return null;
+}
+
 function normalizeUser(userOrId) {
   if (!userOrId) {
     return { id: "", email: null, name: "" };
@@ -461,10 +474,11 @@ export class StudioDatabase {
 
   async resolveOpaqueActor(userOrId) {
     await this.ready;
+    const isStringInput = typeof userOrId === "string";
     const user = normalizeUser(userOrId);
     const key = user.id || "anonymous";
     const email = user.email || null;
-    const displayName = user.name || user.email || null;
+    const displayName = isStringInput ? null : (user.name || user.email || null);
     const existing = await this.client.query(
       "SELECT actor_id, pseudonym, email, display_name FROM actor_identity_map WHERE tunnus_user_id = $1",
       [key],
@@ -572,17 +586,27 @@ export class StudioDatabase {
     };
   }
 
-  async resolveActorDisplayNames(keys = []) {
+  async resolveActorDisplayNames(keys = [], requester = null) {
     await this.ready;
     const cleaned = [...new Set(keys.map(k => String(k || "").trim()).filter(Boolean))];
     if (cleaned.length === 0) return {};
     const result = await this.client.query(
-      `SELECT actor_id, pseudonym, display_name FROM actor_identity_map
+      `SELECT tunnus_user_id, actor_id, pseudonym, email, display_name FROM actor_identity_map
        WHERE actor_id = ANY($1::text[]) OR pseudonym = ANY($1::text[])`,
       [cleaned],
     );
+    const requesterNorm = requester ? normalizeUser(requester) : null;
+    const requesterParish = requester ? extractUserParish(requester) : null;
     const map = {};
     for (const row of result.rows) {
+      if (requesterNorm) {
+        const isSelf = Boolean(requesterNorm.id && row.tunnus_user_id === requesterNorm.id);
+        const rowParish = extractUserParish({ email: row.email });
+        const sameParish = Boolean(requesterParish && rowParish && requesterParish === rowParish);
+        if (!isSelf && !sameParish) {
+          continue;
+        }
+      }
       const entry = {
         actorId: row.actor_id,
         pseudonym: row.pseudonym,

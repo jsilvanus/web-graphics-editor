@@ -431,7 +431,7 @@ export function buildApp({
     if (!validDesign(body) || !(await assertFolder(session.user.id, body.folderId))) {
       return reply.code(400).send({ error: "Invalid project" });
     }
-    return reply.code(201).send(await database.createProject(session.user.id, body));
+    return reply.code(201).send(await database.createProject(session.user, body));
   });
 
   app.patch("/api/projects/:id", async (request, reply) => {
@@ -955,7 +955,7 @@ export function buildApp({
       return reply.code(404).send({ error: "Template not found" });
     }
     const project = await database.createProject(
-      session.user.id,
+      session.user,
       {
         ...template,
         name: `${template.name} design`,
@@ -1102,7 +1102,7 @@ export function buildApp({
       .split(",")
       .map(s => s.trim())
       .filter(Boolean);
-    const actors = await database.resolveActorDisplayNames(keys);
+    const actors = await database.resolveActorDisplayNames(keys, session.user);
     return { actors };
   });
 
@@ -1110,7 +1110,7 @@ export function buildApp({
     const session = await requireUser(request, reply);
     if (!session) return;
     const key = String(request.params.actorId || "").trim();
-    const resolved = await database.resolveActorDisplayNames([key]);
+    const resolved = await database.resolveActorDisplayNames([key], session.user);
     const entry = resolved[key];
     if (!entry) {
       return reply.code(404).type("text/html").send("<!doctype html><html><body><p>Contributor not found.</p></body></html>");

@@ -11,6 +11,7 @@ COPY packages/graphics-editor/package.json ./packages/graphics-editor/package.js
 
 RUN npm ci --workspace=@jsilvanus/graphics-studio
 
+COPY packages/graphics-editor/pii-redaction.mjs ./packages/graphics-editor/pii-redaction.mjs
 COPY packages/graphics-editor/src ./packages/graphics-editor/src
 COPY apps/studio ./apps/studio
 
@@ -34,6 +35,7 @@ RUN apt-get update \
     && npm ci --omit=dev --workspace=@jsilvanus/graphics-studio \
     && rm -rf /var/lib/apt/lists/*
 
+COPY packages/graphics-editor/pii-redaction.mjs ./packages/graphics-editor/pii-redaction.mjs
 COPY apps/studio/server ./apps/studio/server
 COPY --from=builder /app/apps/studio/dist ./apps/studio/dist
 

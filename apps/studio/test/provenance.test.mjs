@@ -316,6 +316,41 @@ test("provenance tracks human edits, AI/MCP edits, review accept/reject+revert, 
     const piiLayerEvents = piiProvRes.json().layers[0].events;
     assert.equal(piiLayerEvents[0].metadata.layerName, "[REDACTED PERSONAL INFO]");
     assert.equal(piiLayerEvents[0].description.includes("Pastor Matti"), false);
+
+    // 14. Actor resolution works within the same parish, but is blocked across parishes
+    const sameParishResolve = await app.inject({
+      method: "GET",
+      url: `/api/actors/resolve?keys=${encodeURIComponent(opaqueId)}`,
+      headers: { "x-test-user": "viewer" },
+    });
+    assert.equal(sameParishResolve.statusCode, 200);
+    assert.equal(sameParishResolve.json().actors[opaqueId]?.displayName, "Owner User");
+
+    // Cross-parish user cannot resolve owner's actorId
+    const crossParishApp = buildApp({
+      config: { publicUrl: "http://localhost:5173" },
+      database,
+      thumbnailStore: new MemoryThumbnailStore(),
+      userForRequest: () => ({
+        user: { id: "user-other-parish", name: "Other Parish", email: "other@otherparish.invalid" },
+      }),
+    });
+    try {
+      const crossResolve = await crossParishApp.inject({
+        method: "GET",
+        url: `/api/actors/resolve?keys=${encodeURIComponent(opaqueId)}`,
+      });
+      assert.equal(crossResolve.statusCode, 200);
+      assert.deepEqual(crossResolve.json().actors, {});
+
+      const crossPage = await crossParishApp.inject({
+        method: "GET",
+        url: `/actors/${opaqueId}`,
+      });
+      assert.equal(crossPage.statusCode, 404);
+    } finally {
+      await crossParishApp.close();
+    }
   } finally {
     await app.close();
     await database.close();
