@@ -120,4 +120,57 @@ describe("MCP tool executor and PII redaction", () => {
     expect(project.document.layers[0].x).toBe(180);
     expect(project.document.layers[0].text).toBe("Confidential address");
   });
+
+  it("redacts videoAssetId assets referenced by personalInfo-marked video layers", () => {
+    const doc: GraphicsDocument = {
+      width: 1920,
+      height: 1080,
+      assets: [
+        {
+          id: "video-pii-1",
+          type: "video",
+          name: "Confirmand interview.mp4",
+          url: "https://private.example.invalid/confirmand.mp4",
+        },
+        {
+          id: "video-pub-1",
+          type: "video",
+          name: "Church bells.mp4",
+          url: "https://public.example.invalid/bells.mp4",
+        },
+      ],
+      layers: [
+        {
+          id: "vid-1",
+          name: "Matti interview",
+          type: "video",
+          x: 0,
+          y: 0,
+          width: 640,
+          height: 360,
+          videoAssetId: "video-pii-1",
+          personalInfo: { marked: true, category: "face" },
+        },
+        {
+          id: "vid-2",
+          name: "Bells",
+          type: "video",
+          x: 0,
+          y: 400,
+          width: 640,
+          height: 360,
+          videoAssetId: "video-pub-1",
+        },
+      ],
+    };
+
+    const redacted = redactDocumentForAi(doc);
+    const piiAsset = redacted.assets?.find(a => a.id === "video-pii-1");
+    const pubAsset = redacted.assets?.find(a => a.id === "video-pub-1");
+
+    expect(piiAsset?.name).toBe(REDACTED_PII_PLACEHOLDER);
+    expect(piiAsset?.url).toBe(REDACTED_PII_PLACEHOLDER);
+    expect(pubAsset?.name).toBe("Church bells.mp4");
+    expect(pubAsset?.url).toBe("https://public.example.invalid/bells.mp4");
+  });
 });

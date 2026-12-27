@@ -264,6 +264,58 @@ test("provenance tracks human edits, AI/MCP edits, review accept/reject+revert, 
     assert.equal(mcpImportedText.includes("imported-sub-999"), false);
     assert.equal(mcpImportedText.includes("secret.person@example.invalid"), false);
     assert.equal(mcpImportedText.includes("Secret Person"), false);
+
+    // 12. Viewers cannot export contributor identities via includeIdentities=true
+    const shareRes = await app.inject({
+      method: "POST",
+      url: `/api/projects/${project.id}/share-links`,
+      payload: { role: "viewer" },
+    });
+    assert.equal(shareRes.statusCode, 201);
+    const shareToken = shareRes.json().token;
+    const viewerIdentitiesRes = await app.inject({
+      method: "GET",
+      url: `/api/projects/${project.id}/provenance?includeIdentities=true&shareToken=${encodeURIComponent(shareToken)}`,
+      headers: { "x-test-user": "viewer" },
+    });
+    assert.equal(viewerIdentitiesRes.statusCode, 403);
+
+    // 13. PII-marked layer names are redacted in layer_provenance audit events
+    const piiProjectRes = await app.inject({
+      method: "POST",
+      url: "/api/projects",
+      payload: {
+        name: "PII Provenance Test",
+        category: "Poster / Leaflet",
+        document: {
+          width: 800,
+          height: 600,
+          background: "#ffffff",
+          layers: [
+            {
+              id: "pii-name-layer",
+              name: "Pastor Matti Meikäläinen",
+              type: "text",
+              x: 10,
+              y: 10,
+              width: 200,
+              height: 40,
+              text: "040 123 4567",
+              personalInfo: { marked: true, category: "contact" },
+            },
+          ],
+        },
+      },
+    });
+    assert.equal(piiProjectRes.statusCode, 201);
+    const piiProvRes = await app.inject({
+      method: "GET",
+      url: `/api/projects/${piiProjectRes.json().id}/provenance`,
+    });
+    assert.equal(piiProvRes.statusCode, 200);
+    const piiLayerEvents = piiProvRes.json().layers[0].events;
+    assert.equal(piiLayerEvents[0].metadata.layerName, "[REDACTED PERSONAL INFO]");
+    assert.equal(piiLayerEvents[0].description.includes("Pastor Matti"), false);
   } finally {
     await app.close();
     await database.close();

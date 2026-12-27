@@ -508,6 +508,7 @@ export function redactDocumentForAi(document) {
     return layers.map(layer => {
       if (isPersonalInfoLayer(layer)) {
         if (typeof layer.assetId === "string" && layer.assetId) redactedAssetIds.add(layer.assetId);
+        if (typeof layer.videoAssetId === "string" && layer.videoAssetId) redactedAssetIds.add(layer.videoAssetId);
         if (typeof layer.src === "string" && layer.src) redactedSrcs.add(layer.src);
       }
       return redactLayerForAi(layer);

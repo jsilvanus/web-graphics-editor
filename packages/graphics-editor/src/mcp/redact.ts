@@ -100,6 +100,9 @@ export function redactDocumentForAi(document: GraphicsDocument): GraphicsDocumen
         if (typeof layer.assetId === "string" && layer.assetId) {
           redactedAssetIds.add(layer.assetId);
         }
+        if (typeof layer.videoAssetId === "string" && layer.videoAssetId) {
+          redactedAssetIds.add(layer.videoAssetId);
+        }
         if (typeof layer.src === "string" && layer.src) {
           redactedSrcs.add(layer.src);
         }

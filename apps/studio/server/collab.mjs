@@ -61,7 +61,6 @@ export class CollaborationHub {
       .map(entry => ({
         userId: entry.userId,
         name: entry.name,
-        email: entry.email,
         role: entry.role,
         color: entry.color,
         activePageId: entry.activePageId ?? null,

@@ -550,6 +550,10 @@ test("SSE stream delivers live presence and document update events to collaborat
   assert.equal(presenceRes.status, 200);
   const presenceJson = await presenceRes.json();
   assert.equal(presenceJson.collaborators.length, 2);
+  assert.equal(
+    presenceJson.collaborators.every(person => !("email" in person)),
+    true,
+  );
 
   await readUntil(events =>
     events.some(

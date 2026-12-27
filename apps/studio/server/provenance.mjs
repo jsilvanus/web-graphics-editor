@@ -168,6 +168,9 @@ export function diffLayerProvenanceEvents(beforeDoc, afterDoc, context = {}) {
   for (const [layerId, { layer, pageId }] of afterMap) {
     const prev = beforeMap.get(layerId);
     const nextHash = hashLayerContent(layer);
+    const isPiiLayer = Boolean(layer?.personalInfo?.marked);
+    const safeLayerName = isPiiLayer ? "[REDACTED PERSONAL INFO]" : (layer.name ?? null);
+    const layerLabel = isPiiLayer ? "[REDACTED PERSONAL INFO]" : (layer.name || layerId);
     if (!prev) {
       events.push({
         id: randomUUID(),
@@ -189,8 +192,8 @@ export function diffLayerProvenanceEvents(beforeDoc, afterDoc, context = {}) {
         aiTool: context.aiTool ?? null,
         confidence: context.confidence ?? null,
         historyEntryId: context.historyEntryId ?? null,
-        description: context.description || `Created ${layer.type || "layer"} "${layer.name || layerId}"`,
-        metadata: { layerName: layer.name ?? null, layerType: layer.type ?? null },
+        description: context.description || `Created ${layer.type || "layer"} "${layerLabel}"`,
+        metadata: { layerName: safeLayerName, layerType: layer.type ?? null },
         createdAt: nowIso,
       });
     } else {
@@ -216,8 +219,8 @@ export function diffLayerProvenanceEvents(beforeDoc, afterDoc, context = {}) {
           aiTool: context.aiTool ?? null,
           confidence: context.confidence ?? null,
           historyEntryId: context.historyEntryId ?? null,
-          description: context.description || `Edited ${layer.type || "layer"} "${layer.name || layerId}"`,
-          metadata: { layerName: layer.name ?? null, layerType: layer.type ?? null },
+          description: context.description || `Edited ${layer.type || "layer"} "${layerLabel}"`,
+          metadata: { layerName: safeLayerName, layerType: layer.type ?? null },
           createdAt: nowIso,
         });
       }
@@ -227,6 +230,9 @@ export function diffLayerProvenanceEvents(beforeDoc, afterDoc, context = {}) {
   for (const [layerId, { layer, pageId }] of beforeMap) {
     if (!afterMap.has(layerId)) {
       const prevHash = hashLayerContent(layer);
+      const isPiiLayer = Boolean(layer?.personalInfo?.marked);
+      const safeLayerName = isPiiLayer ? "[REDACTED PERSONAL INFO]" : (layer.name ?? null);
+      const layerLabel = isPiiLayer ? "[REDACTED PERSONAL INFO]" : (layer.name || layerId);
       events.push({
         id: randomUUID(),
         layerId,
@@ -246,8 +252,8 @@ export function diffLayerProvenanceEvents(beforeDoc, afterDoc, context = {}) {
         aiPrompt: context.aiPrompt ?? null,
         aiTool: context.aiTool ?? null,
         historyEntryId: context.historyEntryId ?? null,
-        description: `Deleted ${layer.type || "layer"} "${layer.name || layerId}"`,
-        metadata: { layerName: layer.name ?? null, layerType: layer.type ?? null, deleted: true },
+        description: `Deleted ${layer.type || "layer"} "${layerLabel}"`,
+        metadata: { layerName: safeLayerName, layerType: layer.type ?? null, deleted: true },
         createdAt: nowIso,
       });
     }

@@ -984,6 +984,9 @@ export function buildApp({
     });
     let exportActors = summarized.actors;
     if (request.query?.includeIdentities === "true") {
+      if (access.viaShareLink || access.role === "viewer") {
+        return reply.code(403).send({ error: "Editor or owner access is required to export contributor identities" });
+      }
       const humanIds = Object.entries(summarized.actors?.actors ?? {})
         .filter(([, entry]) => entry?.type === "human")
         .map(([id]) => id);
