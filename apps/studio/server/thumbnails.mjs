@@ -9,17 +9,19 @@ const safeKey = key => {
 };
 
 export class LocalThumbnailStore {
-  constructor(directory) {
+  constructor(directory, basePath = "") {
     this.directory = directory;
+    this.basePath = basePath ? `/${basePath.replace(/^\/+|\/+$/g, "")}` : "";
   }
 
   async put(key, content, contentType) {
-    const target = path.join(this.directory, safeKey(key));
+    const safe = safeKey(key);
+    const target = path.join(this.directory, safe);
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, content);
     return {
-      key,
-      url: `/api/thumbnails/${key}`,
+      key: safe,
+      url: `${this.basePath}/api/thumbnails/${safe}`,
       contentType,
     };
   }
@@ -34,12 +36,13 @@ export class LocalThumbnailStore {
 }
 
 export class S3CompatibleThumbnailStore {
-  constructor({ endpoint, publicUrl, token, fetchImpl = globalThis.fetch }) {
+  constructor({ endpoint, publicUrl, token, basePath = "", fetchImpl = globalThis.fetch }) {
     if (!endpoint) {
       throw new Error("STUDIO_S3_ENDPOINT is required for the S3 thumbnail driver");
     }
     this.endpoint = endpoint.replace(/\/$/, "");
     this.publicUrl = (publicUrl || endpoint).replace(/\/$/, "");
+    this.basePath = basePath ? `/${basePath.replace(/^\/+|\/+$/g, "")}` : "";
     this.token = token;
     this.fetchImpl = fetchImpl;
   }
@@ -61,7 +64,7 @@ export class S3CompatibleThumbnailStore {
     if (!response.ok) {
       throw new Error(`Thumbnail upload failed (${response.status})`);
     }
-    return { key: safe, url: `${this.publicUrl}/${safe}`, contentType };
+    return { key: safe, url: `${this.basePath}/api/thumbnails/${safe}`, contentType };
   }
 
   async get(key) {
@@ -91,8 +94,9 @@ export function createThumbnailStore(config) {
         endpoint: config.s3Endpoint,
         publicUrl: config.s3PublicUrl,
         token: config.s3Token,
+        basePath: config.basePath,
       })
-    : new LocalThumbnailStore(config.thumbnailDirectory);
+    : new LocalThumbnailStore(config.thumbnailDirectory, config.basePath);
 }
 
 export class MemoryThumbnailStore {

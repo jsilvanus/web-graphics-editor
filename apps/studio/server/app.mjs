@@ -1,8 +1,13 @@
 import Fastify from "fastify";
+import { CollaborationHub } from "./collab.mjs";
 import { CATEGORY_NAMES } from "./database.mjs";
-import { clearSessionCookie, SESSION_COOKIE, sessionCookie, sessionIdFromRequest } from "./session.mjs";
+import { fontsPlugin } from "./fonts.mjs";
+import { metricsPlugin } from "./metrics.mjs";
+import { clearSessionCookie, sessionCookie, sessionIdFromRequest } from "./session.mjs";
 
 const categories = new Set(CATEGORY_NAMES);
+const COLLAB_ROLES = new Set(["editor", "viewer"]);
+const ROLE_RANK = { viewer: 1, editor: 2, owner: 3 };
 
 function payload(request, reply) {
   const body = request.body;
@@ -24,6 +29,17 @@ function validDesign(body) {
   );
 }
 
+function shareTokenFromRequest(request) {
+  if (typeof request.query?.shareToken === "string" && request.query.shareToken.trim()) {
+    return request.query.shareToken.trim();
+  }
+  const headerToken = request.headers["x-share-token"];
+  if (typeof headerToken === "string" && headerToken.trim()) {
+    return headerToken.trim();
+  }
+  return null;
+}
+
 export function buildApp({
   config,
   database,
@@ -31,23 +47,53 @@ export function buildApp({
   sessionStore,
   oidcClient,
   userForRequest,
+  collabHub = new CollaborationHub(),
   logger = false,
 }) {
   const app = Fastify({ logger, bodyLimit: 20 * 1024 * 1024 });
 
-  const getSession = request => {
+  app.register(fontsPlugin, { fontDir: config?.fontDir, basePath: config?.basePath });
+  app.register(metricsPlugin, {
+    bearerToken: config?.metricsBearerToken,
+    serviceName: "wegra_studio",
+  });
+
+  app.addHook("onClose", async () => {
+    collabHub.close();
+  });
+
+  const getSession = async request => {
     if (userForRequest) {
       return userForRequest(request);
     }
-    return sessionStore?.get(sessionIdFromRequest(request));
+    return sessionStore ? await sessionStore.get(sessionIdFromRequest(request)) : undefined;
   };
 
-  const requireUser = (request, reply) => {
-    const session = getSession(request);
+  const requireUser = async (request, reply) => {
+    const session = await getSession(request);
     if (!session) {
       reply.code(401).send({ error: "Authentication required" });
     }
     return session;
+  };
+
+  const requireProjectAccess = async (request, reply, session, minRole = "viewer") => {
+    const access = await database.getProjectAccess(
+      request.params.id,
+      session.user,
+      shareTokenFromRequest(request),
+    );
+    if (!access) {
+      reply.code(404).send({ error: "Project not found" });
+      return undefined;
+    }
+    if (ROLE_RANK[access.role] < ROLE_RANK[minRole]) {
+      reply.code(403).send({
+        error: minRole === "owner" ? "Only the project owner can perform this action" : "Edit access required",
+      });
+      return undefined;
+    }
+    return access;
   };
 
   app.get("/health", async () => ({ ok: true }));
@@ -57,8 +103,8 @@ export function buildApp({
       return reply.code(503).send({ error: "OIDC is not configured" });
     }
     const pending = await oidcClient.beginAuthorization(request.query.returnTo);
-    const pendingId = sessionStore.createPending(pending);
-    reply.header("set-cookie", sessionCookie(pendingId, config.secureCookies));
+    const pendingId = await sessionStore.createPending(pending);
+    reply.header("set-cookie", sessionCookie(pendingId, config.secureCookies, config.basePath || "/"));
     return reply.redirect(pending.url);
   });
 
@@ -66,14 +112,14 @@ export function buildApp({
     if (!oidcClient || !sessionStore) {
       return reply.code(503).send({ error: "OIDC is not configured" });
     }
-    const pending = sessionStore.consumePending(sessionIdFromRequest(request), request.query.state);
+    const pending = await sessionStore.consumePending(sessionIdFromRequest(request), request.query.state);
     if (!pending || typeof request.query.code !== "string") {
       return reply.code(400).send({ error: "Invalid or expired login state" });
     }
     try {
       const tokens = await oidcClient.exchange(request.query.code, pending.verifier);
       const profile = await oidcClient.profile(tokens.access_token);
-      const sessionId = sessionStore.createSession({
+      const sessionId = await sessionStore.createSession({
         user: {
           id: profile.sub,
           name: profile.name || profile.preferred_username || profile.email || profile.sub,
@@ -86,7 +132,7 @@ export function buildApp({
           expiresAt: tokens.expires_in ? Date.now() + tokens.expires_in * 1000 : undefined,
         },
       });
-      reply.header("set-cookie", sessionCookie(sessionId, config.secureCookies));
+      reply.header("set-cookie", sessionCookie(sessionId, config.secureCookies, config.basePath || "/"));
       return reply.redirect(`${config.publicUrl}${pending.returnTo}`);
     } catch (error) {
       request.log.error({ err: error }, "OIDC callback failed");
@@ -96,9 +142,11 @@ export function buildApp({
 
   app.post("/auth/logout", async (request, reply) => {
     const id = sessionIdFromRequest(request);
-    const session = sessionStore?.get(id);
-    sessionStore?.delete(id);
-    reply.header("set-cookie", clearSessionCookie(config.secureCookies));
+    const session = sessionStore ? await sessionStore.get(id) : undefined;
+    if (sessionStore) {
+      await sessionStore.delete(id);
+    }
+    reply.header("set-cookie", clearSessionCookie(config.secureCookies, config.basePath || "/"));
     if (oidcClient && session?.tokens?.idToken) {
       return reply.send({
         redirectTo: await oidcClient.endSessionUrl(session.tokens.idToken, config.publicUrl),
@@ -108,7 +156,7 @@ export function buildApp({
   });
 
   app.get("/api/me", async (request, reply) => {
-    const session = getSession(request);
+    const session = await getSession(request);
     if (!session) {
       return { user: null };
     }
@@ -125,7 +173,7 @@ export function buildApp({
   });
 
   app.get("/api/config", async (request, reply) => {
-    if (!requireUser(request, reply)) return;
+    if (!(await requireUser(request, reply))) return;
     return {
       renderServiceUrl: config.renderServiceUrl || undefined,
       valopankkiUrl: config.valopankkiUrl || undefined,
@@ -143,23 +191,21 @@ export function buildApp({
   };
 
   app.get("/api/projects", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
-    return { projects: await database.listProjects(session.user.id) };
+    return { projects: await database.listProjects(session.user) };
   });
 
   app.get("/api/projects/:id", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
-    const project = await database.getProject(request.params.id, session.user.id);
-    if (!project) {
-      return reply.code(404).send({ error: "Project not found" });
-    }
-    return project;
+    const access = await requireProjectAccess(request, reply, session, "viewer");
+    if (!access) return;
+    return access.project;
   });
 
   app.post("/api/projects", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
     const body = payload(request, reply);
     if (!body) return;
@@ -170,38 +216,72 @@ export function buildApp({
   });
 
   app.patch("/api/projects/:id", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
     const body = payload(request, reply);
     if (!body) return;
     if (
       (body.category && !categories.has(body.category)) ||
       (body.name !== undefined && typeof body.name !== "string") ||
-      !(await assertFolder(session.user.id, body.folderId))
+      (body.expectedRevision !== undefined &&
+        body.expectedRevision !== null &&
+        (!Number.isInteger(body.expectedRevision) || body.expectedRevision < 1)) ||
+      (body.folderId && !(await assertFolder(session.user.id, body.folderId)))
     ) {
       return reply.code(400).send({ error: "Invalid project update" });
     }
-    const project = await database.updateProject(request.params.id, session.user.id, body);
-    if (!project) {
+    const result = await database.updateProject(request.params.id, session.user, body, {
+      shareToken: shareTokenFromRequest(request),
+      autoSnapshot: body.document !== undefined,
+    });
+    if (!result) {
       return reply.code(404).send({ error: "Project not found" });
     }
-    return project;
+    if (result.forbidden) {
+      return reply.code(403).send({ error: "Viewers cannot edit this project" });
+    }
+    if (result.conflict) {
+      return reply.code(409).send({
+        error: "Project was modified by another collaborator",
+        code: "REVISION_CONFLICT",
+        latest: result.latest,
+      });
+    }
+    collabHub.broadcast(result.id, "project.updated", {
+      projectId: result.id,
+      revision: result.revision,
+      name: result.name,
+      category: result.category,
+      updatedAt: result.updatedAt,
+      updatedBy: {
+        id: session.user.id,
+        name: session.user.name || session.user.email || session.user.id,
+      },
+      clientId: typeof body.clientId === "string" ? body.clientId : null,
+      document: result.document,
+    });
+    return result;
   });
 
   app.delete("/api/projects/:id", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
-    const project = await database.getProject(request.params.id, session.user.id);
-    if (!project || !(await database.deleteProject(request.params.id, session.user.id))) {
+    const access = await requireProjectAccess(request, reply, session, "owner");
+    if (!access) return;
+    if (!(await database.deleteProject(request.params.id, session.user.id))) {
       return reply.code(404).send({ error: "Project not found" });
     }
     return reply.code(204).send();
   });
 
   app.post("/api/projects/:id/duplicate", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
-    const duplicate = await database.duplicateProject(request.params.id, session.user.id);
+    const duplicate = await database.duplicateProject(
+      request.params.id,
+      session.user,
+      shareTokenFromRequest(request),
+    );
     if (!duplicate) {
       return reply.code(404).send({ error: "Project not found" });
     }
@@ -209,39 +289,395 @@ export function buildApp({
   });
 
   app.post("/api/projects/:id/thumbnail", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
     const body = payload(request, reply);
     if (!body || typeof body.dataBase64 !== "string") {
       return reply.code(400).send({ error: "dataBase64 is required" });
     }
-    const project = await database.getProject(request.params.id, session.user.id);
-    if (!project) {
-      return reply.code(404).send({ error: "Project not found" });
-    }
+    const access = await requireProjectAccess(request, reply, session, "editor");
+    if (!access) return;
+    const project = access.project;
     const contentType =
       typeof body.contentType === "string" && body.contentType.startsWith("image/")
         ? body.contentType
         : "image/png";
     const extension = contentType.split("/")[1]?.replace("jpeg", "jpg") || "png";
     const stored = await thumbnailStore.put(
-      `${session.user.id}/${project.id}.${extension}`,
+      `${project.ownerId}/${project.id}.${extension}`,
       Buffer.from(body.dataBase64, "base64"),
       contentType,
     );
-    return database.updateProject(project.id, session.user.id, {
-      thumbnailUrl: stored.url,
+    return database.updateProject(
+      project.id,
+      session.user,
+      { thumbnailUrl: stored.url },
+      { shareToken: shareTokenFromRequest(request) },
+    );
+  });
+
+  // --- Version Control ---
+
+  app.get("/api/projects/:id/versions", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "viewer");
+    if (!access) return;
+    return { versions: await database.listVersions(access.project.id) };
+  });
+
+  app.post("/api/projects/:id/versions", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "editor");
+    if (!access) return;
+    const body = request.body && typeof request.body === "object" && !Array.isArray(request.body)
+      ? request.body
+      : {};
+    if (body.label !== undefined && body.label !== null && typeof body.label !== "string") {
+      return reply.code(400).send({ error: "Version label must be a string" });
+    }
+    if (
+      body.document !== undefined &&
+      (!body.document || typeof body.document !== "object" || Array.isArray(body.document))
+    ) {
+      return reply.code(400).send({ error: "Version document must be a JSON object" });
+    }
+    const version = await database.createVersion(access.project.id, {
+      label: body.label ?? null,
+      document: body.document ?? access.project.document,
+      createdBy: session.user.id,
+      createdByName: session.user.name || session.user.email || session.user.id,
+    });
+    collabHub.broadcast(access.project.id, "version.created", {
+      projectId: access.project.id,
+      version,
+    });
+    return reply.code(201).send(version);
+  });
+
+  app.post("/api/projects/:id/versions/:versionId/restore", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "editor");
+    if (!access) return;
+    const restored = await database.restoreVersion(
+      access.project.id,
+      session.user,
+      request.params.versionId,
+      {
+        shareToken: shareTokenFromRequest(request),
+        restoredByName: session.user.name || session.user.email || session.user.id,
+      },
+    );
+    if (!restored) {
+      return reply.code(404).send({ error: "Project not found" });
+    }
+    if (restored.forbidden) {
+      return reply.code(403).send({ error: "Edit access required" });
+    }
+    if (restored.versionNotFound) {
+      return reply.code(404).send({ error: "Version not found" });
+    }
+    collabHub.broadcast(restored.project.id, "project.updated", {
+      projectId: restored.project.id,
+      revision: restored.project.revision,
+      name: restored.project.name,
+      category: restored.project.category,
+      updatedAt: restored.project.updatedAt,
+      updatedBy: {
+        id: session.user.id,
+        name: session.user.name || session.user.email || session.user.id,
+      },
+      clientId: typeof request.body?.clientId === "string" ? request.body.clientId : null,
+      document: restored.project.document,
+    });
+    collabHub.broadcast(restored.project.id, "version.created", {
+      projectId: restored.project.id,
+      version: restored.version,
+    });
+    return restored;
+  });
+
+  // --- Real-Time Presence & SSE Events ---
+
+  app.get("/api/projects/:id/events", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "viewer");
+    if (!access) return;
+    const clientId =
+      typeof request.query?.clientId === "string" && request.query.clientId.trim()
+        ? request.query.clientId.trim()
+        : "default";
+    collabHub.subscribe(access.project.id, {
+      user: session.user,
+      clientId,
+      role: access.role,
+      request,
+      reply,
     });
   });
 
+  app.post("/api/projects/:id/presence", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "viewer");
+    if (!access) return;
+    const body = request.body && typeof request.body === "object" && !Array.isArray(request.body)
+      ? request.body
+      : {};
+    const clientId = typeof body.clientId === "string" && body.clientId.trim() ? body.clientId.trim() : "default";
+    if (body.status === "leaving") {
+      const collaborators = collabHub.leave(access.project.id, {
+        userId: session.user.id,
+        clientId,
+      });
+      return { collaborators };
+    }
+    const collaborators = collabHub.heartbeat(access.project.id, {
+      user: session.user,
+      clientId,
+      role: access.role,
+      activePageId: typeof body.activePageId === "string" ? body.activePageId : null,
+      selectedLayerId: typeof body.selectedLayerId === "string" ? body.selectedLayerId : null,
+      cursor:
+        body.cursor &&
+        typeof body.cursor === "object" &&
+        typeof body.cursor.x === "number" &&
+        typeof body.cursor.y === "number"
+          ? { x: body.cursor.x, y: body.cursor.y }
+          : null,
+    });
+    return { collaborators };
+  });
+
+  // --- Project Sharing & Collaborators ---
+
+  app.get("/api/projects/:id/sharing", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "viewer");
+    if (!access) return;
+    const [collaborators, shareLinks] = await Promise.all([
+      database.listCollaborators(access.project.id),
+      access.role === "owner" ? database.listShareLinks(access.project.id) : Promise.resolve([]),
+    ]);
+    return {
+      accessRole: access.role,
+      collaborators,
+      shareLinks,
+    };
+  });
+
+  app.post("/api/projects/:id/collaborators", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "owner");
+    if (!access) return;
+    const body = payload(request, reply);
+    if (!body) return;
+    const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const role = typeof body.role === "string" ? body.role : "viewer";
+    if ((!userId && !email) || !COLLAB_ROLES.has(role)) {
+      return reply.code(400).send({ error: "Provide a userId or email and a valid role (editor or viewer)" });
+    }
+    if (userId && userId === access.project.ownerId) {
+      return reply.code(400).send({ error: "Owner already has full access" });
+    }
+    const collaborator = await database.upsertCollaborator(access.project.id, {
+      userId: userId || email,
+      userEmail: email || null,
+      userName: typeof body.name === "string" && body.name.trim() ? body.name.trim() : email || userId,
+      role,
+      addedBy: session.user.id,
+    });
+    return reply.code(201).send(collaborator);
+  });
+
+  app.delete("/api/projects/:id/collaborators/:collaboratorId", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "owner");
+    if (!access) return;
+    const removed = await database.removeCollaborator(
+      access.project.id,
+      decodeURIComponent(request.params.collaboratorId),
+    );
+    if (!removed) {
+      return reply.code(404).send({ error: "Collaborator not found" });
+    }
+    return reply.code(204).send();
+  });
+
+  app.post("/api/projects/:id/share-links", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "owner");
+    if (!access) return;
+    const body = payload(request, reply);
+    if (!body) return;
+    const role = typeof body.role === "string" ? body.role : "viewer";
+    if (!COLLAB_ROLES.has(role)) {
+      return reply.code(400).send({ error: "Role must be editor or viewer" });
+    }
+    const link = await database.createShareLink(access.project.id, {
+      role,
+      createdBy: session.user.id,
+      expiresAt: typeof body.expiresAt === "string" && body.expiresAt.trim() ? body.expiresAt.trim() : null,
+    });
+    return reply.code(201).send(link);
+  });
+
+  app.delete("/api/projects/:id/share-links/:linkId", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "owner");
+    if (!access) return;
+    if (!(await database.revokeShareLink(access.project.id, request.params.linkId))) {
+      return reply.code(404).send({ error: "Share link not found" });
+    }
+    return reply.code(204).send();
+  });
+
+  app.get("/api/share/:token", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const link = await database.getShareLinkByToken(request.params.token);
+    if (!link) {
+      return reply.code(404).send({ error: "Share link is invalid or has been revoked" });
+    }
+    const access = await database.getProjectAccess(link.projectId, session.user, request.params.token);
+    if (!access) {
+      return reply.code(404).send({ error: "Project not found" });
+    }
+    return {
+      link: { id: link.id, role: link.role, projectId: link.projectId },
+      project: {
+        id: access.project.id,
+        name: access.project.name,
+        category: access.project.category,
+      },
+    };
+  });
+
+  app.post("/api/share/:token/accept", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const accepted = await database.acceptShareLink(request.params.token, session.user);
+    if (!accepted) {
+      return reply.code(404).send({ error: "Share link is invalid or has been revoked" });
+    }
+    return accepted;
+  });
+
+  // --- Comments / Review Threads ---
+
+  app.get("/api/projects/:id/comments", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "viewer");
+    if (!access) return;
+    return { comments: await database.listComments(access.project.id) };
+  });
+
+  app.post("/api/projects/:id/comments", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "viewer");
+    if (!access) return;
+    const body = payload(request, reply);
+    if (!body) return;
+    if (typeof body.body !== "string" || !body.body.trim()) {
+      return reply.code(400).send({ error: "Comment body is required" });
+    }
+    const parentId = typeof body.parentId === "string" && body.parentId.trim() ? body.parentId.trim() : null;
+    if (parentId) {
+      const parent = await database.getComment(access.project.id, parentId);
+      if (!parent) {
+        return reply.code(400).send({ error: "Parent comment not found" });
+      }
+    }
+    const comment = await database.createComment(access.project.id, {
+      authorId: session.user.id,
+      authorName: session.user.name || session.user.email || session.user.id,
+      body: body.body,
+      pageId: typeof body.pageId === "string" && body.pageId.trim() ? body.pageId.trim() : null,
+      layerId: typeof body.layerId === "string" && body.layerId.trim() ? body.layerId.trim() : null,
+      parentId,
+    });
+    collabHub.broadcast(access.project.id, "comment.created", {
+      projectId: access.project.id,
+      comment,
+    });
+    return reply.code(201).send(comment);
+  });
+
+  app.patch("/api/projects/:id/comments/:commentId", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "viewer");
+    if (!access) return;
+    const body = payload(request, reply);
+    if (!body) return;
+    const existing = await database.getComment(access.project.id, request.params.commentId);
+    if (!existing) {
+      return reply.code(404).send({ error: "Comment not found" });
+    }
+    if (body.body !== undefined) {
+      if (typeof body.body !== "string" || !body.body.trim()) {
+        return reply.code(400).send({ error: "Comment body cannot be empty" });
+      }
+      if (existing.authorId !== session.user.id && access.role !== "owner") {
+        return reply.code(403).send({ error: "Only the author or project owner can edit this comment" });
+      }
+    }
+    if (body.resolved !== undefined && typeof body.resolved !== "boolean") {
+      return reply.code(400).send({ error: "resolved must be a boolean" });
+    }
+    const updated = await database.updateComment(access.project.id, existing.id, {
+      resolved: body.resolved,
+      resolvedBy: session.user.name || session.user.id,
+      body: body.body,
+    });
+    collabHub.broadcast(access.project.id, "comment.updated", {
+      projectId: access.project.id,
+      comment: updated,
+    });
+    return updated;
+  });
+
+  app.delete("/api/projects/:id/comments/:commentId", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const access = await requireProjectAccess(request, reply, session, "viewer");
+    if (!access) return;
+    const existing = await database.getComment(access.project.id, request.params.commentId);
+    if (!existing) {
+      return reply.code(404).send({ error: "Comment not found" });
+    }
+    if (existing.authorId !== session.user.id && access.role !== "owner") {
+      return reply.code(403).send({ error: "Only the author or project owner can delete this comment" });
+    }
+    await database.deleteComment(access.project.id, existing.id);
+    collabHub.broadcast(access.project.id, "comment.deleted", {
+      projectId: access.project.id,
+      commentId: existing.id,
+    });
+    return reply.code(204).send();
+  });
+
+  // --- Templates ---
+
   app.get("/api/templates", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
     return { templates: await database.listTemplates(session.user.id) };
   });
 
   app.get("/api/templates/:id", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
     const template = await database.getTemplate(request.params.id, session.user.id);
     if (!template) {
@@ -251,7 +687,7 @@ export function buildApp({
   });
 
   app.post("/api/templates", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
     const body = payload(request, reply);
     if (!body || !validDesign(body)) {
@@ -261,7 +697,7 @@ export function buildApp({
   });
 
   app.patch("/api/templates/:id", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
     const body = payload(request, reply);
     if (!body) return;
@@ -276,7 +712,7 @@ export function buildApp({
   });
 
   app.delete("/api/templates/:id", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
     if (!(await database.deleteTemplate(request.params.id, session.user.id))) {
       return reply.code(404).send({ error: "Template not found or not editable" });
@@ -285,7 +721,7 @@ export function buildApp({
   });
 
   app.post("/api/templates/:id/use", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
     const template = await database.getTemplate(request.params.id, session.user.id);
     if (!template) {
@@ -298,14 +734,16 @@ export function buildApp({
     return reply.code(201).send(project);
   });
 
+  // --- Folders ---
+
   app.get("/api/folders", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
     return { folders: await database.listFolders(session.user.id) };
   });
 
   app.post("/api/folders", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
     const body = payload(request, reply);
     if (
@@ -320,7 +758,7 @@ export function buildApp({
   });
 
   app.patch("/api/folders/:id", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
     const body = payload(request, reply);
     if (!body) return;
@@ -339,7 +777,7 @@ export function buildApp({
   });
 
   app.delete("/api/folders/:id", async (request, reply) => {
-    const session = requireUser(request, reply);
+    const session = await requireUser(request, reply);
     if (!session) return;
     if (!(await database.deleteFolder(request.params.id, session.user.id))) {
       return reply.code(404).send({ error: "Folder not found" });

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { STARTER_TEMPLATES } from "./starter-templates.mjs";
 
@@ -11,29 +11,152 @@ export const CATEGORY_NAMES = [
   "Monthly Newspaper",
 ];
 
+const ROLE_RANK = { viewer: 1, editor: 2, owner: 3 };
+
 const now = () => new Date().toISOString();
 
-const parseRow = row => ({
+const toIso = value => (value instanceof Date ? value.toISOString() : value ?? null);
+
+const parseJson = value => (typeof value === "string" ? JSON.parse(value) : value);
+
+function normalizeUser(userOrId) {
+  if (!userOrId) {
+    return { id: "", email: null, name: "" };
+  }
+  if (typeof userOrId === "string") {
+    return { id: userOrId, email: null, name: userOrId };
+  }
+  return {
+    id: String(userOrId.id || ""),
+    email: userOrId.email ? String(userOrId.email).trim().toLowerCase() : null,
+    name: String(userOrId.name || userOrId.email || userOrId.id || ""),
+  };
+}
+
+const parseProjectRow = (row, { accessRole, userId } = {}) => {
+  const resolvedRole = accessRole ?? row.access_role ?? "owner";
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    folderId: row.folder_id,
+    name: row.name,
+    category: row.category,
+    description: row.description,
+    document: parseJson(row.document),
+    thumbnailUrl: row.thumbnail_url,
+    revision: Number(row.revision ?? 1),
+    accessRole: resolvedRole,
+    isSharedWithMe: userId ? row.owner_id !== userId : resolvedRole !== "owner",
+    isShared: row.owner_id === null,
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at),
+  };
+};
+
+const parseTemplateRow = row => ({
   id: row.id,
   ownerId: row.owner_id,
-  folderId: row.folder_id,
+  folderId: null,
   name: row.name,
   category: row.category,
   description: row.description,
-  document: row.document,
+  document: parseJson(row.document),
   thumbnailUrl: row.thumbnail_url,
-  isShared: row.owner_id === null,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
+  isShared: row.owner_id === null || Boolean(row.is_shared),
+  createdAt: toIso(row.created_at),
+  updatedAt: toIso(row.updated_at),
 });
+
+const parseVersionRow = row => ({
+  id: row.id,
+  designId: row.design_id,
+  versionNumber: Number(row.version_number),
+  label: row.label ?? null,
+  document: parseJson(row.document),
+  createdBy: row.created_by,
+  createdByName: row.created_by_name ?? row.created_by,
+  createdAt: toIso(row.created_at),
+});
+
+const parseCollaboratorRow = row => ({
+  projectId: row.project_id,
+  userId: row.user_id,
+  userName: row.user_name ?? row.user_email ?? row.user_id,
+  userEmail: row.user_email ?? null,
+  role: row.role,
+  addedBy: row.added_by,
+  createdAt: toIso(row.created_at),
+  updatedAt: toIso(row.updated_at),
+});
+
+const parseShareLinkRow = row => ({
+  id: row.id,
+  projectId: row.project_id,
+  token: row.token,
+  role: row.role,
+  url: `/share/${row.token}`,
+  createdBy: row.created_by,
+  expiresAt: toIso(row.expires_at),
+  revokedAt: toIso(row.revoked_at),
+  createdAt: toIso(row.created_at),
+});
+
+const parseCommentRow = row => ({
+  id: row.id,
+  designId: row.design_id,
+  parentId: row.parent_id ?? null,
+  authorId: row.author_id,
+  authorName: row.author_name,
+  body: row.body,
+  pageId: row.page_id ?? null,
+  layerId: row.layer_id ?? null,
+  resolved: Boolean(row.resolved),
+  resolvedBy: row.resolved_by ?? null,
+  resolvedAt: toIso(row.resolved_at),
+  createdAt: toIso(row.created_at),
+  updatedAt: toIso(row.updated_at),
+});
+
+async function createDbClient(dataDirectory) {
+  if (dataDirectory && typeof dataDirectory === "object" && typeof dataDirectory.query === "function") {
+    return {
+      query: (sql, params) => dataDirectory.query(sql, params),
+      exec: sql => (typeof dataDirectory.exec === "function" ? dataDirectory.exec(sql) : dataDirectory.query(sql)),
+      close: () =>
+        typeof dataDirectory.close === "function"
+          ? dataDirectory.close()
+          : typeof dataDirectory.end === "function"
+            ? dataDirectory.end()
+            : Promise.resolve(),
+    };
+  }
+  if (typeof dataDirectory === "string" && /^postgres(ql)?:\/\//i.test(dataDirectory)) {
+    const pgModule = await import("pg");
+    const Pool = pgModule.Pool ?? pgModule.default?.Pool;
+    const pool = new Pool({ connectionString: dataDirectory });
+    return {
+      query: (sql, params) => pool.query(sql, params),
+      exec: sql => pool.query(sql),
+      close: () => pool.end(),
+    };
+  }
+  const client = new PGlite(dataDirectory);
+  return {
+    query: (sql, params) => client.query(sql, params),
+    exec: sql => client.exec(sql),
+    close: () => client.close(),
+  };
+}
 
 export class StudioDatabase {
   constructor(dataDirectory = "memory://") {
-    this.client = new PGlite(dataDirectory);
+    this.dataDirectory = dataDirectory;
+    this.client = null;
     this.ready = this.initialize();
   }
 
   async initialize() {
+    this.client = await createDbClient(this.dataDirectory);
     await this.client.exec(`
       CREATE TABLE IF NOT EXISTS folders (
         id TEXT PRIMARY KEY,
@@ -52,12 +175,15 @@ export class StudioDatabase {
         description TEXT NOT NULL DEFAULT '',
         document JSONB NOT NULL,
         thumbnail_url TEXT,
+        revision INTEGER NOT NULL DEFAULT 1,
         created_at TIMESTAMPTZ NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL
       );
+      ALTER TABLE projects ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1;
       CREATE TABLE IF NOT EXISTS templates (
         id TEXT PRIMARY KEY,
         owner_id TEXT,
+        is_shared BOOLEAN NOT NULL DEFAULT FALSE,
         name TEXT NOT NULL,
         category TEXT NOT NULL,
         description TEXT NOT NULL DEFAULT '',
@@ -66,6 +192,58 @@ export class StudioDatabase {
         created_at TIMESTAMPTZ NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL
       );
+      ALTER TABLE templates ADD COLUMN IF NOT EXISTS is_shared BOOLEAN NOT NULL DEFAULT FALSE;
+      CREATE TABLE IF NOT EXISTS design_versions (
+        id TEXT PRIMARY KEY,
+        design_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        version_number INTEGER NOT NULL,
+        label TEXT,
+        document JSONB NOT NULL,
+        created_by TEXT NOT NULL,
+        created_by_name TEXT,
+        created_at TIMESTAMPTZ NOT NULL,
+        UNIQUE (design_id, version_number)
+      );
+      CREATE INDEX IF NOT EXISTS idx_design_versions_design ON design_versions(design_id, version_number DESC);
+      CREATE TABLE IF NOT EXISTS project_collaborators (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL,
+        user_name TEXT,
+        user_email TEXT,
+        role TEXT NOT NULL CHECK (role IN ('editor', 'viewer')),
+        added_by TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL,
+        PRIMARY KEY (project_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_project_collaborators_user ON project_collaborators(user_id);
+      CREATE INDEX IF NOT EXISTS idx_project_collaborators_email ON project_collaborators(LOWER(user_email));
+      CREATE TABLE IF NOT EXISTS project_share_links (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        token TEXT NOT NULL UNIQUE,
+        role TEXT NOT NULL CHECK (role IN ('editor', 'viewer')),
+        created_by TEXT NOT NULL,
+        expires_at TIMESTAMPTZ,
+        revoked_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS design_comments (
+        id TEXT PRIMARY KEY,
+        design_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        parent_id TEXT REFERENCES design_comments(id) ON DELETE CASCADE,
+        author_id TEXT NOT NULL,
+        author_name TEXT NOT NULL,
+        body TEXT NOT NULL,
+        page_id TEXT,
+        layer_id TEXT,
+        resolved BOOLEAN NOT NULL DEFAULT FALSE,
+        resolved_by TEXT,
+        resolved_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_design_comments_design ON design_comments(design_id, created_at ASC);
     `);
     const timestamp = now();
     await this.client.query(
@@ -74,157 +252,595 @@ export class StudioDatabase {
     for (const template of STARTER_TEMPLATES) {
       await this.client.query(
         `INSERT INTO templates (
-          id, owner_id, name, category, description, document, created_at, updated_at
-        ) VALUES ($1, NULL, $2, $3, $4, $5, $6, $6)
+          id, owner_id, is_shared, name, category, description, document, created_at, updated_at
+        ) VALUES ($1, NULL, TRUE, $2, $3, $4, $5, $6, $6)
         ON CONFLICT (id) DO UPDATE SET
+          is_shared = TRUE,
           name = EXCLUDED.name,
           category = EXCLUDED.category,
           description = EXCLUDED.description,
           document = EXCLUDED.document,
           updated_at = EXCLUDED.updated_at
         WHERE templates.owner_id IS NULL`,
-        [template.id, template.name, template.category, template.description, template.document, timestamp],
+        [
+          template.id,
+          template.name,
+          template.category,
+          template.description,
+          JSON.stringify(template.document),
+          timestamp,
+        ],
       );
     }
   }
 
-  async listProjects(ownerId) {
+  async getProjectAccess(id, userOrId, shareToken = null) {
     await this.ready;
-    const result = await this.client.query(
-      "SELECT * FROM projects WHERE owner_id = $1 ORDER BY updated_at DESC",
-      [ownerId],
-    );
-    return result.rows.map(parseRow);
+    const user = normalizeUser(userOrId);
+    const projectResult = await this.client.query("SELECT * FROM projects WHERE id = $1", [id]);
+    const row = projectResult.rows[0];
+    if (!row) {
+      return undefined;
+    }
+    if (user.id && row.owner_id === user.id) {
+      return {
+        project: parseProjectRow(row, { accessRole: "owner", userId: user.id }),
+        role: "owner",
+        viaShareLink: false,
+      };
+    }
+
+    let bestRole = null;
+    if (user.id || user.email) {
+      const collabResult = await this.client.query(
+        `SELECT role FROM project_collaborators
+         WHERE project_id = $1
+           AND (user_id = $2 OR ($3::text IS NOT NULL AND (LOWER(user_email) = $3 OR LOWER(user_id) = $3)))`,
+        [id, user.id, user.email],
+      );
+      for (const collab of collabResult.rows) {
+        if (!bestRole || ROLE_RANK[collab.role] > ROLE_RANK[bestRole]) {
+          bestRole = collab.role;
+        }
+      }
+    }
+
+    let viaShareLink = false;
+    if (shareToken) {
+      const linkResult = await this.client.query(
+        `SELECT role FROM project_share_links
+         WHERE project_id = $1
+           AND token = $2
+           AND revoked_at IS NULL
+           AND (expires_at IS NULL OR expires_at > $3)`,
+        [id, shareToken, now()],
+      );
+      const linkRole = linkResult.rows[0]?.role;
+      if (linkRole && (!bestRole || ROLE_RANK[linkRole] > ROLE_RANK[bestRole])) {
+        bestRole = linkRole;
+        viaShareLink = true;
+      }
+    }
+
+    if (!bestRole) {
+      return undefined;
+    }
+    return {
+      project: parseProjectRow(row, { accessRole: bestRole, userId: user.id }),
+      role: bestRole,
+      viaShareLink,
+    };
   }
 
-  async getProject(id, ownerId) {
+  async listProjects(userOrId) {
     await this.ready;
-    const result = await this.client.query("SELECT * FROM projects WHERE id = $1 AND owner_id = $2", [
-      id,
-      ownerId,
-    ]);
-    return result.rows[0] ? parseRow(result.rows[0]) : undefined;
+    const user = normalizeUser(userOrId);
+    const result = await this.client.query(
+      `SELECT p.*,
+        CASE WHEN p.owner_id = $1 THEN 'owner' ELSE c.role END AS access_role
+       FROM projects p
+       LEFT JOIN project_collaborators c
+         ON c.project_id = p.id
+         AND (c.user_id = $1 OR ($2::text IS NOT NULL AND (LOWER(c.user_email) = $2 OR LOWER(c.user_id) = $2)))
+       WHERE p.owner_id = $1 OR c.project_id IS NOT NULL
+       ORDER BY p.updated_at DESC`,
+      [user.id, user.email],
+    );
+    const deduped = new Map();
+    for (const row of result.rows) {
+      const parsed = parseProjectRow(row, { accessRole: row.access_role, userId: user.id });
+      const existing = deduped.get(parsed.id);
+      if (!existing || ROLE_RANK[parsed.accessRole] > ROLE_RANK[existing.accessRole]) {
+        deduped.set(parsed.id, parsed);
+      }
+    }
+    return Array.from(deduped.values());
+  }
+
+  async getProject(id, userOrId, shareToken = null) {
+    const access = await this.getProjectAccess(id, userOrId, shareToken);
+    return access?.project;
   }
 
   async createProject(ownerId, input) {
     await this.ready;
+    const user = normalizeUser(ownerId);
     const id = randomUUID();
     const timestamp = now();
     const result = await this.client.query(
       `INSERT INTO projects (
         id, owner_id, folder_id, name, category, description, document, thumbnail_url,
-        created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+        revision, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $9)
       RETURNING *`,
       [
         id,
-        ownerId,
+        user.id,
         input.folderId || null,
         input.name,
         input.category,
         input.description || "",
-        input.document,
+        JSON.stringify(input.document),
         input.thumbnailUrl || null,
         timestamp,
       ],
     );
-    return parseRow(result.rows[0]);
+    return parseProjectRow(result.rows[0], { accessRole: "owner", userId: user.id });
   }
 
-  async updateProject(id, ownerId, patch) {
-    const current = await this.getProject(id, ownerId);
-    if (!current) {
+  async updateProject(id, userOrId, patch, options = {}) {
+    await this.ready;
+    const user = normalizeUser(userOrId);
+    const access = await this.getProjectAccess(id, user, options.shareToken);
+    if (!access) {
       return undefined;
     }
+    if (access.role === "viewer") {
+      return { forbidden: true };
+    }
+    const current = access.project;
     const timestamp = now();
-    const result = await this.client.query(
-      `UPDATE projects SET
-        folder_id = $3, name = $4, category = $5, description = $6,
-        document = $7, thumbnail_url = $8, updated_at = $9
-      WHERE id = $1 AND owner_id = $2 RETURNING *`,
-      [
-        id,
-        ownerId,
-        patch.folderId === undefined ? current.folderId : patch.folderId,
-        patch.name ?? current.name,
-        patch.category ?? current.category,
-        patch.description ?? current.description,
-        patch.document ?? current.document,
-        patch.thumbnailUrl ?? current.thumbnailUrl,
-        timestamp,
-      ],
-    );
-    return parseRow(result.rows[0]);
+    const nextFolderId =
+      access.role === "owner" && patch.folderId !== undefined ? patch.folderId : current.folderId;
+    const nextName = patch.name ?? current.name;
+    const nextCategory = patch.category ?? current.category;
+    const nextDescription = patch.description ?? current.description;
+    const nextDocument = patch.document ?? current.document;
+    const nextThumbnailUrl = patch.thumbnailUrl === undefined ? current.thumbnailUrl : patch.thumbnailUrl;
+
+    let result;
+    if (patch.expectedRevision !== undefined && patch.expectedRevision !== null) {
+      result = await this.client.query(
+        `UPDATE projects SET
+          folder_id = $2, name = $3, category = $4, description = $5,
+          document = $6, thumbnail_url = $7, revision = revision + 1, updated_at = $8
+         WHERE id = $1 AND revision = $9
+         RETURNING *`,
+        [
+          id,
+          nextFolderId,
+          nextName,
+          nextCategory,
+          nextDescription,
+          JSON.stringify(nextDocument),
+          nextThumbnailUrl,
+          timestamp,
+          patch.expectedRevision,
+        ],
+      );
+      if (result.rows.length === 0) {
+        const latestAccess = await this.getProjectAccess(id, user, options.shareToken);
+        return { conflict: true, latest: latestAccess?.project };
+      }
+    } else {
+      result = await this.client.query(
+        `UPDATE projects SET
+          folder_id = $2, name = $3, category = $4, description = $5,
+          document = $6, thumbnail_url = $7, revision = revision + 1, updated_at = $8
+         WHERE id = $1
+         RETURNING *`,
+        [
+          id,
+          nextFolderId,
+          nextName,
+          nextCategory,
+          nextDescription,
+          JSON.stringify(nextDocument),
+          nextThumbnailUrl,
+          timestamp,
+        ],
+      );
+    }
+
+    const updated = parseProjectRow(result.rows[0], { accessRole: access.role, userId: user.id });
+
+    if (patch.document !== undefined && options.autoSnapshot) {
+      const intervalMs = options.autoSnapshotIntervalMs ?? 120_000;
+      const latestAuto = await this.client.query(
+        `SELECT created_at FROM design_versions
+         WHERE design_id = $1 AND label IS NULL
+         ORDER BY version_number DESC LIMIT 1`,
+        [id],
+      );
+      const lastTime = latestAuto.rows[0]?.created_at
+        ? new Date(latestAuto.rows[0].created_at).getTime()
+        : 0;
+      if (!lastTime || Date.now() - lastTime >= intervalMs) {
+        await this.createVersion(id, {
+          label: null,
+          document: updated.document,
+          createdBy: user.id,
+          createdByName: user.name,
+        });
+      }
+    }
+
+    return updated;
   }
 
   async deleteProject(id, ownerId) {
     await this.ready;
+    const user = normalizeUser(ownerId);
     const result = await this.client.query(
       "DELETE FROM projects WHERE id = $1 AND owner_id = $2 RETURNING id",
-      [id, ownerId],
+      [id, user.id],
     );
     return result.rows.length > 0;
   }
 
-  async duplicateProject(id, ownerId) {
-    const current = await this.getProject(id, ownerId);
+  async duplicateProject(id, userOrId, shareToken = null) {
+    const user = normalizeUser(userOrId);
+    const access = await this.getProjectAccess(id, user, shareToken);
+    if (!access) {
+      return undefined;
+    }
+    const current = access.project;
+    return this.createProject(user.id, {
+      ...current,
+      folderId: access.role === "owner" ? current.folderId : null,
+      name: `${current.name} copy`,
+    });
+  }
+
+  async listVersions(designId) {
+    await this.ready;
+    const result = await this.client.query(
+      "SELECT * FROM design_versions WHERE design_id = $1 ORDER BY version_number DESC",
+      [designId],
+    );
+    return result.rows.map(parseVersionRow);
+  }
+
+  async getVersion(designId, versionId) {
+    await this.ready;
+    const result = await this.client.query(
+      "SELECT * FROM design_versions WHERE design_id = $1 AND id = $2",
+      [designId, versionId],
+    );
+    return result.rows[0] ? parseVersionRow(result.rows[0]) : undefined;
+  }
+
+  async createVersion(designId, { label = null, document, createdBy, createdByName }) {
+    await this.ready;
+    const id = randomUUID();
+    const timestamp = now();
+    const normalizedLabel = typeof label === "string" && label.trim() ? label.trim() : null;
+    const result = await this.client.query(
+      `INSERT INTO design_versions (
+        id, design_id, version_number, label, document, created_by, created_by_name, created_at
+      ) VALUES (
+        $1,
+        $2,
+        COALESCE((SELECT MAX(version_number) FROM design_versions WHERE design_id = $2), 0) + 1,
+        $3,
+        $4,
+        $5,
+        $6,
+        $7
+      )
+      RETURNING *`,
+      [
+        id,
+        designId,
+        normalizedLabel,
+        JSON.stringify(document),
+        createdBy,
+        createdByName || createdBy,
+        timestamp,
+      ],
+    );
+    return parseVersionRow(result.rows[0]);
+  }
+
+  async restoreVersion(designId, userOrId, versionId, options = {}) {
+    await this.ready;
+    const user = normalizeUser(userOrId);
+    const access = await this.getProjectAccess(designId, user, options.shareToken);
+    if (!access) {
+      return undefined;
+    }
+    if (access.role === "viewer") {
+      return { forbidden: true };
+    }
+    const targetVersion = await this.getVersion(designId, versionId);
+    if (!targetVersion) {
+      return { versionNotFound: true };
+    }
+    const updated = await this.updateProject(
+      designId,
+      user,
+      { document: targetVersion.document },
+      { shareToken: options.shareToken },
+    );
+    const snapshot = await this.createVersion(designId, {
+      label: `Restored from v${targetVersion.versionNumber}`,
+      document: targetVersion.document,
+      createdBy: user.id,
+      createdByName: options.restoredByName || user.name,
+    });
+    return {
+      project: updated,
+      version: snapshot,
+      restoredFrom: targetVersion,
+    };
+  }
+
+  async listCollaborators(projectId) {
+    await this.ready;
+    const result = await this.client.query(
+      "SELECT * FROM project_collaborators WHERE project_id = $1 ORDER BY created_at ASC",
+      [projectId],
+    );
+    return result.rows.map(parseCollaboratorRow);
+  }
+
+  async upsertCollaborator(projectId, { userId, userEmail, userName, role, addedBy }) {
+    await this.ready;
+    const normalizedEmail = userEmail ? String(userEmail).trim().toLowerCase() : null;
+    const normalizedUserId = (userId && String(userId).trim()) || normalizedEmail;
+    const timestamp = now();
+    const result = await this.client.query(
+      `INSERT INTO project_collaborators (
+        project_id, user_id, user_name, user_email, role, added_by, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+      ON CONFLICT (project_id, user_id) DO UPDATE SET
+        role = EXCLUDED.role,
+        user_name = COALESCE(EXCLUDED.user_name, project_collaborators.user_name),
+        user_email = COALESCE(EXCLUDED.user_email, project_collaborators.user_email),
+        updated_at = EXCLUDED.updated_at
+      RETURNING *`,
+      [
+        projectId,
+        normalizedUserId,
+        userName || normalizedEmail || normalizedUserId,
+        normalizedEmail,
+        role,
+        addedBy,
+        timestamp,
+      ],
+    );
+    return parseCollaboratorRow(result.rows[0]);
+  }
+
+  async removeCollaborator(projectId, collaboratorId) {
+    await this.ready;
+    const result = await this.client.query(
+      `DELETE FROM project_collaborators
+       WHERE project_id = $1 AND (user_id = $2 OR LOWER(user_email) = LOWER($2))
+       RETURNING user_id`,
+      [projectId, collaboratorId],
+    );
+    return result.rows.length > 0;
+  }
+
+  async listShareLinks(projectId) {
+    await this.ready;
+    const result = await this.client.query(
+      `SELECT * FROM project_share_links
+       WHERE project_id = $1 AND revoked_at IS NULL
+       ORDER BY created_at DESC`,
+      [projectId],
+    );
+    return result.rows.map(parseShareLinkRow);
+  }
+
+  async createShareLink(projectId, { role, createdBy, expiresAt = null }) {
+    await this.ready;
+    const id = randomUUID();
+    const token = randomBytes(24).toString("base64url");
+    const timestamp = now();
+    const result = await this.client.query(
+      `INSERT INTO project_share_links (
+        id, project_id, token, role, created_by, expires_at, revoked_at, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, NULL, $7)
+      RETURNING *`,
+      [id, projectId, token, role, createdBy, expiresAt, timestamp],
+    );
+    return parseShareLinkRow(result.rows[0]);
+  }
+
+  async revokeShareLink(projectId, linkId) {
+    await this.ready;
+    const result = await this.client.query(
+      `UPDATE project_share_links SET revoked_at = $3
+       WHERE project_id = $1 AND id = $2 AND revoked_at IS NULL
+       RETURNING id`,
+      [projectId, linkId, now()],
+    );
+    return result.rows.length > 0;
+  }
+
+  async getShareLinkByToken(token) {
+    await this.ready;
+    const result = await this.client.query(
+      `SELECT * FROM project_share_links
+       WHERE token = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2)`,
+      [token, now()],
+    );
+    return result.rows[0] ? parseShareLinkRow(result.rows[0]) : undefined;
+  }
+
+  async acceptShareLink(token, userOrId) {
+    await this.ready;
+    const user = normalizeUser(userOrId);
+    const link = await this.getShareLinkByToken(token);
+    if (!link) {
+      return undefined;
+    }
+    const projectResult = await this.client.query("SELECT * FROM projects WHERE id = $1", [link.projectId]);
+    const row = projectResult.rows[0];
+    if (!row) {
+      return undefined;
+    }
+
+    if (row.owner_id === user.id) {
+      return {
+        projectId: row.id,
+        role: "owner",
+        project: parseProjectRow(row, { accessRole: "owner", userId: user.id }),
+      };
+    }
+
+    const existingAccess = await this.getProjectAccess(row.id, user);
+    const effectiveRole =
+      existingAccess && ROLE_RANK[existingAccess.role] > ROLE_RANK[link.role]
+        ? existingAccess.role
+        : link.role;
+
+    await this.upsertCollaborator(row.id, {
+      userId: user.id,
+      userEmail: user.email,
+      userName: user.name,
+      role: effectiveRole,
+      addedBy: link.createdBy,
+    });
+
+    return {
+      projectId: row.id,
+      role: effectiveRole,
+      project: parseProjectRow(row, { accessRole: effectiveRole, userId: user.id }),
+    };
+  }
+
+  async listComments(designId) {
+    await this.ready;
+    const result = await this.client.query(
+      "SELECT * FROM design_comments WHERE design_id = $1 ORDER BY created_at ASC",
+      [designId],
+    );
+    return result.rows.map(parseCommentRow);
+  }
+
+  async getComment(designId, commentId) {
+    await this.ready;
+    const result = await this.client.query(
+      "SELECT * FROM design_comments WHERE design_id = $1 AND id = $2",
+      [designId, commentId],
+    );
+    return result.rows[0] ? parseCommentRow(result.rows[0]) : undefined;
+  }
+
+  async createComment(designId, { authorId, authorName, body, pageId = null, layerId = null, parentId = null }) {
+    await this.ready;
+    const id = randomUUID();
+    const timestamp = now();
+    const result = await this.client.query(
+      `INSERT INTO design_comments (
+        id, design_id, parent_id, author_id, author_name, body, page_id, layer_id,
+        resolved, resolved_by, resolved_at, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, NULL, NULL, $9, $9)
+      RETURNING *`,
+      [id, designId, parentId, authorId, authorName || authorId, body.trim(), pageId, layerId, timestamp],
+    );
+    return parseCommentRow(result.rows[0]);
+  }
+
+  async updateComment(designId, commentId, { resolved, resolvedBy, body }) {
+    await this.ready;
+    const current = await this.getComment(designId, commentId);
     if (!current) {
       return undefined;
     }
-    return this.createProject(ownerId, {
-      ...current,
-      name: `${current.name} copy`,
-    });
+    const timestamp = now();
+    const nextResolved = resolved !== undefined ? Boolean(resolved) : current.resolved;
+    const nextResolvedBy =
+      resolved === undefined ? current.resolvedBy : nextResolved ? resolvedBy || null : null;
+    const nextResolvedAt = resolved === undefined ? current.resolvedAt : nextResolved ? timestamp : null;
+    const nextBody = body !== undefined ? body.trim() : current.body;
+
+    const result = await this.client.query(
+      `UPDATE design_comments SET
+        body = $3,
+        resolved = $4,
+        resolved_by = $5,
+        resolved_at = $6,
+        updated_at = $7
+       WHERE design_id = $1 AND id = $2
+       RETURNING *`,
+      [designId, commentId, nextBody, nextResolved, nextResolvedBy, nextResolvedAt, timestamp],
+    );
+    return parseCommentRow(result.rows[0]);
+  }
+
+  async deleteComment(designId, commentId) {
+    await this.ready;
+    const result = await this.client.query(
+      "DELETE FROM design_comments WHERE design_id = $1 AND id = $2 RETURNING id",
+      [designId, commentId],
+    );
+    return result.rows.length > 0;
   }
 
   async listTemplates(ownerId) {
     await this.ready;
     const result = await this.client.query(
-      "SELECT * FROM templates WHERE owner_id IS NULL OR owner_id = $1 ORDER BY category, name",
+      "SELECT * FROM templates WHERE owner_id IS NULL OR is_shared = TRUE OR owner_id = $1 ORDER BY category, name",
       [ownerId],
     );
-    return result.rows.map(parseRow);
+    return result.rows.map(parseTemplateRow);
   }
 
   async getTemplate(id, ownerId) {
     await this.ready;
     const result = await this.client.query(
-      "SELECT * FROM templates WHERE id = $1 AND (owner_id IS NULL OR owner_id = $2)",
+      "SELECT * FROM templates WHERE id = $1 AND (owner_id IS NULL OR is_shared = TRUE OR owner_id = $2)",
       [id, ownerId],
     );
-    return result.rows[0] ? parseRow(result.rows[0]) : undefined;
+    return result.rows[0] ? parseTemplateRow(result.rows[0]) : undefined;
   }
 
   async createTemplate(ownerId, input) {
     await this.ready;
     const id = randomUUID();
     const timestamp = now();
+    const isShared = Boolean(input.isShared);
     const result = await this.client.query(
       `INSERT INTO templates (
-        id, owner_id, name, category, description, document, thumbnail_url, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) RETURNING *`,
+        id, owner_id, is_shared, name, category, description, document, thumbnail_url, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING *`,
       [
         id,
         ownerId,
+        isShared,
         input.name,
         input.category,
         input.description || "",
-        input.document,
+        JSON.stringify(input.document),
         input.thumbnailUrl || null,
         timestamp,
       ],
     );
-    return parseRow(result.rows[0]);
+    return parseTemplateRow(result.rows[0]);
   }
 
   async updateTemplate(id, ownerId, patch) {
     const current = await this.getTemplate(id, ownerId);
-    if (!current || current.isShared) {
+    if (!current || current.ownerId !== ownerId) {
       return undefined;
     }
     const result = await this.client.query(
       `UPDATE templates SET name = $3, category = $4, description = $5,
-        document = $6, thumbnail_url = $7, updated_at = $8
+        document = $6, thumbnail_url = $7, is_shared = $8, updated_at = $9
       WHERE id = $1 AND owner_id = $2 RETURNING *`,
       [
         id,
@@ -232,12 +848,13 @@ export class StudioDatabase {
         patch.name ?? current.name,
         patch.category ?? current.category,
         patch.description ?? current.description,
-        patch.document ?? current.document,
-        patch.thumbnailUrl ?? current.thumbnailUrl,
+        JSON.stringify(patch.document ?? current.document),
+        patch.thumbnailUrl === undefined ? current.thumbnailUrl : patch.thumbnailUrl,
+        patch.isShared === undefined ? current.isShared : Boolean(patch.isShared),
         now(),
       ],
     );
-    return parseRow(result.rows[0]);
+    return parseTemplateRow(result.rows[0]);
   }
 
   async deleteTemplate(id, ownerId) {
@@ -258,8 +875,8 @@ export class StudioDatabase {
       id: row.id,
       name: row.name,
       parentId: row.parent_id,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
+      createdAt: toIso(row.created_at),
+      updatedAt: toIso(row.updated_at),
     }));
   }
 
@@ -270,25 +887,26 @@ export class StudioDatabase {
     const result = await this.client.query(
       `INSERT INTO folders (id, owner_id, name, parent_id, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, $5) RETURNING *`,
-      [id, ownerId, input.name, input.parentId || null, timestamp],
+      [id, ownerId, input.name.trim(), input.parentId || null, timestamp],
     );
     return {
       id: result.rows[0].id,
       name: result.rows[0].name,
       parentId: result.rows[0].parent_id,
-      createdAt: result.rows[0].created_at,
-      updatedAt: result.rows[0].updated_at,
+      createdAt: toIso(result.rows[0].created_at),
+      updatedAt: toIso(result.rows[0].updated_at),
     };
   }
 
   async updateFolder(id, ownerId, input) {
     await this.ready;
     const hasParent = input.parentId !== undefined;
+    const nextName = typeof input.name === "string" ? input.name.trim() : null;
     const result = await this.client.query(
       `UPDATE folders SET name = COALESCE($3, name),
        parent_id = CASE WHEN $4 THEN $5 ELSE parent_id END,
        updated_at = $6 WHERE id = $1 AND owner_id = $2 RETURNING *`,
-      [id, ownerId, input.name, hasParent, input.parentId ?? null, now()],
+      [id, ownerId, nextName, hasParent, input.parentId ?? null, now()],
     );
     if (!result.rows[0]) {
       return undefined;
@@ -297,8 +915,8 @@ export class StudioDatabase {
       id: result.rows[0].id,
       name: result.rows[0].name,
       parentId: result.rows[0].parent_id,
-      createdAt: result.rows[0].created_at,
-      updatedAt: result.rows[0].updated_at,
+      createdAt: toIso(result.rows[0].created_at),
+      updatedAt: toIso(result.rows[0].updated_at),
     };
   }
 

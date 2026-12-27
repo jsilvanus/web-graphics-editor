@@ -5,11 +5,12 @@ import { buildApp } from "./app.mjs";
 import { readConfig } from "./config.mjs";
 import { StudioDatabase } from "./database.mjs";
 import { OidcClient } from "./oidc.mjs";
-import { SessionStore } from "./session.mjs";
+import { createSessionStore } from "./session.mjs";
 import { createThumbnailStore } from "./thumbnails.mjs";
 
 const config = readConfig();
 const database = new StudioDatabase(config.databaseUrl);
+const sessionStore = createSessionStore(config);
 let oidcClient;
 try {
   oidcClient = new OidcClient(config);
@@ -20,7 +21,7 @@ const app = buildApp({
   config,
   database,
   thumbnailStore: createThumbnailStore(config),
-  sessionStore: new SessionStore(),
+  sessionStore,
   oidcClient,
 });
 
@@ -37,6 +38,7 @@ if (existsSync(dist)) {
 
 const close = async () => {
   await app.close();
+  await sessionStore.close?.();
   await database.close();
 };
 process.on("SIGINT", close);

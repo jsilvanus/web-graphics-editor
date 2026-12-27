@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { GraphicsEditor, createMediaLibraryClient, listSissiScreens } from "@jsilvanus/graphics-editor";
 import type { GraphicsDocument, MediaLibrary, SissiScreen } from "@jsilvanus/graphics-editor";
-import { studioApi } from "./api";
-import type { DesignRecord } from "./types";
+import { ApiError, studioApi } from "./api";
+import {
+  CommentsDrawer,
+  ConflictBanner,
+  PresenceBar,
+  SaveTemplateModal,
+  ShareModal,
+  VersionHistoryDrawer,
+} from "./CollaborationPanels";
+import type { CollaboratorPresence, DesignComment, DesignRecord, DesignVersion, StudioUser } from "./types";
 import {
   SOCIAL_TARGETS,
   createBatchExportZip,
@@ -19,7 +27,22 @@ import {
   type StudioConfig,
 } from "./workflows";
 
-type SaveState = "saved" | "saving" | "unsaved" | "error";
+type SaveState = "saved" | "saving" | "unsaved" | "conflict" | "error";
+
+type EditorModal = "social" | "projector" | "sissi" | "print" | "sipsi" | "share" | "template";
+type EditorDrawer = "versions" | "comments";
+
+interface ConflictState {
+  latest: DesignRecord;
+  updatedBy?: string;
+}
+
+function createClientId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `client-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
@@ -585,20 +608,51 @@ export function EditorScreen({
   projectId,
   token,
   config,
+  currentUser,
 }: {
   projectId: string;
   token?: string;
   config: StudioConfig;
+  currentUser?: StudioUser;
 }) {
   const [project, setProject] = useState<DesignRecord>();
   const [document, setDocument] = useState<GraphicsDocument>();
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [error, setError] = useState("");
-  const [modal, setModal] = useState<"social" | "projector" | "sissi" | "print" | "sipsi" | undefined>();
+  const [syncNotice, setSyncNotice] = useState("");
+  const [conflict, setConflict] = useState<ConflictState>();
+  const [resolvingConflict, setResolvingConflict] = useState(false);
+  const [editorSyncNonce, setEditorSyncNonce] = useState(0);
+  const [modal, setModal] = useState<EditorModal | undefined>();
+  const [drawer, setDrawer] = useState<EditorDrawer | undefined>();
   const [presentation, setPresentation] = useState<Blob[]>();
+  const [collaborators, setCollaborators] = useState<CollaboratorPresence[]>([]);
+  const [versions, setVersions] = useState<DesignVersion[]>([]);
+  const [versionsLoading, setVersionsLoading] = useState(false);
+  const [comments, setComments] = useState<DesignComment[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+
+  const clientIdRef = useRef<string>(createClientId());
   const latestSave = useRef<Promise<void>>(Promise.resolve());
   const projectRef = useRef<DesignRecord | undefined>(undefined);
   const documentRef = useRef<GraphicsDocument | undefined>(undefined);
+  const saveStateRef = useRef<SaveState>("saved");
+  const drawerRef = useRef<EditorDrawer | undefined>(undefined);
+
+  useEffect(() => {
+    saveStateRef.current = saveState;
+  }, [saveState]);
+
+  useEffect(() => {
+    drawerRef.current = drawer;
+  }, [drawer]);
+
+  const canEdit = project?.accessRole !== "viewer";
+  const isOwner = project?.accessRole === "owner" || (currentUser && project?.ownerId === currentUser.id);
+  const openCommentCount = useMemo(
+    () => comments.filter(comment => !comment.parentId && !comment.resolved).length,
+    [comments],
+  );
 
   const mediaLibrary = useMemo(() => {
     if (!config.valopankkiUrl || !token) return undefined;
@@ -607,6 +661,48 @@ export function EditorScreen({
       getAccessToken: () => token,
     });
   }, [config.valopankkiUrl, token]);
+
+  const refreshVersions = useCallback(async () => {
+    setVersionsLoading(true);
+    try {
+      setVersions(await studioApi.versions(projectId));
+    } catch {
+      // ignore background refresh error
+    } finally {
+      setVersionsLoading(false);
+    }
+  }, [projectId]);
+
+  const refreshComments = useCallback(async () => {
+    setCommentsLoading(true);
+    try {
+      setComments(await studioApi.comments(projectId));
+    } catch {
+      // ignore background refresh error
+    } finally {
+      setCommentsLoading(false);
+    }
+  }, [projectId]);
+
+  const applyServerProject = useCallback((nextProject: DesignRecord, notice?: string) => {
+    const nextDocument = normaliseDocument(nextProject);
+    setProject(nextProject);
+    projectRef.current = nextProject;
+    setDocument(nextDocument);
+    documentRef.current = nextDocument;
+    setEditorSyncNonce(value => value + 1);
+    setConflict(undefined);
+    setSaveState("saved");
+    if (notice) {
+      setSyncNotice(notice);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!syncNotice) return;
+    const timer = window.setTimeout(() => setSyncNotice(""), 4_000);
+    return () => window.clearTimeout(timer);
+  }, [syncNotice]);
 
   useEffect(() => {
     studioApi
@@ -617,20 +713,149 @@ export function EditorScreen({
         projectRef.current = result;
         setDocument(nextDocument);
         documentRef.current = nextDocument;
+        setSaveState("saved");
       })
       .catch(cause => setError(message(cause, "Could not load project")));
-  }, [projectId]);
+    void refreshComments();
+  }, [projectId, refreshComments]);
 
-  const save = useCallback(async () => {
+  useEffect(() => {
+    if (drawer === "versions") {
+      void refreshVersions();
+    } else if (drawer === "comments") {
+      void refreshComments();
+    }
+  }, [drawer, refreshVersions, refreshComments]);
+
+  // Real-time SSE sync and presence heartbeat
+  useEffect(() => {
+    const clientId = clientIdRef.current;
+    let closed = false;
+
+    const sendHeartbeat = () => {
+      void studioApi
+        .sendPresence(projectId, { clientId, status: "active" })
+        .then(list => {
+          if (!closed) setCollaborators(list);
+        })
+        .catch(() => undefined);
+    };
+
+    sendHeartbeat();
+    const heartbeatInterval = window.setInterval(sendHeartbeat, 15_000);
+
+    let source: EventSource | undefined;
+    if (typeof EventSource !== "undefined") {
+      source = new EventSource(studioApi.eventsUrl(projectId, clientId));
+
+      source.addEventListener("connected", event => {
+        try {
+          const data = JSON.parse((event as MessageEvent<string>).data) as {
+            collaborators?: CollaboratorPresence[];
+          };
+          if (Array.isArray(data.collaborators)) {
+            setCollaborators(data.collaborators);
+          }
+        } catch {
+          // ignore malformed payload
+        }
+      });
+
+      source.addEventListener("presence", event => {
+        try {
+          const data = JSON.parse((event as MessageEvent<string>).data) as {
+            collaborators?: CollaboratorPresence[];
+          };
+          if (Array.isArray(data.collaborators)) {
+            setCollaborators(data.collaborators);
+          }
+        } catch {
+          // ignore malformed payload
+        }
+      });
+
+      source.addEventListener("project.updated", event => {
+        try {
+          const data = JSON.parse((event as MessageEvent<string>).data) as {
+            revision?: number;
+            name?: string;
+            updatedAt?: string;
+            updatedBy?: { id: string; name: string };
+            clientId?: string | null;
+            document?: Record<string, unknown>;
+          };
+          if (data.clientId && data.clientId === clientId) return;
+          const current = projectRef.current;
+          if (!current) return;
+          if (typeof data.revision === "number" && (current.revision ?? 0) >= data.revision) return;
+
+          const latestProject: DesignRecord = {
+            ...current,
+            name: data.name ?? current.name,
+            revision: data.revision ?? (current.revision ?? 1) + 1,
+            updatedAt: data.updatedAt ?? new Date().toISOString(),
+            document: data.document ?? current.document,
+          };
+
+          if (saveStateRef.current === "saved") {
+            applyServerProject(
+              latestProject,
+              data.updatedBy?.name
+                ? `Synced changes from ${data.updatedBy.name}`
+                : "Synced latest collaborator changes",
+            );
+          } else {
+            setConflict({ latest: latestProject, updatedBy: data.updatedBy?.name });
+            setSaveState("conflict");
+          }
+        } catch {
+          // ignore malformed payload
+        }
+      });
+
+      source.addEventListener("version.created", () => {
+        if (drawerRef.current === "versions") {
+          void refreshVersions();
+        }
+      });
+
+      const handleCommentEvent = () => {
+        void refreshComments();
+      };
+      source.addEventListener("comment.created", handleCommentEvent);
+      source.addEventListener("comment.updated", handleCommentEvent);
+      source.addEventListener("comment.deleted", handleCommentEvent);
+    }
+
+    const handleBeforeUnload = () => {
+      void studioApi.sendPresence(projectId, { clientId, status: "leaving" }).catch(() => undefined);
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+
+    return () => {
+      closed = true;
+      window.clearInterval(heartbeatInterval);
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      source?.close();
+      void studioApi.sendPresence(projectId, { clientId, status: "leaving" }).catch(() => undefined);
+    };
+  }, [projectId, applyServerProject, refreshVersions, refreshComments]);
+
+  const save = useCallback(async (overrideExpectedRevision?: number) => {
     const currentProject = projectRef.current;
     const currentDocument = documentRef.current;
-    if (!currentProject || !currentDocument) return;
+    if (!currentProject || !currentDocument || currentProject.accessRole === "viewer") return;
     setSaveState("saving");
+    setError("");
     const queued = latestSave.current.then(async () => {
+      const expectedRevision = overrideExpectedRevision ?? currentProject.revision;
       const saved = await studioApi.updateProject(currentProject.id, {
         document: currentDocument as unknown as Record<string, unknown>,
+        expectedRevision,
+        clientId: clientIdRef.current,
       });
       projectRef.current = saved;
+      setConflict(undefined);
       if (documentRef.current === currentDocument) {
         setProject(saved);
         setSaveState("saved");
@@ -642,22 +867,65 @@ export function EditorScreen({
     try {
       await queued;
     } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 409 && cause.latest) {
+        setConflict({ latest: cause.latest });
+        setSaveState("conflict");
+        return;
+      }
       setSaveState("error");
       setError(message(cause, "Could not save project"));
     }
   }, []);
 
   const updateDocument = useCallback((next: GraphicsDocument) => {
+    if (projectRef.current?.accessRole === "viewer") return;
     setDocument(next);
     documentRef.current = next;
-    setSaveState("unsaved");
+    if (saveStateRef.current !== "conflict") {
+      setSaveState("unsaved");
+    }
   }, []);
 
   useEffect(() => {
-    if (saveState !== "unsaved") return;
+    if (saveState !== "unsaved" || !canEdit) return;
     const timer = window.setTimeout(() => void save(), 1_000);
     return () => window.clearTimeout(timer);
-  }, [document, saveState, save]);
+  }, [document, saveState, save, canEdit]);
+
+  const resolveLoadLatest = useCallback(() => {
+    if (!conflict) return;
+    applyServerProject(conflict.latest, "Loaded latest collaborator version");
+  }, [conflict, applyServerProject]);
+
+  const resolveOverwriteMine = useCallback(async () => {
+    if (!conflict) return;
+    setResolvingConflict(true);
+    try {
+      await save(conflict.latest.revision);
+      setSyncNotice("Saved your version over the conflict");
+    } finally {
+      setResolvingConflict(false);
+    }
+  }, [conflict, save]);
+
+  const resolveSnapshotAndLoadLatest = useCallback(async () => {
+    if (!conflict || !documentRef.current) return;
+    setResolvingConflict(true);
+    try {
+      await studioApi.createVersion(projectId, {
+        label: "Local edits saved before sync",
+        document: documentRef.current as unknown as Record<string, unknown>,
+      });
+      applyServerProject(conflict.latest, "Saved your edits as a version and loaded latest");
+      if (drawerRef.current === "versions") {
+        void refreshVersions();
+      }
+    } catch (cause) {
+      setError(message(cause, "Could not save snapshot before syncing"));
+    } finally {
+      setResolvingConflict(false);
+    }
+  }, [conflict, projectId, applyServerProject, refreshVersions]);
 
   const requireService = (url: string | undefined, name: string) => {
     if (!url) throw new Error(`${name} is not configured. Add its Studio environment URL.`);
@@ -720,8 +988,29 @@ export function EditorScreen({
         <a href="/" className="brand-link">
           Studio
         </a>
-        <button type="button" className="tool active">
+        <button
+          type="button"
+          className={`tool ${!drawer ? "active" : ""}`}
+          onClick={() => setDrawer(undefined)}
+        >
           Design
+        </button>
+        <button
+          type="button"
+          className={`tool ${drawer === "versions" ? "active" : ""}`}
+          onClick={() => setDrawer(current => (current === "versions" ? undefined : "versions"))}
+        >
+          History
+        </button>
+        <button
+          type="button"
+          className={`tool ${drawer === "comments" ? "active" : ""}`}
+          onClick={() => setDrawer(current => (current === "comments" ? undefined : "comments"))}
+        >
+          Comments{openCommentCount > 0 ? ` (${openCommentCount})` : ""}
+        </button>
+        <button type="button" className="tool" onClick={() => setModal("share")}>
+          Share
         </button>
         <button type="button" className="tool" onClick={() => setModal("social")}>
           Export
@@ -746,15 +1035,46 @@ export function EditorScreen({
         <header className="editor-toolbar">
           <div className="editor-title">
             <strong>{project?.name || "Loading project…"}</strong>
-            <span>{project?.category}</span>
+            <span>
+              {project?.category}
+              {project?.revision ? ` · rev ${project.revision}` : ""}
+              {!canEdit ? " · View only" : ""}
+            </span>
           </div>
           <div className="editor-actions">
-            <span className={`save-state ${saveState}`}>
-              {saveState === "saving" ? "Saving…" : saveState === "error" ? "Save failed" : saveState}
-            </span>
-            <button disabled={saveState === "saving"} onClick={() => void save()} type="button">
-              Save
+            <PresenceBar collaborators={collaborators} currentUserId={currentUser?.id} />
+            {canEdit ? (
+              <>
+                <span className={`save-state ${saveState}`}>
+                  {saveState === "saving"
+                    ? "Saving…"
+                    : saveState === "error"
+                      ? "Save failed"
+                      : saveState === "conflict"
+                        ? "Conflict"
+                        : saveState}
+                </span>
+                <button disabled={saveState === "saving"} onClick={() => void save()} type="button">
+                  Save
+                </button>
+              </>
+            ) : (
+              <span className="badge muted-badge">View only</span>
+            )}
+            <button onClick={() => setDrawer("versions")} type="button">
+              History
             </button>
+            <button onClick={() => setDrawer("comments")} type="button">
+              Comments{openCommentCount > 0 ? ` (${openCommentCount})` : ""}
+            </button>
+            <button onClick={() => setModal("share")} type="button">
+              Share
+            </button>
+            {project && document && (
+              <button onClick={() => setModal("template")} type="button">
+                Save as template
+              </button>
+            )}
             <button onClick={() => setModal("social")} type="button">
               Social pack
             </button>
@@ -793,16 +1113,32 @@ export function EditorScreen({
             )}
           </div>
         </header>
+        {syncNotice && (
+          <div className="sync-notice" role="status">
+            {syncNotice}
+          </div>
+        )}
+        {conflict && (
+          <ConflictBanner
+            busy={resolvingConflict}
+            latestRevision={conflict.latest.revision}
+            updatedBy={conflict.updatedBy}
+            onLoadLatest={resolveLoadLatest}
+            onOverwriteMine={() => void resolveOverwriteMine()}
+            onSnapshotAndLoadLatest={() => void resolveSnapshotAndLoadLatest()}
+          />
+        )}
         {error && <div className="global-error">{error}</div>}
         <div className="graphics-editor-host">
           {project && document ? (
             <GraphicsEditor
+              key={`${project.id}-${editorSyncNonce}`}
               document={document}
               mediaLibrary={mediaLibrary}
               mode={isDeck ? "slides" : "design"}
               onChange={updateDocument}
               onUploadAsset={
-                mediaLibrary?.uploadAsset
+                canEdit && mediaLibrary?.uploadAsset
                   ? async file => {
                       const asset = await mediaLibrary.uploadAsset!(file);
                       return mediaLibrary.toGraphicsAsset(asset);
@@ -815,6 +1151,42 @@ export function EditorScreen({
           )}
         </div>
       </section>
+      {drawer === "versions" && (
+        <VersionHistoryDrawer
+          canEdit={canEdit}
+          clientId={clientIdRef.current}
+          document={document}
+          loading={versionsLoading}
+          onClose={() => setDrawer(undefined)}
+          onRefresh={refreshVersions}
+          onRestored={(restoredProject, restoredVersion) =>
+            applyServerProject(
+              restoredProject,
+              `Restored snapshot (${restoredVersion.label || `v${restoredVersion.versionNumber}`})`,
+            )
+          }
+          projectId={projectId}
+          versions={versions}
+        />
+      )}
+      {drawer === "comments" && (
+        <CommentsDrawer
+          comments={comments}
+          currentUser={currentUser}
+          document={document}
+          isOwner={Boolean(isOwner)}
+          loading={commentsLoading}
+          onClose={() => setDrawer(undefined)}
+          onRefresh={refreshComments}
+          projectId={projectId}
+        />
+      )}
+      {project && modal === "share" && (
+        <ShareModal onClose={() => setModal(undefined)} projectId={project.id} projectName={project.name} />
+      )}
+      {project && document && modal === "template" && (
+        <SaveTemplateModal document={document} onClose={() => setModal(undefined)} project={project} />
+      )}
       {document && modal === "social" && config.renderServiceUrl && (
         <SocialExportModal
           document={document}
@@ -871,6 +1243,8 @@ export function EditorScreen({
         />
       )}
       {modal &&
+        modal !== "share" &&
+        modal !== "template" &&
         (!config.renderServiceUrl ||
           (modal === "projector" && (!config.piGatewayUrl || !token)) ||
           (modal === "sissi" && (!config.sissiUrl || !token)) ||

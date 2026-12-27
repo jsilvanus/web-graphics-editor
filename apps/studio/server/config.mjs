@@ -1,9 +1,15 @@
 const value = (environment, name, fallback = "") =>
   environment[name] === undefined ? fallback : environment[name];
 
+export const normalizeBasePath = (raw = "") => {
+  const trimmed = raw.trim().replace(/^\/+|\/+$/g, "");
+  return trimmed ? `/${trimmed}` : "";
+};
+
 export function readConfig(environment = process.env) {
   return {
     port: Number(value(environment, "PORT", "3101")),
+    basePath: normalizeBasePath(value(environment, "STUDIO_BASE_PATH", "")),
     publicUrl: value(environment, "STUDIO_PUBLIC_URL", "http://localhost:5173"),
     databaseUrl: value(environment, "STUDIO_DATABASE_URL", "memory://"),
     thumbnailDriver: value(environment, "STUDIO_THUMBNAIL_DRIVER", "local"),
@@ -11,6 +17,8 @@ export function readConfig(environment = process.env) {
     s3Endpoint: value(environment, "STUDIO_S3_ENDPOINT"),
     s3PublicUrl: value(environment, "STUDIO_S3_PUBLIC_URL"),
     s3Token: value(environment, "STUDIO_S3_TOKEN"),
+    fontDir: value(environment, "FONT_DIR", "/data/fonts"),
+    metricsBearerToken: value(environment, "METRICS_BEARER_TOKEN"),
     renderServiceUrl: value(environment, "STUDIO_RENDER_SERVICE_URL"),
     valopankkiUrl: value(environment, "STUDIO_VALOPANKKI_URL"),
     piGatewayUrl: value(environment, "STUDIO_PIGATEWAY_URL"),
