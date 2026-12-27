@@ -181,6 +181,169 @@ export const EDITOR_STYLES = `
 .ge-key-editor { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .ge-clip { background: #1e3a5f; border: 1px solid #2563eb; border-radius: 4px; }
 .ge-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #f97316; pointer-events: none; z-index: 5; }
+.ge-timeline-scroll { overflow-x: auto; padding-bottom: 4px; }
+.ge-scene-resize {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  padding: 0;
+  border: 0;
+  background: rgba(148, 163, 184, 0.25);
+  cursor: ew-resize;
+}
+.ge-scene-resize:hover { background: var(--ge-accent); }
+.ge-clip-lanes { display: grid; gap: 4px; margin-top: 6px; }
+.ge-clip-lane {
+  display: grid;
+  grid-template-columns: 160px minmax(260px, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.ge-clip-lane-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+}
+.ge-clip-lane-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.ge-clip-lane-badges { display: flex; flex-wrap: wrap; gap: 3px; }
+.ge-clip-lane-track {
+  position: relative;
+  height: 28px;
+  background: var(--ge-bg);
+  border: 1px solid var(--ge-border);
+  border-radius: 4px;
+  overflow: hidden;
+  user-select: none;
+}
+.ge-clip-bar {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  display: flex;
+  align-items: stretch;
+  background: #1d4ed8;
+  border: 1px solid #60a5fa;
+  border-radius: 4px;
+  overflow: hidden;
+  min-width: 14px;
+}
+.ge-clip-bar-implicit {
+  background: rgba(30, 58, 95, 0.6);
+  border-style: dashed;
+  border-color: #475569;
+}
+.ge-clip-bar-dragging { box-shadow: 0 0 0 2px #38bdf8; }
+.ge-clip-move-handle {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #f8fafc;
+  font-size: 11px;
+  padding: 0 6px;
+  cursor: grab;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-clip-move-handle:active { cursor: grabbing; }
+.ge-clip-handle {
+  position: relative;
+  z-index: 3;
+  width: 8px;
+  padding: 0;
+  border: 0;
+  background: rgba(191, 219, 254, 0.35);
+  cursor: ew-resize;
+  flex-shrink: 0;
+}
+.ge-clip-handle:hover { background: #38bdf8; }
+.ge-clip-in-zone {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(34, 197, 94, 0.38);
+  pointer-events: none;
+  z-index: 1;
+}
+.ge-clip-out-zone {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(244, 63, 94, 0.38);
+  pointer-events: none;
+  z-index: 1;
+}
+.ge-clip-lane-actions { display: flex; align-items: center; gap: 4px; }
+.ge-clip-lane-actions input { width: 52px; padding: 2px 4px; font-size: 11px; }
+.ge-clip-lane-actions button { padding: 2px 6px; font-size: 11px; }
+.ge-anim-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin: 6px 0;
+}
+.ge-anim-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 4px;
+  font-size: 11px;
+}
+.ge-anim-tab-active {
+  border-color: var(--ge-accent);
+  background: rgba(56, 189, 248, 0.16);
+}
+.ge-anim-dot {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-anim-dot-in { background: rgba(34, 197, 94, 0.22); color: #86efac; }
+.ge-anim-dot-out { background: rgba(244, 63, 94, 0.22); color: #fda4af; }
+.ge-anim-dot-loop { background: rgba(168, 85, 247, 0.25); color: #d8b4fe; }
+.ge-anim-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  margin: 6px 0;
+}
+.ge-anim-pill {
+  padding: 4px 6px;
+  font-size: 11px;
+  text-align: center;
+}
+.ge-anim-pill-active {
+  border-color: var(--ge-accent);
+  background: rgba(56, 189, 248, 0.22);
+  color: #f8fafc;
+  font-weight: 600;
+}
+.ge-anim-controls {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+}
 
 .ge-playback {
   display: flex;

@@ -32,6 +32,7 @@ export const LayerProperties: FC<{
   brandFonts?: readonly MediaLibraryBrandFont[];
   showMotionControls?: boolean;
   onStartCrop?: (id: string) => void;
+  onPreviewAnimation?: (id: string) => void;
 }> = ({
   layer,
   assets,
@@ -53,6 +54,7 @@ export const LayerProperties: FC<{
   brandFonts,
   showMotionControls = true,
   onStartCrop,
+  onPreviewAnimation,
 }) => {
   const patch = (value: Partial<Layer>) => onLayer(layer.id, value);
   const style = (key: string, value: string) => onStyle(layer.id, key, value);
@@ -263,7 +265,12 @@ export const LayerProperties: FC<{
         </div>
       )}
       {showMotionControls ? (
-        <AnimationProperties layer={layer} onAnimation={animation => patch({ animation })} />
+        <AnimationProperties
+          layer={layer}
+          onAnimation={animation => patch({ animation })}
+          onAnimations={animations => patch({ animations, animation: undefined })}
+          onPreview={onPreviewAnimation ? () => onPreviewAnimation(layer.id) : undefined}
+        />
       ) : null}
     </>
   );

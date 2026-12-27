@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { HomeScreen } from "./App";
+import { EditorScreen } from "./EditorScreen";
 import {
   CommentsDrawer,
   ConflictBanner,
@@ -213,5 +214,18 @@ describe("Collaboration UI components", () => {
     );
     expect(templateModalMarkup).toContain("Save as template");
     expect(templateModalMarkup).toContain("Share with all parish users");
+  });
+
+  it("renders Motion mode toggle in Studio EditorScreen rail", () => {
+    const markup = renderToStaticMarkup(
+      <EditorScreen
+        projectId="proj-1"
+        config={{
+          renderServiceUrl: "http://localhost:3420",
+        }}
+      />,
+    );
+    expect(markup).toContain("Design");
+    expect(markup).toContain("Motion");
   });
 });

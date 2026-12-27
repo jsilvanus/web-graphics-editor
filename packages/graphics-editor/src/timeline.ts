@@ -114,6 +114,22 @@ export function setSceneDuration(t: SceneTimeline, id: string, duration: number)
     ),
   };
 }
+export function reorderScene(t: SceneTimeline, fromIndex: number, toIndex: number): SceneTimeline {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= t.scenes.length ||
+    toIndex >= t.scenes.length
+  ) {
+    return t;
+  }
+  const ordered = [...t.scenes];
+  const [moved] = ordered.splice(fromIndex, 1);
+  ordered.splice(toIndex, 0, moved);
+  const scenes = normalizeScenes(ordered);
+  return { ...t, scenes };
+}
 export function sceneAtTime(t: SceneTimeline, time: number) {
   const duration = timelineDuration(t);
   let t0 = Math.max(0, time);

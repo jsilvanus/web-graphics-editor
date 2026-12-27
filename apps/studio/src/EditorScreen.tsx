@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { GraphicsEditor, createMediaLibraryClient, listSissiScreens } from "@jsilvanus/graphics-editor";
+import {
+  GraphicsEditor,
+  createMediaLibraryClient,
+  hasDocumentAnimations,
+  listSissiScreens,
+  requestVideoExport,
+} from "@jsilvanus/graphics-editor";
 import type {
   ActorVocabulary,
   DocumentHistory,
@@ -786,6 +792,8 @@ export function EditorScreen({
   const [editorSyncNonce, setEditorSyncNonce] = useState(0);
   const [modal, setModal] = useState<EditorModal | undefined>();
   const [drawer, setDrawer] = useState<EditorDrawer | undefined>();
+  const [motionMode, setMotionMode] = useState(false);
+  const [exportingVideo, setExportingVideo] = useState(false);
   const [presentation, setPresentation] = useState<Blob[]>();
   const [collaborators, setCollaborators] = useState<CollaboratorPresence[]>([]);
   const [versions, setVersions] = useState<DesignVersion[]>([]);
@@ -890,6 +898,9 @@ export function EditorScreen({
         projectRef.current = result;
         setDocument(nextDocument);
         documentRef.current = nextDocument;
+        if (hasDocumentAnimations(nextDocument)) {
+          setMotionMode(true);
+        }
         setSaveState("saved");
       })
       .catch(cause => setError(message(cause, "Could not load project")));
@@ -1161,6 +1172,24 @@ export function EditorScreen({
     }
   };
 
+  const exportMp4 = async () => {
+    if (!document || exportingVideo) return;
+    setError("");
+    setExportingVideo(true);
+    try {
+      const video = await requestVideoExport(
+        requireService(config.renderServiceUrl, "Render service"),
+        { document },
+        { mediaLibrary },
+      );
+      downloadBlob(video, `${project?.name ?? "animation"}.mp4`);
+    } catch (cause) {
+      setError(message(cause, "Could not export the MP4 video."));
+    } finally {
+      setExportingVideo(false);
+    }
+  };
+
   const isDeck =
     project?.category === "Church Projector Slides" || project?.category === "Internal Presentation";
   const isPrint = project?.category === "Poster / Leaflet" || project?.category === "Monthly Newspaper";
@@ -1173,10 +1202,24 @@ export function EditorScreen({
         </a>
         <button
           type="button"
-          className={`tool ${!drawer ? "active" : ""}`}
-          onClick={() => setDrawer(undefined)}
+          className={`tool ${!drawer && !motionMode ? "active" : ""}`}
+          onClick={() => {
+            setDrawer(undefined);
+            setMotionMode(false);
+          }}
         >
           Design
+        </button>
+        <button
+          type="button"
+          className={`tool ${!drawer && motionMode ? "active" : ""}`}
+          aria-pressed={motionMode}
+          onClick={() => {
+            setDrawer(undefined);
+            setMotionMode(current => !current);
+          }}
+        >
+          Motion
         </button>
         <button
           type="button"
@@ -1295,6 +1338,11 @@ export function EditorScreen({
             <button onClick={() => setModal("social")} type="button">
               Social pack
             </button>
+            {(motionMode || (document && hasDocumentAnimations(document))) && (
+              <button disabled={exportingVideo} onClick={() => void exportMp4()} type="button">
+                {exportingVideo ? "Exporting MP4…" : "Export MP4"}
+              </button>
+            )}
             {isDeck && (
               <>
                 <button onClick={present} type="button">
@@ -1364,7 +1412,7 @@ export function EditorScreen({
               initialActors={project.actors}
               initialHistory={project.history ?? undefined}
               mediaLibrary={mediaLibrary}
-              mode={isDeck ? "slides" : "design"}
+              mode={motionMode ? "motion" : isDeck ? "slides" : "design"}
               onChange={updateDocument}
               onHistoryChange={(nextHistory, nextActors) => {
                 historyRef.current = nextHistory;

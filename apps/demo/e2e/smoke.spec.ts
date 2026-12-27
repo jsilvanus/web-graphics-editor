@@ -159,3 +159,48 @@ test("editor remains usable when the mocked media library is offline", async ({ 
   await expect.poll(async () => (await documentJson(page)).layers.length).toBe(2);
   expect(errors).toEqual([]);
 });
+
+test("2D animations support In/Out presets and draggable timeline clips", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/?editor=2d");
+
+  // Select the default title layer so the Animations inspector appears.
+  const artboard = page.locator(".ge-artboard");
+  await expect(artboard).toBeVisible();
+  await artboard.getByText("Hello graphics editor").click();
+
+  // Verify at least 10 basic animation presets are offered and pick an In + Out animation.
+  const inSelect = page.getByLabel("in animation preset");
+  await expect(inSelect).toBeVisible();
+  const optionCount = await inSelect.locator("option").count();
+  expect(optionCount).toBeGreaterThanOrEqual(11); // None + >=10 basic animations
+  await inSelect.selectOption("slide-up");
+
+  await page.getByRole("tab", { name: /^Out/ }).click();
+  await page.getByLabel("out animation preset").selectOption("zoom-out");
+
+  await expect.poll(async () => (await documentJson(page)).layers[0].animations?.in?.preset).toBe("slide-up");
+  await expect
+    .poll(async () => (await documentJson(page)).layers[0].animations?.out?.preset)
+    .toBe("zoom-out");
+
+  // Add a clip for the title layer and drag it right on the timeline lane.
+  const lane = page.locator(".ge-clip-lane").first();
+  await lane.getByRole("button", { name: "+ clip" }).click();
+  await expect.poll(async () => (await documentJson(page)).timeline.clips.length).toBe(1);
+
+  const moveHandle = lane.locator(".ge-clip-move-handle");
+  const handleBox = (await moveHandle.boundingBox())!;
+  const beforeStart = (await documentJson(page)).timeline.clips[0].start;
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handleBox.x + handleBox.width / 2 + 80, handleBox.y + handleBox.height / 2, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await documentJson(page)).timeline.clips[0].start)
+    .toBeGreaterThan(beforeStart);
+
+  expect(errors).toEqual([]);
+});

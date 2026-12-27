@@ -17,6 +17,11 @@ import {
   type ResolvedScene,
 } from "./presentation";
 import { evaluate3DViewAtTime } from "./3d-animation";
+import {
+  documentAnimationDuration,
+  evaluateLayerAnimations,
+  evaluateSceneTimelineLayers,
+} from "./layer-animations";
 import { map3DViewTime, mapMediaTime } from "./time";
 
 /**
@@ -70,7 +75,7 @@ function setProperty(target: Record<string, unknown>, property: string, value: A
 
 function applyCompositionAnimation(composition: Composition, layers: Layer[], time: number): Layer[] {
   const tracks = composition.timeline?.tracks ?? [];
-  if (!tracks.length) return layers;
+  const duration = Math.max(0.1, composition.duration ?? 5);
 
   const byId = new Map(layers.map(layer => [layer.id, layer]));
   for (const track of tracks) {
@@ -80,7 +85,10 @@ function applyCompositionAnimation(composition: Composition, layers: Layer[], ti
     if (value === undefined) continue;
     setProperty(layer as unknown as Record<string, unknown>, track.property, value);
   }
-  return layers;
+  return layers.map(layer => {
+    const windowStart = Math.max(0, layer.timeOffset ?? 0);
+    return evaluateLayerAnimations(layer, time, windowStart, duration);
+  });
 }
 
 function evaluateVideos(document: GraphicsDocument, layers: Layer[], time: number): EvaluatedVideo[] {
@@ -359,3 +367,34 @@ export function sceneForEvaluation(
 ): ResolvedScene | undefined {
   return resolveScene(document, time, viewportId);
 }
+
+/**
+ * Evaluate a full GraphicsDocument at `time` (in seconds), supporting:
+ * 1. First composition's timeline + layer animations (when `compositions[0]` exists),
+ * 2. Root `document.timeline` (SceneTimeline tracks, clips, scene transitions, and layer in/out/loop animations),
+ * 3. Direct layer in/out/loop animations when neither composition nor scene timeline is defined.
+ */
+export function evaluateDocumentAtTime(
+  document: GraphicsDocument,
+  time: number,
+  fallbackDuration = 5,
+): GraphicsDocument {
+  const composition = document.compositions?.[0];
+  if (composition) {
+    const evaluated = evaluateComposition(document, composition.id, time);
+    if (evaluated) return { ...document, layers: evaluated.layers };
+  }
+  if (document.timeline) {
+    return {
+      ...document,
+      layers: evaluateSceneTimelineLayers(document, document.timeline, time),
+    };
+  }
+  const duration = Math.max(0.1, fallbackDuration);
+  return {
+    ...document,
+    layers: document.layers.map(layer => evaluateLayerAnimations(layer, time, 0, duration)),
+  };
+}
+
+export { documentAnimationDuration, evaluateSceneTimelineLayers };
