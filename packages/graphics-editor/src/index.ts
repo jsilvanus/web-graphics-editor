@@ -49,18 +49,8 @@ export type {
   PhotoFramePreset,
   ImageCrop,
 } from "./types";
-export {
-  REDACTED_PERSONAL_INFO,
-  isPersonalInfoLayer,
-  redactLayerForAi,
-  redactDocumentForAi,
-} from "./pii";
-export {
-  generateQrMatrix,
-  generateQrSvg,
-  generateQrDataUrl,
-  createQrLayer,
-} from "./qr";
+export { REDACTED_PERSONAL_INFO, isPersonalInfoLayer, redactLayerForAi, redactDocumentForAi } from "./pii";
+export { generateQrMatrix, generateQrSvg, generateQrDataUrl, createQrLayer } from "./qr";
 export type { QrErrorCorrectionLevel, QrSvgOptions } from "./qr";
 export {
   PHOTO_FRAME_PRESETS,

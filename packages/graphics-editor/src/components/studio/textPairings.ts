@@ -2,10 +2,7 @@ import type { MediaLibraryBrandKit } from "../../media-library";
 import type { Layer } from "../../types";
 
 export type TextPairingId =
-  | "event-title-datetime"
-  | "hymn-number-title"
-  | "quote-attribution"
-  | "heading-body";
+  "event-title-datetime" | "hymn-number-title" | "quote-attribution" | "heading-body";
 
 export interface TextPairingDefinition {
   id: TextPairingId;

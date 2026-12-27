@@ -46,6 +46,36 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
     },
   },
   {
+    name: "search_valopankki_assets",
+    description:
+      "Search Valopankki (the parish media library) for photos, logos, SVG symbols/icons, graphics, or badges to insert into image layers.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        search: { type: "string", description: "Search query (title, tags, description)." },
+        kind: {
+          type: "string",
+          enum: ["photo", "logo", "symbol", "graphic", "badge"],
+          description: "Optional asset kind filter.",
+        },
+        collectionId: { type: "string", description: "Optional Valopankki collection ID." },
+        page: { type: "number", description: "Page number (default 1)." },
+        limit: { type: "number", description: "Results per page (default 20)." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_brand_kit",
+    description:
+      "Fetch the parish Brand Kit from Valopankki (primaryColors, brand fonts, guidelines, and pinned brand logos/assets).",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
     name: "fetch_events",
     description:
       "Fetch parish events from SiEvE for a date range (YYYY-MM-DD) and optionally enrich them with liturgical/holy-day metadata from Anno API.",
@@ -112,7 +142,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         },
         fieldValues: {
           type: "object",
-          description: "Optional map of template field binding keys (or layer IDs) to replacement text values.",
+          description:
+            "Optional map of template field binding keys (or layer IDs) to replacement text values.",
           additionalProperties: { type: "string" },
         },
       },
@@ -143,11 +174,23 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         opacity: { type: "number", description: "Opacity from 0 to 1." },
         text: { type: "string", description: "Text content for text layers." },
         src: { type: "string", description: "Image URL or data URL for image layers." },
+        assetId: { type: "string", description: "Valopankki asset ID for image layers." },
+        svgTint: { type: "string", description: "Hex color tint for SVG icons/symbols." },
+        qrText: { type: "string", description: "URL or text payload for QR code layers." },
+        photoFrame: {
+          type: "string",
+          enum: ["none", "circle", "arch", "rounded-card", "hexagon"],
+          description: "Optional photo frame clipping preset.",
+        },
         path: { type: "string", description: "SVG path data for path layers." },
-        style: { type: "object", description: "CSS/visual style properties (fill, stroke, backgroundColor, etc.)." },
+        style: {
+          type: "object",
+          description: "CSS/visual style properties (fill, stroke, backgroundColor, etc.).",
+        },
         textStyle: {
           type: "object",
-          description: "Typography settings (fontFamily, fontSize, fontWeight, color, textAlign, lineHeight).",
+          description:
+            "Typography settings (fontFamily, fontSize, fontWeight, color, textAlign, lineHeight).",
         },
         columns: { type: "number", description: "Column count for event-list layers." },
         columnGap: { type: "number", description: "Column gap in pixels for event-list layers." },
@@ -182,6 +225,13 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         locked: { type: "boolean" },
         text: { type: "string" },
         src: { type: "string" },
+        assetId: { type: "string" },
+        svgTint: { type: "string" },
+        qrText: { type: "string" },
+        photoFrame: {
+          type: "string",
+          enum: ["none", "circle", "arch", "rounded-card", "hexagon"],
+        },
         style: { type: "object" },
         textStyle: { type: "object" },
         columns: { type: "number" },
@@ -217,17 +267,29 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       type: "object",
       properties: {
         templateId: { type: "string", description: "Template ID to base the event list on." },
-        templateName: { type: "string", description: "Template name to search for (e.g. 'Monthly Newspaper', 'Infoscreen 16:9')." },
+        templateName: {
+          type: "string",
+          description: "Template name to search for (e.g. 'Monthly Newspaper', 'Infoscreen 16:9').",
+        },
         projectId: { type: "string", description: "Target project ID. Defaults to the active project." },
-        createNewProject: { type: "boolean", description: "Create a new project instead of updating the active project." },
+        createNewProject: {
+          type: "boolean",
+          description: "Create a new project instead of updating the active project.",
+        },
         name: { type: "string", description: "Optional project name." },
-        title: { type: "string", description: "Optional heading text to place in the template's title layer." },
+        title: {
+          type: "string",
+          description: "Optional heading text to place in the template's title layer.",
+        },
         from: { type: "string", description: "Start date (YYYY-MM-DD) for fetching events from SiEvE." },
         to: { type: "string", description: "End date (YYYY-MM-DD) for fetching events from SiEvE." },
         source: { type: "string", description: "Optional SiEvE source filter." },
         category: { type: "string", description: "Optional SiEvE category filter." },
         venue: { type: "string", description: "Optional SiEvE venue filter." },
-        includeAnno: { type: "boolean", description: "Enrich fetched events with Anno liturgical metadata (default true)." },
+        includeAnno: {
+          type: "boolean",
+          description: "Enrich fetched events with Anno liturgical metadata (default true).",
+        },
         columns: { type: "number", description: "Optional column count override for the event-list layer." },
         events: {
           type: "array",
@@ -257,13 +319,21 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   // --- Export & Publish tools ---
   {
     name: "export_png",
-    description: "Render the active document (or a specific page) as a PNG/JPEG/WebP image via the render service.",
+    description:
+      "Render the active document (or a specific page) as a PNG/JPEG/WebP image via the render service.",
     inputSchema: {
       type: "object",
       properties: {
         projectId: { type: "string", description: "Optional project ID." },
-        pageIndex: { type: "number", description: "0-based page index for multi-page documents (default 0)." },
-        format: { type: "string", enum: ["png", "jpeg", "webp"], description: "Raster format (default png)." },
+        pageIndex: {
+          type: "number",
+          description: "0-based page index for multi-page documents (default 0).",
+        },
+        format: {
+          type: "string",
+          enum: ["png", "jpeg", "webp"],
+          description: "Raster format (default png).",
+        },
         scale: { type: "number", description: "Scale factor (mutually exclusive with dpi)." },
         dpi: { type: "number", description: "Output DPI (mutually exclusive with scale)." },
         quality: { type: "number", description: "Encoder quality 1-100 for JPEG/WebP." },
@@ -273,7 +343,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   },
   {
     name: "export_pdf",
-    description: "Render the active document as a PDF (optionally with 300 DPI CMYK print profile and bleed).",
+    description:
+      "Render the active document as a PDF (optionally with 300 DPI CMYK print profile and bleed).",
     inputSchema: {
       type: "object",
       properties: {
@@ -292,11 +363,18 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       type: "object",
       properties: {
         projectId: { type: "string", description: "Optional project ID." },
-        screenId: { type: "string", description: "Target SiSSi screen ID (use list_sissi_screens to find IDs)." },
+        screenId: {
+          type: "string",
+          description: "Target SiSSi screen ID (use list_sissi_screens to find IDs).",
+        },
         title: { type: "string", description: "Title shown in SiSSi." },
         mediaUrl: { type: "string", description: "Optional pre-uploaded media URL to skip rendering." },
         kind: { type: "string", enum: ["image", "video"], description: "Media kind (default image)." },
-        mode: { type: "string", enum: ["replace", "append"], description: "SiSSi playlist mode (default replace)." },
+        mode: {
+          type: "string",
+          enum: ["replace", "append"],
+          description: "SiSSi playlist mode (default replace).",
+        },
         seconds: { type: "number", description: "Display duration in seconds." },
       },
       required: ["screenId"],
@@ -305,7 +383,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   },
   {
     name: "push_to_pigateway",
-    description: "Render slides from the active document and push the slide deck to PiGateway for church projector playback.",
+    description:
+      "Render slides from the active document and push the slide deck to PiGateway for church projector playback.",
     inputSchema: {
       type: "object",
       properties: {
@@ -329,7 +408,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   },
   {
     name: "publish_to_sipsi",
-    description: "Render the active document as a print-ready PDF and publish it to the SiPSi parish leaflets library.",
+    description:
+      "Render the active document as a print-ready PDF and publish it to the SiPSi parish leaflets library.",
     inputSchema: {
       type: "object",
       properties: {
@@ -338,7 +418,11 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         description: { type: "string", description: "Optional description." },
         category: { type: "string", description: "SiPSi category (default 'parish-leaflets')." },
         bleedMm: { type: "number", description: "Bleed in millimeters (default 3)." },
-        colorProfile: { type: "string", enum: ["rgb", "cmyk"], description: "Color profile (default 'cmyk')." },
+        colorProfile: {
+          type: "string",
+          enum: ["rgb", "cmyk"],
+          description: "Color profile (default 'cmyk').",
+        },
       },
       additionalProperties: false,
     },

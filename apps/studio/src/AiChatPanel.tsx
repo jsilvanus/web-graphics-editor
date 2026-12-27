@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { studioApi } from "./api";
 import { Drawer } from "./CollaborationPanels";
 import type {
@@ -167,8 +176,8 @@ export function AdminAiConfigModal({
         </button>
       </header>
       <p className="muted">
-        Configure which AI providers and models are available in Studio. API keys are stored server-side and are never
-        returned to browsers.
+        Configure which AI providers and models are available in Studio. API keys are stored server-side and
+        are never returned to browsers.
       </p>
 
       <form className="ai-config-form" onSubmit={handleSubmit}>
@@ -286,7 +295,9 @@ export function AdminAiConfigModal({
                     id={`ai-key-${id}`}
                     name={`${id}.apiKey`}
                     onChange={event => updateProvider(id, { apiKey: event.target.value, clearApiKey: false })}
-                    placeholder={draft.hasApiKey ? "•••••••• (leave blank to keep saved key)" : "Enter API key…"}
+                    placeholder={
+                      draft.hasApiKey ? "•••••••• (leave blank to keep saved key)" : "Enter API key…"
+                    }
                     type="password"
                     value={draft.apiKey}
                   />
@@ -362,10 +373,9 @@ export function AiChatPanel({
 
   const syncSelectionFromConfig = useCallback((cfg: AiClientConfig) => {
     const enabledIds = PROVIDER_ORDER.filter(id => cfg.providers[id]?.enabled);
-    const nextProvider =
-      cfg.providers[cfg.defaultProvider]?.enabled
-        ? cfg.defaultProvider
-        : (enabledIds[0] ?? cfg.defaultProvider);
+    const nextProvider = cfg.providers[cfg.defaultProvider]?.enabled
+      ? cfg.defaultProvider
+      : (enabledIds[0] ?? cfg.defaultProvider);
     setSelectedProvider(nextProvider);
     setSelectedModel(cfg.providers[nextProvider]?.model ?? "");
   }, []);
@@ -530,7 +540,8 @@ export function AiChatPanel({
                   </>
                 ) : (
                   <span className="badge">
-                    {activeProviderConfig?.label || selectedProvider} · {selectedModel || activeProviderConfig?.model}
+                    {activeProviderConfig?.label || selectedProvider} ·{" "}
+                    {selectedModel || activeProviderConfig?.model}
                   </span>
                 )}
               </div>
@@ -559,8 +570,8 @@ export function AiChatPanel({
           {turns.length === 0 ? (
             <div className="ai-empty">
               <p>
-                Ask the assistant to inspect layers, create an event list from a template, update layouts, or export
-                and publish to SiSSi, PiGateway, or SiPSi.
+                Ask the assistant to inspect layers, create an event list from a template, update layouts, or
+                export and publish to SiSSi, PiGateway, or SiPSi.
               </p>
               <p className="ai-privacy-hint">
                 Personal info layers are automatically redacted before being sent to AI models.
@@ -581,7 +592,10 @@ export function AiChatPanel({
             </div>
           ) : (
             turns.map(turn => (
-              <article className={`ai-message ai-message-${turn.role} ${turn.error ? "ai-message-error" : ""}`} key={turn.id}>
+              <article
+                className={`ai-message ai-message-${turn.role} ${turn.error ? "ai-message-error" : ""}`}
+                key={turn.id}
+              >
                 <header className="ai-message-meta">
                   <strong>{turn.role === "user" ? "You" : "AI Assistant"}</strong>
                   {turn.provider && (
@@ -593,9 +607,7 @@ export function AiChatPanel({
                 <p className="ai-message-text">{turn.content}</p>
                 {turn.toolCalls && turn.toolCalls.length > 0 && (
                   <details className="ai-tool-calls">
-                    <summary>
-                      MCP tools used ({turn.toolCalls.length})
-                    </summary>
+                    <summary>MCP tools used ({turn.toolCalls.length})</summary>
                     <ul>
                       {turn.toolCalls.map(call => (
                         <li className={call.isError ? "ai-tool-error" : "ai-tool-ok"} key={call.id}>

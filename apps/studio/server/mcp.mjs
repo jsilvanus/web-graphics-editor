@@ -60,6 +60,35 @@ export const MCP_TOOL_DEFINITIONS = [
     },
   },
   {
+    name: "search_valopankki_assets",
+    description:
+      "Search Valopankki (the parish media library) for photos, logos, SVG symbols/icons, graphics, or badges to insert into image layers.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        search: { type: "string", description: "Search query (title, tags, description)." },
+        kind: {
+          type: "string",
+          enum: ["photo", "logo", "symbol", "graphic", "badge"],
+          description: "Optional asset kind filter.",
+        },
+        collectionId: { type: "string", description: "Optional Valopankki collection ID." },
+        page: { type: "number", description: "Page number (default 1)." },
+        limit: { type: "number", description: "Results per page (default 20)." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_brand_kit",
+    description: "Fetch the parish Brand Kit from Valopankki (primaryColors, brand fonts, guidelines, and pinned brand logos/assets).",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
     name: "fetch_events",
     description:
       "Fetch parish events from SiEvE for a date range (YYYY-MM-DD) and optionally enrich them with liturgical/holy-day metadata from Anno API.",
@@ -123,6 +152,10 @@ export const MCP_TOOL_DEFINITIONS = [
         opacity: { type: "number" },
         text: { type: "string" },
         src: { type: "string" },
+        assetId: { type: "string" },
+        svgTint: { type: "string" },
+        qrText: { type: "string" },
+        photoFrame: { type: "string", enum: ["none", "circle", "arch", "rounded-card", "hexagon"] },
         path: { type: "string" },
         style: { type: "object" },
         textStyle: { type: "object" },
@@ -818,6 +851,45 @@ export function createStudioMcpExecutor({
           const body = await response.json();
           const screens = Array.isArray(body) ? body : body.screens ?? body.items ?? [];
           return asToolResult({ screens });
+        }
+
+        case "search_valopankki_assets": {
+          if (!config.valopankkiUrl) {
+            throw new Error("Valopankki URL (STUDIO_VALOPANKKI_URL) is not configured.");
+          }
+          const endpoint = joinUrl(config.valopankkiUrl, "api/v1/assets");
+          for (const key of ["search", "kind", "collectionId", "page", "limit"]) {
+            if (args[key] !== undefined && args[key] !== "") {
+              endpoint.searchParams.set(key, String(args[key]));
+            }
+          }
+          const response = await fetchImpl(endpoint.href, {
+            headers: {
+              Accept: "application/json",
+              ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+            },
+          });
+          if (!response.ok) {
+            throw new Error(`Valopankki asset search failed with status ${response.status}.`);
+          }
+          return asToolResult(await response.json());
+        }
+
+        case "get_brand_kit": {
+          if (!config.valopankkiUrl) {
+            throw new Error("Valopankki URL (STUDIO_VALOPANKKI_URL) is not configured.");
+          }
+          const endpoint = joinUrl(config.valopankkiUrl, "api/v1/brand-kit");
+          const response = await fetchImpl(endpoint.href, {
+            headers: {
+              Accept: "application/json",
+              ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+            },
+          });
+          if (!response.ok) {
+            throw new Error(`Valopankki brand-kit request failed with status ${response.status}.`);
+          }
+          return asToolResult(await response.json());
         }
 
         case "fetch_events": {

@@ -282,7 +282,9 @@ export function TextLayerRenderer({
     saveSelection();
     setDraft(editorRef.current?.textContent ?? draft);
   };
-  const quickColors = (brandColors?.length ? brandColors : ["#ffffff", "#111827", "#38bdf8", "#f59e0b", "#ef4444"]).slice(0, 6);
+  const quickColors = (
+    brandColors?.length ? brandColors : ["#ffffff", "#111827", "#38bdf8", "#f59e0b", "#ef4444"]
+  ).slice(0, 6);
   const beginEdit = (event?: React.MouseEvent) => {
     event?.stopPropagation();
     originalRef.current = layer.text ?? "";

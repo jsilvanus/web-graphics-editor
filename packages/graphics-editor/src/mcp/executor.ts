@@ -1,5 +1,10 @@
 import type { EventItem, GraphicsDocument, Layer } from "../types";
-import { filterPiiSafeLayerPatch, isPersonalInfoLayer, redactDocumentForAi, redactLayerForAi } from "./redact";
+import {
+  filterPiiSafeLayerPatch,
+  isPersonalInfoLayer,
+  redactDocumentForAi,
+  redactLayerForAi,
+} from "./redact";
 import { MCP_TOOL_DEFINITIONS } from "./tools";
 import type {
   McpExecutionContext,
@@ -178,7 +183,9 @@ export function createMcpToolExecutor(context: McpExecutionContext) {
     const targetId = projectId || context.activeProjectId;
     const project = await context.getProject(targetId);
     if (!project) {
-      throw new Error(targetId ? `Project "${targetId}" not found or inaccessible.` : "No active project selected.");
+      throw new Error(
+        targetId ? `Project "${targetId}" not found or inaccessible.` : "No active project selected.",
+      );
     }
     return project;
   };
@@ -192,7 +199,9 @@ export function createMcpToolExecutor(context: McpExecutionContext) {
     try {
       switch (name) {
         case "get_document": {
-          const project = await requireProject(typeof args.projectId === "string" ? args.projectId : undefined);
+          const project = await requireProject(
+            typeof args.projectId === "string" ? args.projectId : undefined,
+          );
           const redactedDocument = redactDocumentForAi(project.document);
           const piiLayerCount = [
             ...(project.document.layers ?? []),
@@ -226,7 +235,7 @@ export function createMcpToolExecutor(context: McpExecutionContext) {
               layerCount: tpl.document?.layers?.length ?? 0,
               hasEventList: Boolean(
                 tpl.document?.layers?.some(l => l.type === "event-list") ||
-                  tpl.document?.pages?.some(p => p.layers?.some(l => l.type === "event-list")),
+                tpl.document?.pages?.some(p => p.layers?.some(l => l.type === "event-list")),
               ),
             })),
           });
@@ -288,13 +297,18 @@ export function createMcpToolExecutor(context: McpExecutionContext) {
           let savedProject: McpProjectRecord;
           if (createNew) {
             savedProject = await context.createProject({
-              name: typeof args.name === "string" && args.name.trim() ? args.name.trim() : `${template.name} design`,
+              name:
+                typeof args.name === "string" && args.name.trim()
+                  ? args.name.trim()
+                  : `${template.name} design`,
               category: template.category,
               description: template.description ?? "",
               document: nextDocument,
             });
           } else {
-            const target = await requireProject(typeof args.projectId === "string" ? args.projectId : undefined);
+            const target = await requireProject(
+              typeof args.projectId === "string" ? args.projectId : undefined,
+            );
             savedProject = await context.saveProjectDocument(target.id, nextDocument, {
               name: typeof args.name === "string" && args.name.trim() ? args.name.trim() : undefined,
               category: template.category,
@@ -315,7 +329,9 @@ export function createMcpToolExecutor(context: McpExecutionContext) {
         }
 
         case "add_layer": {
-          const project = await requireProject(typeof args.projectId === "string" ? args.projectId : undefined);
+          const project = await requireProject(
+            typeof args.projectId === "string" ? args.projectId : undefined,
+          );
           const layerType = typeof args.type === "string" ? args.type : "";
           if (!layerType) {
             throw new Error("Layer type is required.");
@@ -359,7 +375,9 @@ export function createMcpToolExecutor(context: McpExecutionContext) {
         }
 
         case "update_layer": {
-          const project = await requireProject(typeof args.projectId === "string" ? args.projectId : undefined);
+          const project = await requireProject(
+            typeof args.projectId === "string" ? args.projectId : undefined,
+          );
           const layerId = typeof args.id === "string" ? args.id.trim() : "";
           if (!layerId) {
             throw new Error("Layer id is required.");
@@ -406,7 +424,9 @@ export function createMcpToolExecutor(context: McpExecutionContext) {
         }
 
         case "delete_layer": {
-          const project = await requireProject(typeof args.projectId === "string" ? args.projectId : undefined);
+          const project = await requireProject(
+            typeof args.projectId === "string" ? args.projectId : undefined,
+          );
           const layerId = typeof args.id === "string" ? args.id.trim() : "";
           if (!layerId) {
             throw new Error("Layer id is required.");
@@ -481,7 +501,9 @@ export function createMcpToolExecutor(context: McpExecutionContext) {
               document: populatedDoc,
             });
           } else {
-            const target = await requireProject(typeof args.projectId === "string" ? args.projectId : undefined);
+            const target = await requireProject(
+              typeof args.projectId === "string" ? args.projectId : undefined,
+            );
             savedProject = await context.saveProjectDocument(target.id, populatedDoc, {
               name: typeof args.name === "string" && args.name.trim() ? args.name.trim() : undefined,
               category: template.category,
@@ -506,7 +528,9 @@ export function createMcpToolExecutor(context: McpExecutionContext) {
           if (!context.exportPng) {
             throw new Error("PNG export is not configured on this Studio instance.");
           }
-          const project = await requireProject(typeof args.projectId === "string" ? args.projectId : undefined);
+          const project = await requireProject(
+            typeof args.projectId === "string" ? args.projectId : undefined,
+          );
           const result = await context.exportPng(project, {
             projectId: project.id,
             pageIndex: typeof args.pageIndex === "number" ? args.pageIndex : 0,
@@ -530,11 +554,14 @@ export function createMcpToolExecutor(context: McpExecutionContext) {
           if (!context.exportPdf) {
             throw new Error("PDF export is not configured on this Studio instance.");
           }
-          const project = await requireProject(typeof args.projectId === "string" ? args.projectId : undefined);
+          const project = await requireProject(
+            typeof args.projectId === "string" ? args.projectId : undefined,
+          );
           const result = await context.exportPdf(project, {
             projectId: project.id,
             bleedMm: typeof args.bleedMm === "number" ? args.bleedMm : undefined,
-            colorProfile: args.colorProfile === "rgb" || args.colorProfile === "cmyk" ? args.colorProfile : undefined,
+            colorProfile:
+              args.colorProfile === "rgb" || args.colorProfile === "cmyk" ? args.colorProfile : undefined,
           });
           if (result.artifact) context.onExportArtifact?.(result.artifact);
           return asTextResult({
@@ -554,7 +581,9 @@ export function createMcpToolExecutor(context: McpExecutionContext) {
           if (!screenId) {
             throw new Error("screenId is required for export_to_sissi.");
           }
-          const project = await requireProject(typeof args.projectId === "string" ? args.projectId : undefined);
+          const project = await requireProject(
+            typeof args.projectId === "string" ? args.projectId : undefined,
+          );
           const result = await context.exportToSissi(project, {
             projectId: project.id,
             screenId,
@@ -578,7 +607,9 @@ export function createMcpToolExecutor(context: McpExecutionContext) {
           if (!context.pushToPiGateway) {
             throw new Error("PiGateway publishing is not configured on this Studio instance.");
           }
-          const project = await requireProject(typeof args.projectId === "string" ? args.projectId : undefined);
+          const project = await requireProject(
+            typeof args.projectId === "string" ? args.projectId : undefined,
+          );
           const useRange =
             args.useRange &&
             typeof args.useRange === "object" &&
@@ -608,7 +639,9 @@ export function createMcpToolExecutor(context: McpExecutionContext) {
           if (!context.publishToSipsi) {
             throw new Error("SiPSi publishing is not configured on this Studio instance.");
           }
-          const project = await requireProject(typeof args.projectId === "string" ? args.projectId : undefined);
+          const project = await requireProject(
+            typeof args.projectId === "string" ? args.projectId : undefined,
+          );
           const result = await context.publishToSipsi(project, {
             projectId: project.id,
             title: typeof args.title === "string" && args.title.trim() ? args.title.trim() : project.name,
@@ -630,10 +663,7 @@ export function createMcpToolExecutor(context: McpExecutionContext) {
           return asTextResult({ error: `Unknown MCP tool "${name}".` }, true);
       }
     } catch (error) {
-      return asTextResult(
-        { error: error instanceof Error ? error.message : String(error) },
-        true,
-      );
+      return asTextResult({ error: error instanceof Error ? error.message : String(error) }, true);
     }
   };
 

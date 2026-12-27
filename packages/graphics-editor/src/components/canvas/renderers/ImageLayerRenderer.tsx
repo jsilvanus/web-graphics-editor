@@ -113,19 +113,17 @@ export function imageLayerStyle(layer: Layer, options?: { cropping?: boolean }):
   return style;
 }
 
-export function ImageLayerRenderer({
-  layer,
-  cropping = false,
-}: {
-  layer: Layer;
-  cropping?: boolean;
-}) {
+export function ImageLayerRenderer({ layer, cropping = false }: { layer: Layer; cropping?: boolean }) {
   const clipPath = resolveImageClipPath(layer, cropping);
 
   if (!layer.src) {
     return (
       <div
-        aria-label={layer.photoFrame && layer.photoFrame !== "none" ? `Photo frame (${layer.photoFrame})` : "No image selected"}
+        aria-label={
+          layer.photoFrame && layer.photoFrame !== "none"
+            ? `Photo frame (${layer.photoFrame})`
+            : "No image selected"
+        }
         style={{
           width: "100%",
           height: "100%",
@@ -148,14 +146,14 @@ export function ImageLayerRenderer({
   }
 
   const tint = layer.svgTint?.trim();
-  const recoloredDataUrl = tint && layer.src.startsWith(SVG_DATA_URL_PREFIX)
-    ? recolorSvgDataUrl(layer.src, tint)
-    : null;
+  const recoloredDataUrl =
+    tint && layer.src.startsWith(SVG_DATA_URL_PREFIX) ? recolorSvgDataUrl(layer.src, tint) : null;
 
   // External SVG / symbol URL tinted via CSS mask-image (CORS-safe, exact brand color).
   if (tint && !recoloredDataUrl && !layer.src.startsWith(SVG_DATA_URL_PREFIX)) {
     const baseStyle = imageLayerStyle(layer, { cropping });
-    const maskSize = baseStyle.objectFit === "cover" ? "cover" : baseStyle.objectFit === "fill" ? "100% 100%" : "contain";
+    const maskSize =
+      baseStyle.objectFit === "cover" ? "cover" : baseStyle.objectFit === "fill" ? "100% 100%" : "contain";
     return (
       <div
         style={{
@@ -220,12 +218,6 @@ export function ImageLayerRenderer({
   }
 
   return (
-    <img
-      src={effectiveSrc}
-      alt=""
-      draggable={false}
-      data-svg-tint={tint || undefined}
-      style={imgStyle}
-    />
+    <img src={effectiveSrc} alt="" draggable={false} data-svg-tint={tint || undefined} style={imgStyle} />
   );
 }

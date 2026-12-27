@@ -1,4 +1,9 @@
-import { useState, type FC, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useState,
+  type FC,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import type {
   EvaluatedVideo,
   Graphics3DView,

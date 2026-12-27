@@ -42,16 +42,17 @@ export interface ImageCropOverlayProps {
   onCommit: (crop: ImageCrop) => void;
 }
 
-const HANDLES: ReadonlyArray<{ id: Exclude<CropHandle, "pan">; left: string; top: string; cursor: string }> = [
-  { id: "nw", left: "0%", top: "0%", cursor: "nwse-resize" },
-  { id: "n", left: "50%", top: "0%", cursor: "ns-resize" },
-  { id: "ne", left: "100%", top: "0%", cursor: "nesw-resize" },
-  { id: "e", left: "100%", top: "50%", cursor: "ew-resize" },
-  { id: "se", left: "100%", top: "100%", cursor: "nwse-resize" },
-  { id: "s", left: "50%", top: "100%", cursor: "ns-resize" },
-  { id: "sw", left: "0%", top: "100%", cursor: "nesw-resize" },
-  { id: "w", left: "0%", top: "50%", cursor: "ew-resize" },
-];
+const HANDLES: ReadonlyArray<{ id: Exclude<CropHandle, "pan">; left: string; top: string; cursor: string }> =
+  [
+    { id: "nw", left: "0%", top: "0%", cursor: "nwse-resize" },
+    { id: "n", left: "50%", top: "0%", cursor: "ns-resize" },
+    { id: "ne", left: "100%", top: "0%", cursor: "nesw-resize" },
+    { id: "e", left: "100%", top: "50%", cursor: "ew-resize" },
+    { id: "se", left: "100%", top: "100%", cursor: "nwse-resize" },
+    { id: "s", left: "50%", top: "100%", cursor: "ns-resize" },
+    { id: "sw", left: "0%", top: "100%", cursor: "nesw-resize" },
+    { id: "w", left: "0%", top: "50%", cursor: "ew-resize" },
+  ];
 
 export const ImageCropOverlay: FC<ImageCropOverlayProps> = ({ layer, zoom = 1, onChange, onCommit }) => {
   const [draft, setDraft] = useState<ImageCrop>(() => normalizeImageCrop(layer.crop));

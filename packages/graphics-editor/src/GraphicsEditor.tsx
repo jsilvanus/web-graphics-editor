@@ -1244,7 +1244,17 @@ export function GraphicsEditor({
       transaction.begin();
       interaction.pointerDown(event, id, kind, handle);
     },
-    [commitImageCrop, contextMenu, croppingLayerId, drawing.activeTool, mode, select, transaction, document, interaction],
+    [
+      commitImageCrop,
+      contextMenu,
+      croppingLayerId,
+      drawing.activeTool,
+      mode,
+      select,
+      transaction,
+      document,
+      interaction,
+    ],
   );
   const total = timelineDuration(timeline);
   const compositorFrame = activeCompositionId
@@ -2172,9 +2182,7 @@ export function GraphicsEditor({
       ) : null}
       <CanvasContextMenu
         menu={contextMenu}
-        locked={Boolean(
-          contextMenu && document.layers.find(item => item.id === contextMenu.layerId)?.locked,
-        )}
+        locked={Boolean(contextMenu && document.layers.find(item => item.id === contextMenu.layerId)?.locked)}
         canToggleLock={mode !== "template-fill"}
         personalInfoMarked={Boolean(
           contextMenu && isPersonalInfoLayer(document.layers.find(item => item.id === contextMenu.layerId)),
@@ -2183,18 +2191,22 @@ export function GraphicsEditor({
         canGroup={selectedIds.size >= 2}
         canUngroup={Boolean(
           contextMenu &&
-            document.layers.some(layer => layer.id === contextMenu.layerId && layer.type === "group"),
+          document.layers.some(layer => layer.id === contextMenu.layerId && layer.type === "group"),
         )}
         canDelete={Boolean(
           contextMenu &&
-            [...selectedIds].some(id => {
-              const target = document.layers.find(item => item.id === id);
-              return target ? canDeleteLayer(target, mode) : false;
-            }),
+          [...selectedIds].some(id => {
+            const target = document.layers.find(item => item.id === id);
+            return target ? canDeleteLayer(target, mode) : false;
+          }),
         )}
         onClose={() => setContextMenu(null)}
         onDuplicate={() => {
-          const ids = selectedIds.size ? selectedIds : contextMenu ? new Set([contextMenu.layerId]) : new Set<string>();
+          const ids = selectedIds.size
+            ? selectedIds
+            : contextMenu
+              ? new Set([contextMenu.layerId])
+              : new Set<string>();
           const copies = duplicateLayers(ids);
           if (copies[0]) select(copies[0]);
         }}
@@ -2240,7 +2252,11 @@ export function GraphicsEditor({
           if (contextMenu) ungroupActiveLayer(contextMenu.layerId);
         }}
         onDelete={() => {
-          const ids = selectedIds.size ? selectedIds : contextMenu ? new Set([contextMenu.layerId]) : new Set<string>();
+          const ids = selectedIds.size
+            ? selectedIds
+            : contextMenu
+              ? new Set([contextMenu.layerId])
+              : new Set<string>();
           removeLayers(ids);
           clear();
         }}

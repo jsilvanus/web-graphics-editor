@@ -110,7 +110,10 @@ describe("MCP tool executor and PII redaction", () => {
         arguments: { id: "pii-box", x: 180, y: 220, text: "HACKED" },
       },
     });
-    const callRes = updateResp.result as { isError: boolean; structuredContent: { layer: Record<string, unknown> } };
+    const callRes = updateResp.result as {
+      isError: boolean;
+      structuredContent: { layer: Record<string, unknown> };
+    };
     expect(callRes.isError).toBe(false);
     expect(callRes.structuredContent.layer.x).toBe(180);
     expect(callRes.structuredContent.layer.text).toBe(REDACTED_PII_PLACEHOLDER);

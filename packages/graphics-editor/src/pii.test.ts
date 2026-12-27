@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  REDACTED_PERSONAL_INFO,
-  isPersonalInfoLayer,
-  redactDocumentForAi,
-  redactLayerForAi,
-} from "./pii";
+import { REDACTED_PERSONAL_INFO, isPersonalInfoLayer, redactDocumentForAi, redactLayerForAi } from "./pii";
 import type { GraphicsDocument, Layer } from "./types";
 
 describe("Personal Information (PII) marking & redaction", () => {
@@ -166,7 +161,9 @@ describe("Personal Information (PII) marking & redaction", () => {
 
     // Non-PII content preserved
     expect(safe.layers[0].text).toBe("Tervetuloa messuun");
-    expect(safe.assets?.find(a => a.id === "asset-logo")?.url).toBe("https://valopankki.example/public/logo.svg");
+    expect(safe.assets?.find(a => a.id === "asset-logo")?.url).toBe(
+      "https://valopankki.example/public/logo.svg",
+    );
 
     // PII layer geometry preserved for AI layout tools
     const redactedPhoto = safe.layers[1];

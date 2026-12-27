@@ -154,11 +154,7 @@ function selectVersion(byteLength: number, level: QrErrorCorrectionLevel): numbe
   throw new Error(`QR payload (${byteLength} bytes) exceeds maximum supported capacity for level ${level}.`);
 }
 
-function encodeDataCodewords(
-  bytes: Uint8Array,
-  version: number,
-  level: QrErrorCorrectionLevel,
-): Uint8Array {
+function encodeDataCodewords(bytes: Uint8Array, version: number, level: QrErrorCorrectionLevel): Uint8Array {
   const [, , g1b, g1d, g2b, g2d] = EC_TABLE[level][version - 1];
   const capacityBytes = g1b * g1d + g2b * g2d;
   const capacityBits = capacityBytes * 8;

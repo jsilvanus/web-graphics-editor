@@ -1,9 +1,5 @@
 import type { GraphicsDocument, Layer } from "../types";
-import {
-  REDACTED_PII_PLACEHOLDER,
-  type PersonalInfoAwareLayer,
-  type PersonalInfoMetadata,
-} from "./types";
+import { REDACTED_PII_PLACEHOLDER, type PersonalInfoAwareLayer, type PersonalInfoMetadata } from "./types";
 
 const SAFE_PII_UPDATE_KEYS = new Set([
   "x",
@@ -26,7 +22,9 @@ const SAFE_PII_UPDATE_KEYS = new Set([
   "textStyle",
 ]);
 
-export function getLayerPersonalInfo(layer: Layer | Record<string, unknown> | undefined): PersonalInfoMetadata | undefined {
+export function getLayerPersonalInfo(
+  layer: Layer | Record<string, unknown> | undefined,
+): PersonalInfoMetadata | undefined {
   if (!layer || typeof layer !== "object") return undefined;
   const info = (layer as Record<string, unknown>).personalInfo;
   if (!info || typeof info !== "object" || Array.isArray(info)) return undefined;
