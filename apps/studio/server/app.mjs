@@ -1,7 +1,17 @@
+import { timingSafeEqual } from "node:crypto";
 import Fastify from "fastify";
+import {
+  AI_PROVIDER_IDS,
+  getEffectiveAiConfig,
+  isAiAdminUser,
+  mergeAiConfig,
+  runAiChat,
+  sanitizeAiConfigForClient,
+} from "./ai.mjs";
 import { CollaborationHub } from "./collab.mjs";
 import { CATEGORY_NAMES } from "./database.mjs";
 import { fontsPlugin } from "./fonts.mjs";
+import { createStudioMcpExecutor } from "./mcp.mjs";
 import { metricsPlugin } from "./metrics.mjs";
 import { clearSessionCookie, sessionCookie, sessionIdFromRequest } from "./session.mjs";
 
@@ -40,6 +50,21 @@ function shareTokenFromRequest(request) {
   return null;
 }
 
+function bearerTokenFromRequest(request) {
+  const header = request.headers.authorization;
+  if (typeof header !== "string") return "";
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match ? match[1].trim() : "";
+}
+
+function safeTokenEquals(a, b) {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
 export function buildApp({
   config,
   database,
@@ -48,6 +73,7 @@ export function buildApp({
   oidcClient,
   userForRequest,
   collabHub = new CollaborationHub(),
+  fetchImpl = globalThis.fetch,
   logger = false,
 }) {
   const app = Fastify({ logger, bodyLimit: 20 * 1024 * 1024 });
@@ -75,6 +101,43 @@ export function buildApp({
       reply.code(401).send({ error: "Authentication required" });
     }
     return session;
+  };
+
+  const requireMcpAuth = async (request, reply) => {
+    const session = await getSession(request);
+    if (session) return session;
+    const token = bearerTokenFromRequest(request);
+    if (token) {
+      if (config?.mcpBearerToken && safeTokenEquals(token, config.mcpBearerToken)) {
+        const mcpUser =
+          typeof request.headers["x-mcp-user"] === "string" && request.headers["x-mcp-user"].trim()
+            ? request.headers["x-mcp-user"].trim()
+            : "mcp-client";
+        return {
+          user: { id: mcpUser, name: mcpUser, isAdmin: false },
+          tokens: { accessToken: token },
+        };
+      }
+      if (oidcClient) {
+        try {
+          const profile = await oidcClient.profile(token);
+          if (profile?.sub) {
+            return {
+              user: {
+                id: profile.sub,
+                name: profile.name || profile.preferred_username || profile.email || profile.sub,
+                email: profile.email,
+              },
+              tokens: { accessToken: token },
+            };
+          }
+        } catch {
+          // fall through to 401
+        }
+      }
+    }
+    reply.code(401).send({ error: "Authentication required" });
+    return undefined;
   };
 
   const requireProjectAccess = async (request, reply, session, minRole = "viewer") => {
@@ -180,7 +243,98 @@ export function buildApp({
       piGatewayUrl: config.piGatewayUrl || undefined,
       sissiUrl: config.sissiUrl || undefined,
       sipsiUrl: config.sipsiUrl || undefined,
+      sieveUrl: config.sieveUrl || undefined,
+      annoUrl: config.annoUrl || undefined,
     };
+  });
+
+  // --- MCP JSON-RPC Endpoint ---
+
+  app.post("/api/mcp", async (request, reply) => {
+    const session = await requireMcpAuth(request, reply);
+    if (!session) return;
+    const body = payload(request, reply);
+    if (!body) return;
+    const activeProjectId =
+      (typeof request.headers["x-project-id"] === "string" && request.headers["x-project-id"].trim()) ||
+      (typeof request.query?.projectId === "string" && request.query.projectId.trim()) ||
+      undefined;
+    const executor = createStudioMcpExecutor({
+      database,
+      config,
+      session,
+      collabHub,
+      thumbnailStore,
+      activeProjectId,
+      fetchImpl,
+    });
+    return executor.handleJsonRpc(body);
+  });
+
+  // --- AI Configuration & Chat ---
+
+  app.get("/api/ai/config", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const effective = await getEffectiveAiConfig({ config, database });
+    return sanitizeAiConfigForClient(effective, {
+      canConfigureAi: isAiAdminUser(session, config),
+    });
+  });
+
+  app.put("/api/admin/ai/config", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    if (!isAiAdminUser(session, config)) {
+      return reply.code(403).send({ error: "Administrator access required to update AI configuration" });
+    }
+    const body = payload(request, reply);
+    if (!body) return;
+    if (body.defaultProvider !== undefined && !AI_PROVIDER_IDS.includes(body.defaultProvider)) {
+      return reply.code(400).send({ error: "Invalid defaultProvider" });
+    }
+    if (body.allowUserProviderToggle !== undefined && typeof body.allowUserProviderToggle !== "boolean") {
+      return reply.code(400).send({ error: "allowUserProviderToggle must be a boolean" });
+    }
+    const currentEffective = await getEffectiveAiConfig({ config, database });
+    const merged = mergeAiConfig(currentEffective, body);
+    await database.setAiConfig(merged, session.user.id);
+    return sanitizeAiConfigForClient(merged, { canConfigureAi: true });
+  });
+
+  app.post("/api/ai/chat", async (request, reply) => {
+    const session = await requireUser(request, reply);
+    if (!session) return;
+    const body = payload(request, reply);
+    if (!body) return;
+    const messages = Array.isArray(body.messages)
+      ? body.messages
+      : typeof body.message === "string" && body.message.trim()
+        ? [{ role: "user", content: body.message.trim() }]
+        : null;
+    if (!messages || messages.length === 0) {
+      return reply.code(400).send({ error: "messages array (or message string) is required" });
+    }
+    try {
+      return await runAiChat({
+        config,
+        database,
+        session,
+        collabHub,
+        thumbnailStore,
+        projectId: typeof body.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : undefined,
+        messages,
+        requestedProvider:
+          typeof body.provider === "string" && body.provider.trim() ? body.provider.trim() : undefined,
+        requestedModel: typeof body.model === "string" && body.model.trim() ? body.model.trim() : undefined,
+        fetchImpl,
+      });
+    } catch (error) {
+      const status = typeof error?.statusCode === "number" ? error.statusCode : 502;
+      return reply.code(status).send({
+        error: error instanceof Error ? error.message : "AI assistant request failed",
+      });
+    }
   });
 
   const assertFolder = async (ownerId, folderId) => {

@@ -1,9 +1,10 @@
-import type { FC, PointerEvent as ReactPointerEvent } from "react";
+import type { FC, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { ResizeHandles } from "./ResizeHandles";
 import { RotateHandle } from "./RotateHandle";
 import { PathEditor } from "./PathEditor";
 import { layerStyle, nodesToD, reversePathNodes } from "../../geometry";
 import { pathCommandsToD, linePath } from "../../geometry/path";
+import { isPersonalInfoLayer } from "../../pii";
 import type { Layer, PathNode } from "../../types";
 export const VectorLayer: FC<{
   layer: Layer;
@@ -11,7 +12,8 @@ export const VectorLayer: FC<{
   multiSelected: boolean;
   onPointerDown: (event: ReactPointerEvent, kind: "move" | "resize" | "rotate", handle?: string) => void;
   onNodes?: (nodes: PathNode[]) => void;
-}> = ({ layer, selected, multiSelected, onPointerDown, onNodes }) => {
+  onContextMenu?: (event: ReactMouseEvent) => void;
+}> = ({ layer, selected, multiSelected, onPointerDown, onNodes, onContextMenu }) => {
   const stroke = String(layer.style?.stroke ?? "none"),
     fill = String(layer.style?.fill ?? "none"),
     strokeWidth = Number(layer.style?.["stroke-width"] ?? 1),
@@ -26,8 +28,26 @@ export const VectorLayer: FC<{
       : nodes
         ? nodesToD(nodes, layer.closed)
         : layer.path || (layer.pathCommands ? pathCommandsToD(layer.pathCommands) : "");
+  const piiMarked = isPersonalInfoLayer(layer);
   return (
-    <div style={layerStyle(layer, selected)} onPointerDown={event => onPointerDown(event, "move")}>
+    <div
+      style={layerStyle(layer, selected)}
+      data-pii={piiMarked ? "true" : undefined}
+      onPointerDown={event => {
+        if (event.button === 2) return;
+        onPointerDown(event, "move");
+      }}
+      onContextMenu={onContextMenu}
+    >
+      {piiMarked ? (
+        <span
+          className="ge-canvas-pii-badge"
+          aria-label={`Personal info: ${layer.personalInfo?.category ?? "other"}`}
+          title={`Personal info (${layer.personalInfo?.category ?? "other"}) — redacted from AI`}
+        >
+          PII{layer.personalInfo?.category ? ` · ${layer.personalInfo.category}` : ""}
+        </span>
+      ) : null}
       <svg
         width="100%"
         height="100%"

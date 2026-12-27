@@ -1,5 +1,5 @@
-import type { FC, PointerEvent as ReactPointerEvent } from "react";
-import type { Graphics3DView, Graphics3DWorld, Layer, PathNode } from "../../types";
+import type { FC, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { Graphics3DView, Graphics3DWorld, ImageCrop, Layer, PathNode } from "../../types";
 import { getChildLayers } from "../../layer-tree";
 import { getLayerBounds } from "../../layer-bounds";
 import { CanvasLayer } from "./CanvasLayer";
@@ -11,6 +11,13 @@ export interface GroupLayerRendererProps {
   worlds3d: Graphics3DWorld[];
   views3d: Graphics3DView[];
   currentTime?: number;
+  zoom?: number;
+  brandColors?: readonly string[];
+  croppingLayerId?: string | null;
+  onStartImageCrop?: (id: string) => void;
+  onImageCropChange?: (id: string, crop: ImageCrop) => void;
+  onImageCropCommit?: (id: string, crop: ImageCrop) => void;
+  onLayerContextMenu?: (event: ReactMouseEvent, id: string) => void;
   onLayerPointerDown: (
     event: ReactPointerEvent,
     id: string,
@@ -28,6 +35,13 @@ export const GroupLayerRenderer: FC<GroupLayerRendererProps> = ({
   worlds3d,
   views3d,
   currentTime = 0,
+  zoom = 1,
+  brandColors,
+  croppingLayerId,
+  onStartImageCrop,
+  onImageCropChange,
+  onImageCropCommit,
+  onLayerContextMenu,
   onLayerPointerDown,
   onSelectLayer,
   onPathNodes,
@@ -75,6 +89,13 @@ export const GroupLayerRenderer: FC<GroupLayerRendererProps> = ({
           worlds3d={worlds3d}
           views3d={views3d}
           currentTime={currentTime}
+          zoom={zoom}
+          brandColors={brandColors}
+          croppingLayerId={croppingLayerId}
+          onStartImageCrop={onStartImageCrop}
+          onImageCropChange={onImageCropChange}
+          onImageCropCommit={onImageCropCommit}
+          onLayerContextMenu={onLayerContextMenu}
           onPointerDown={(event, kind, handle) => childPointerDown(event, child, kind, handle)}
           onLayerPointerDown={onLayerPointerDown}
           onSelectLayer={onSelectLayer}

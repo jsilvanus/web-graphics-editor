@@ -1,6 +1,7 @@
 import {
   useState,
   type FC,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type CSSProperties,
   type RefObject,
@@ -10,6 +11,7 @@ import type {
   Graphics3DView,
   Graphics3DWorld,
   GraphicsAsset,
+  ImageCrop,
   Layer,
   PathNode,
   PrintSpec,
@@ -66,6 +68,12 @@ export const GraphicsEditorCanvas: FC<{
   onPathNodes?: (id: string, nodes: PathNode[]) => void;
   onTextCommit?: (id: string, text: string) => void;
   onTextRunsCommit?: (id: string, runs: TextRun[] | undefined) => void;
+  brandColors?: readonly string[];
+  croppingLayerId?: string | null;
+  onStartImageCrop?: (id: string) => void;
+  onImageCropChange?: (id: string, crop: ImageCrop) => void;
+  onImageCropCommit?: (id: string, crop: ImageCrop) => void;
+  onLayerContextMenu?: (event: ReactMouseEvent, id: string) => void;
   drawing?: DrawingPreview | null;
   onDrawingDoubleClick?: () => void;
   worlds3d?: Graphics3DWorld[];
@@ -105,6 +113,12 @@ export const GraphicsEditorCanvas: FC<{
   onPathNodes,
   onTextCommit,
   onTextRunsCommit,
+  brandColors,
+  croppingLayerId,
+  onStartImageCrop,
+  onImageCropChange,
+  onImageCropCommit,
+  onLayerContextMenu,
   drawing,
   onDrawingDoubleClick,
   worlds3d = [],
@@ -271,6 +285,13 @@ export const GraphicsEditorCanvas: FC<{
               views3d={views3d}
               assets={assets}
               currentTime={currentTime}
+              zoom={zoom}
+              brandColors={brandColors}
+              croppingLayerId={croppingLayerId}
+              onStartImageCrop={onStartImageCrop}
+              onImageCropChange={onImageCropChange}
+              onImageCropCommit={onImageCropCommit}
+              onLayerContextMenu={onLayerContextMenu}
               onLayerPointerDown={onLayerPointerDown}
               onSelectLayer={onSelectLayer}
               onPathNodes={onPathNodes}

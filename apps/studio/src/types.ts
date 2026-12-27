@@ -32,6 +32,77 @@ export interface StudioConfig {
   piGatewayUrl?: string;
   sissiUrl?: string;
   sipsiUrl?: string;
+  sieveUrl?: string;
+  annoUrl?: string;
+}
+
+export type AiProviderId = "openai" | "copilot" | "claude" | "local";
+
+export interface AiProviderClientConfig {
+  id: AiProviderId;
+  label: string;
+  enabled: boolean;
+  baseUrl: string;
+  model: string;
+  models: string[];
+  protocol?: "ollama" | "openai";
+  hasApiKey: boolean;
+}
+
+export interface AiClientConfig {
+  defaultProvider: AiProviderId;
+  allowUserProviderToggle: boolean;
+  canConfigureAi: boolean;
+  providers: Record<AiProviderId, AiProviderClientConfig>;
+}
+
+export interface AiProviderAdminUpdate {
+  enabled?: boolean;
+  baseUrl?: string;
+  model?: string;
+  models?: string[];
+  protocol?: "ollama" | "openai";
+  apiKey?: string;
+  clearApiKey?: boolean;
+}
+
+export interface AiAdminConfigUpdate {
+  defaultProvider?: AiProviderId;
+  allowUserProviderToggle?: boolean;
+  providers?: Partial<Record<AiProviderId, AiProviderAdminUpdate>>;
+}
+
+export interface AiChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface AiToolCallRecord {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  result: unknown;
+  isError?: boolean;
+}
+
+export interface AiExportArtifact {
+  kind: "png" | "pdf" | "sissi" | "pigateway" | "sipsi";
+  filename?: string;
+  mimeType?: string;
+  byteLength?: number;
+  dataUrl?: string;
+  url?: string;
+  summary: string;
+  details?: Record<string, unknown>;
+}
+
+export interface AiChatResponse {
+  reply: string;
+  provider: AiProviderId;
+  model: string;
+  toolCalls: AiToolCallRecord[];
+  updatedProject?: DesignRecord;
+  exports?: AiExportArtifact[];
 }
 
 export interface DesignRecord {

@@ -1,5 +1,13 @@
-import type { FC, PointerEvent as ReactPointerEvent } from "react";
-import type { Graphics3DView, Graphics3DWorld, GraphicsAsset, Layer, PathNode, TextRun } from "../../types";
+import type { FC, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import type {
+  Graphics3DView,
+  Graphics3DWorld,
+  GraphicsAsset,
+  ImageCrop,
+  Layer,
+  PathNode,
+  TextRun,
+} from "../../types";
 import { getRootLayers } from "../../layer-tree";
 import { CanvasLayer } from "./CanvasLayer";
 import { SelectionOverlay as CanvasSelectionOverlay } from "./SelectionOverlay";
@@ -13,6 +21,13 @@ export interface CanvasLayerStackProps {
   views3d: Graphics3DView[];
   assets?: GraphicsAsset[];
   currentTime?: number;
+  zoom?: number;
+  brandColors?: readonly string[];
+  croppingLayerId?: string | null;
+  onStartImageCrop?: (id: string) => void;
+  onImageCropChange?: (id: string, crop: ImageCrop) => void;
+  onImageCropCommit?: (id: string, crop: ImageCrop) => void;
+  onLayerContextMenu?: (event: ReactMouseEvent, id: string) => void;
   onLayerPointerDown: (
     event: ReactPointerEvent,
     id: string,
@@ -33,6 +48,13 @@ export const CanvasLayerStack: FC<CanvasLayerStackProps> = ({
   views3d,
   assets = [],
   currentTime = 0,
+  zoom = 1,
+  brandColors,
+  croppingLayerId,
+  onStartImageCrop,
+  onImageCropChange,
+  onImageCropCommit,
+  onLayerContextMenu,
   onLayerPointerDown,
   onSelectLayer,
   onPathNodes,
@@ -54,6 +76,13 @@ export const CanvasLayerStack: FC<CanvasLayerStackProps> = ({
         videos={frame?.videos ?? []}
         assets={assets}
         currentTime={frame?.time ?? currentTime}
+        zoom={zoom}
+        brandColors={brandColors}
+        croppingLayerId={croppingLayerId}
+        onStartImageCrop={onStartImageCrop}
+        onImageCropChange={onImageCropChange}
+        onImageCropCommit={onImageCropCommit}
+        onLayerContextMenu={onLayerContextMenu}
         onSelectLayer={onSelectLayer}
         onPointerDown={(event, kind, handle) => onLayerPointerDown(event, layer.id, kind, handle)}
         onLayerPointerDown={onLayerPointerDown}

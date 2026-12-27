@@ -1,6 +1,7 @@
-import { useMemo, useState, type FC, type ReactNode } from "react";
+import { useMemo, useState, type FC, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { Composition, Layer } from "../types";
 import { getChildLayers, getRootLayers } from "../layer-tree";
+import { isPersonalInfoLayer } from "../pii";
 
 export const LayerList: FC<{
   layers: Layer[];
@@ -19,6 +20,7 @@ export const LayerList: FC<{
   onMove?: (id: string, targetId: string, position: "inside" | "before" | "after") => void;
   onDuplicate?: (id: string) => void;
   onDelete?: (id: string) => void;
+  onLayerContextMenu?: (event: ReactMouseEvent, id: string) => void;
 }> = ({
   layers,
   compositions = [],
@@ -36,6 +38,7 @@ export const LayerList: FC<{
   onMove,
   onDuplicate,
   onDelete,
+  onLayerContextMenu,
 }) => {
   const roots = useMemo(() => [...getRootLayers(layers)].reverse(), [layers]);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -126,7 +129,8 @@ export const LayerList: FC<{
             onDoubleClick={() => beginRename(layer)}
             onContextMenu={event => {
               event.preventDefault();
-              setMenu({ id: layer.id, x: event.clientX, y: event.clientY });
+              if (onLayerContextMenu) onLayerContextMenu(event, layer.id);
+              else setMenu({ id: layer.id, x: event.clientX, y: event.clientY });
             }}
             style={{
               minWidth: 0,
@@ -154,6 +158,15 @@ export const LayerList: FC<{
               <>
                 <span style={{ opacity: 0.7, marginRight: 6 }}>{layer.type}</span>
                 <span>{layer.name ?? layer.id}</span>
+                {isPersonalInfoLayer(layer) ? (
+                  <span
+                    className="ge-pii-badge"
+                    title={`Personal info (${layer.personalInfo?.category ?? "other"}) — redacted from AI`}
+                    style={{ marginLeft: 6 }}
+                  >
+                    PII
+                  </span>
+                ) : null}
               </>
             )}
           </button>

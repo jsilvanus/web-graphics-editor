@@ -148,12 +148,14 @@ export function TextLayerRenderer({
   layer,
   layers = [],
   editRequest = 0,
+  brandColors,
   onTextCommit,
   onTextRunsCommit,
 }: {
   layer: Layer;
   layers?: Layer[];
   editRequest?: number;
+  brandColors?: readonly string[];
   onTextCommit?: (text: string) => void;
   onTextRunsCommit?: (runs: TextRun[] | undefined) => void;
 }) {
@@ -170,8 +172,11 @@ export function TextLayerRenderer({
     : undefined;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(layer.text ?? "");
+  const [inlineColor, setInlineColor] = useState(() => String(styleValue(layer, "color", "#ffffff")));
+  const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const fitRef = useRef<HTMLDivElement>(null);
+  const savedRangeRef = useRef<Range | null>(null);
   const originalRef = useRef(layer.text ?? "");
   const cancelRef = useRef(false);
   const style: CSSProperties = {
@@ -247,11 +252,37 @@ export function TextLayerRenderer({
       else onTextRunsCommit?.(undefined);
     }
   };
+  const saveSelection = () => {
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount > 0 && editorRef.current?.contains(selection.anchorNode)) {
+      savedRangeRef.current = selection.getRangeAt(0).cloneRange();
+    }
+  };
+  const restoreSelection = () => {
+    const range = savedRangeRef.current;
+    const selection = window.getSelection();
+    if (range && selection) {
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+  };
   const format = (command: "bold" | "italic" | "underline" | "strikeThrough") => {
     editorRef.current?.focus();
+    restoreSelection();
     document.execCommand(command);
+    saveSelection();
     setDraft(editorRef.current?.textContent ?? draft);
   };
+  const formatColor = (color: string) => {
+    setInlineColor(color);
+    editorRef.current?.focus();
+    restoreSelection();
+    document.execCommand("styleWithCSS", false, "true");
+    document.execCommand("foreColor", false, color);
+    saveSelection();
+    setDraft(editorRef.current?.textContent ?? draft);
+  };
+  const quickColors = (brandColors?.length ? brandColors : ["#ffffff", "#111827", "#38bdf8", "#f59e0b", "#ef4444"]).slice(0, 6);
   const beginEdit = (event?: React.MouseEvent) => {
     event?.stopPropagation();
     originalRef.current = layer.text ?? "";
@@ -306,24 +337,40 @@ export function TextLayerRenderer({
         </div>
       );
     return (
-      <div style={{ position: "relative", width: "100%", height: "100%" }}>
+      <div ref={containerRef} style={{ position: "relative", width: "100%", height: "100%" }}>
         <div
+          className="ge-inline-text-toolbar"
+          role="toolbar"
+          aria-label="Inline text formatting"
           style={{
             position: "absolute",
-            top: 0,
+            bottom: "calc(100% + 8px / var(--ge-zoom, 1))",
             left: 0,
-            zIndex: 2,
+            transformOrigin: "bottom left",
+            transform: "scale(calc(1 / var(--ge-zoom, 1)))",
+            zIndex: 20,
             display: "flex",
-            gap: 3,
-            padding: 3,
-            background: "rgba(20,20,20,.9)",
-            borderRadius: 4,
+            alignItems: "center",
+            gap: 4,
+            padding: "4px 6px",
+            background: "rgba(15, 23, 42, 0.96)",
+            border: "1px solid #38bdf8",
+            borderRadius: 6,
+            boxShadow: "0 4px 16px rgba(0, 0, 0, .4)",
+            whiteSpace: "nowrap",
           }}
-          onPointerDown={event => event.preventDefault()}
+          onPointerDown={event => {
+            event.stopPropagation();
+            if (!(event.target instanceof HTMLInputElement)) {
+              event.preventDefault();
+            }
+          }}
         >
           <button
             type="button"
             title="Bold"
+            aria-label="Bold"
+            style={{ fontWeight: 700, padding: "2px 7px" }}
             onMouseDown={event => {
               event.preventDefault();
               format("bold");
@@ -334,6 +381,8 @@ export function TextLayerRenderer({
           <button
             type="button"
             title="Italic"
+            aria-label="Italic"
+            style={{ fontStyle: "italic", padding: "2px 7px" }}
             onMouseDown={event => {
               event.preventDefault();
               format("italic");
@@ -344,6 +393,8 @@ export function TextLayerRenderer({
           <button
             type="button"
             title="Underline"
+            aria-label="Underline"
+            style={{ textDecoration: "underline", padding: "2px 7px" }}
             onMouseDown={event => {
               event.preventDefault();
               format("underline");
@@ -354,6 +405,8 @@ export function TextLayerRenderer({
           <button
             type="button"
             title="Strikethrough"
+            aria-label="Strikethrough"
+            style={{ textDecoration: "line-through", padding: "2px 7px" }}
             onMouseDown={event => {
               event.preventDefault();
               format("strikeThrough");
@@ -361,10 +414,40 @@ export function TextLayerRenderer({
           >
             S
           </button>
+          <span aria-hidden="true" style={{ width: 1, height: 18, background: "rgba(255,255,255,.2)" }} />
+          {quickColors.map(color => (
+            <button
+              key={color}
+              type="button"
+              title={`Color ${color}`}
+              aria-label={`Set text color ${color}`}
+              style={{
+                width: 18,
+                height: 18,
+                padding: 0,
+                borderRadius: "50%",
+                background: color,
+                border: "1px solid rgba(255,255,255,.55)",
+              }}
+              onMouseDown={event => {
+                event.preventDefault();
+                formatColor(color);
+              }}
+            />
+          ))}
+          <input
+            type="color"
+            aria-label="Text run color"
+            title="Custom text color"
+            value={/^#[\da-f]{6}$/i.test(inlineColor) ? inlineColor : "#ffffff"}
+            onMouseDown={() => saveSelection()}
+            onChange={event => formatColor(event.currentTarget.value)}
+            style={{ width: 24, height: 22, padding: 1, borderRadius: 4, cursor: "pointer" }}
+          />
         </div>
         <div
           ref={editorRef}
-          style={{ ...style, display: "block", outline: "1px dashed currentColor", paddingTop: 28 }}
+          style={{ ...style, display: "block", outline: "1px dashed currentColor" }}
           contentEditable
           role="textbox"
           aria-label="Edit rich text"
@@ -372,8 +455,11 @@ export function TextLayerRenderer({
           suppressContentEditableWarning
           onPointerDown={event => event.stopPropagation()}
           onClick={event => event.stopPropagation()}
+          onMouseUp={saveSelection}
+          onKeyUp={saveSelection}
           onInput={event => setDraft(event.currentTarget.textContent ?? "")}
-          onBlur={() => {
+          onBlur={event => {
+            if (containerRef.current?.contains(event.relatedTarget as Node | null)) return;
             if (cancelRef.current) {
               cancelRef.current = false;
               return;

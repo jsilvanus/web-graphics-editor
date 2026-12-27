@@ -44,7 +44,46 @@ export type {
   DocumentPage,
   EventItem,
   EditorMode,
+  PersonalInfoCategory,
+  PersonalInfoMarker,
+  PhotoFramePreset,
+  ImageCrop,
 } from "./types";
+export {
+  REDACTED_PERSONAL_INFO,
+  isPersonalInfoLayer,
+  redactLayerForAi,
+  redactDocumentForAi,
+} from "./pii";
+export {
+  generateQrMatrix,
+  generateQrSvg,
+  generateQrDataUrl,
+  createQrLayer,
+} from "./qr";
+export type { QrErrorCorrectionLevel, QrSvgOptions } from "./qr";
+export {
+  PHOTO_FRAME_PRESETS,
+  photoFrameClipPath,
+  createPhotoFrameLayer,
+} from "./components/canvas/photoFrames";
+export type { PhotoFrameDefinition } from "./components/canvas/photoFrames";
+export {
+  ImageLayerRenderer,
+  imageLayerStyle,
+  recolorSvgDataUrl,
+  resolveImageClipPath,
+} from "./components/canvas/renderers/ImageLayerRenderer";
+export { CanvasContextMenu } from "./components/canvas/CanvasContextMenu";
+export type { CanvasContextMenuProps, CanvasContextMenuState } from "./components/canvas/CanvasContextMenu";
+export {
+  ImageCropOverlay,
+  DEFAULT_IMAGE_CROP,
+  normalizeImageCrop,
+} from "./components/canvas/ImageCropOverlay";
+export type { ImageCropOverlayProps } from "./components/canvas/ImageCropOverlay";
+export { TEXT_PAIRINGS, createTextPairingLayers } from "./components/studio/textPairings";
+export type { TextPairingId, TextPairingDefinition } from "./components/studio/textPairings";
 export {
   resolveComposition,
   resolveViewportComposition,

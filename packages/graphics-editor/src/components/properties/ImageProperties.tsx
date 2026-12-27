@@ -2,7 +2,10 @@ import { useRef, useState, type FC } from "react";
 import { isMediaLibraryAsset, type MediaLibraryStatus } from "../../media-library";
 import { uploadImageForLayer, type AssetUploadHost } from "../../asset-upload";
 import { removeImageBackground } from "../../background-removal";
-import type { GraphicsAsset, Layer } from "../../types";
+import { generateQrDataUrl } from "../../qr";
+import type { GraphicsAsset, Layer, PhotoFramePreset } from "../../types";
+import { PHOTO_FRAME_PRESETS, photoFrameClipPath } from "../canvas/photoFrames";
+import { BrandColorPicker } from "../studio/BrandColorPicker";
 
 export const ImageProperties: FC<{
   layer: Layer;
@@ -16,6 +19,8 @@ export const ImageProperties: FC<{
   backgroundRemovalUrl?: string;
   pickerOpen: boolean;
   mediaLibraryStatus?: MediaLibraryStatus;
+  brandColors?: readonly string[];
+  onStartCrop?: () => void;
 }> = ({
   layer,
   assets,
@@ -28,6 +33,8 @@ export const ImageProperties: FC<{
   backgroundRemovalUrl,
   pickerOpen,
   mediaLibraryStatus,
+  brandColors,
+  onStartCrop,
 }) => {
   const [uploading, setUploading] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -74,13 +81,69 @@ export const ImageProperties: FC<{
     }
   };
 
+  const applyQrUpdate = (nextText: string, nextFg?: string, nextBg?: string) => {
+    const foreground = nextFg ?? layer.svgTint ?? "#000000";
+    const background = nextBg ?? layer.qrBackground ?? "#ffffff";
+    try {
+      const src = generateQrDataUrl(nextText || " ", { foreground, background });
+      setError(null);
+      onLayer({ qrText: nextText, svgTint: foreground, qrBackground: background, src });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not generate QR code.");
+    }
+  };
+
+  const applySvgTint = (color: string | undefined) => {
+    if (layer.qrText !== undefined) {
+      applyQrUpdate(layer.qrText, color ?? "#000000", layer.qrBackground);
+      return;
+    }
+    onLayer({ svgTint: color });
+  };
+
   return (
     <>
+      {layer.qrText !== undefined ? (
+        <div className="ge-section">
+          <b>QR Code</b>
+          <label>
+            QR URL or text
+            <input
+              aria-label="QR code URL or text"
+              type="text"
+              value={layer.qrText}
+              placeholder="https://riihimaenseurakunta.fi"
+              onChange={event => applyQrUpdate(event.currentTarget.value)}
+            />
+          </label>
+          <label>
+            QR background
+            <input
+              aria-label="QR background color"
+              type="color"
+              value={/^#[\da-f]{6}$/i.test(layer.qrBackground ?? "") ? layer.qrBackground : "#ffffff"}
+              onChange={event => applyQrUpdate(layer.qrText ?? "", layer.svgTint, event.currentTarget.value)}
+            />
+          </label>
+        </div>
+      ) : null}
       <div className="ge-section">
         <b>Image</b>
         <button type="button" disabled={removing} onClick={onTogglePicker}>
           {layer.src ? "Change image" : "Choose image"}
         </button>
+        {onStartCrop && layer.src ? (
+          <div className="ge-property-buttons">
+            <button type="button" onClick={onStartCrop}>
+              Crop &amp; Pan on canvas
+            </button>
+            {layer.crop ? (
+              <button type="button" onClick={() => onLayer({ crop: undefined })}>
+                Reset crop
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         {onUploadAsset ? (
           <label>
             <span>Upload image</span>
@@ -124,10 +187,41 @@ export const ImageProperties: FC<{
           />
         </label>
         <label>
+          Photo Frame
+          <select
+            aria-label="Photo frame"
+            value={layer.photoFrame ?? "none"}
+            onChange={e => {
+              const preset = e.target.value as PhotoFramePreset;
+              const clipPath = photoFrameClipPath(preset);
+              onLayer({
+                photoFrame: preset === "none" ? undefined : preset,
+                style: {
+                  ...(layer.style ?? {}),
+                  "clip-path": clipPath,
+                  ...(preset !== "none" ? { "object-fit": "cover" } : {}),
+                },
+              });
+            }}
+          >
+            <option value="none">None</option>
+            {PHOTO_FRAME_PRESETS.map(frame => (
+              <option key={frame.id} value={frame.id}>
+                {frame.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
           Mask
           <select
             value={String(layer.style?.["clip-path"] ?? "none")}
-            onChange={e => onLayer({ style: { ...(layer.style ?? {}), "clip-path": e.target.value } })}
+            onChange={e =>
+              onLayer({
+                photoFrame: undefined,
+                style: { ...(layer.style ?? {}), "clip-path": e.target.value },
+              })
+            }
           >
             <option value="none">None</option>
             <option value="circle(50%)">Circle</option>
@@ -139,10 +233,47 @@ export const ImageProperties: FC<{
           Mask CSS
           <input
             value={String(layer.style?.["clip-path"] ?? "none")}
-            onChange={e => onLayer({ style: { ...(layer.style ?? {}), "clip-path": e.target.value } })}
+            onChange={e =>
+              onLayer({
+                photoFrame: undefined,
+                style: { ...(layer.style ?? {}), "clip-path": e.target.value },
+              })
+            }
             placeholder="polygon(...), inset(...), circle(...)"
           />
         </label>
+        <div className="ge-section" style={{ padding: "6px 0 0", borderBottom: 0 }}>
+          <b>SVG / Icon Recolor</b>
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <input
+              type="color"
+              aria-label="SVG tint color"
+              value={/^#[\da-f]{6}$/i.test(layer.svgTint ?? "") ? layer.svgTint : "#000000"}
+              onChange={event => applySvgTint(event.currentTarget.value)}
+              style={{ width: 42 }}
+            />
+            <input
+              type="text"
+              aria-label="SVG tint hex"
+              value={layer.svgTint ?? ""}
+              placeholder="None (original)"
+              onChange={event => applySvgTint(event.currentTarget.value.trim() || undefined)}
+            />
+            {layer.svgTint ? (
+              <button type="button" onClick={() => applySvgTint(undefined)}>
+                Clear
+              </button>
+            ) : null}
+          </div>
+          {brandColors?.length ? (
+            <BrandColorPicker
+              colors={brandColors}
+              value={layer.svgTint}
+              label="Brand icon colors"
+              onChange={color => applySvgTint(color)}
+            />
+          ) : null}
+        </div>
         <label>
           Brightness
           <input

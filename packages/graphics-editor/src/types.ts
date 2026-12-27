@@ -85,6 +85,29 @@ export interface ViewportOverride {
   opacity?: number;
   visible?: boolean;
 }
+export type PersonalInfoCategory = "name" | "face" | "contact" | "other";
+
+export interface PersonalInfoMarker {
+  marked: boolean;
+  category?: PersonalInfoCategory;
+  note?: string;
+}
+
+export type PhotoFramePreset = "none" | "circle" | "arch" | "rounded-card" | "hexagon";
+
+export interface ImageCrop {
+  /** Percentage inset from each edge (0..45). */
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+  /** Pan offset inside the frame in percent (-50..50). */
+  panX?: number;
+  panY?: number;
+  /** Zoom factor inside the frame (>= 1). */
+  zoom?: number;
+}
+
 export interface Layer {
   id: string;
   name?: string;
@@ -96,6 +119,7 @@ export interface Layer {
   width: number;
   height: number;
   rotation?: number;
+  zIndex?: number;
   /** Scale factors applied around the layer's centre (default 1). */
   scaleX?: number;
   scaleY?: number;
@@ -105,11 +129,23 @@ export interface Layer {
   opacity?: number;
   visible?: boolean;
   locked?: boolean;
+  /** Marks layers containing personal information (PII) so AI/MCP integrations redact content. */
+  personalInfo?: PersonalInfoMarker;
   text?: string;
   textRuns?: TextRun[];
   src?: string;
   /** References a project asset. Kept so hosts can resolve library originals during export. */
   assetId?: string;
+  /** Encoded text/URL for generated QR code layers. */
+  qrText?: string;
+  /** Background color for generated QR code layers. */
+  qrBackground?: string;
+  /** Tint/recolor hex or CSS color for SVG icons/symbols and QR codes. */
+  svgTint?: string;
+  /** Non-destructive on-canvas image crop and pan settings. */
+  crop?: ImageCrop;
+  /** Drop-in photo frame clipping mask preset. */
+  photoFrame?: PhotoFramePreset;
   path?: string;
   pathCommands?: PathCommand[];
   nodes?: PathNode[];

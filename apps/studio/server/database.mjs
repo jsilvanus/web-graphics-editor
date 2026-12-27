@@ -244,6 +244,12 @@ export class StudioDatabase {
         updated_at TIMESTAMPTZ NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_design_comments_design ON design_comments(design_id, created_at ASC);
+      CREATE TABLE IF NOT EXISTS ai_config (
+        id TEXT PRIMARY KEY,
+        config JSONB NOT NULL,
+        updated_by TEXT,
+        updated_at TIMESTAMPTZ NOT NULL
+      );
     `);
     const timestamp = now();
     await this.client.query(
@@ -941,6 +947,39 @@ export class StudioDatabase {
       currentId = byId.get(currentId)?.parentId;
     }
     return currentId === folderId;
+  }
+
+  async getAiConfig() {
+    await this.ready;
+    const result = await this.client.query("SELECT * FROM ai_config WHERE id = 'default'");
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      config: parseJson(row.config),
+      updatedBy: row.updated_by ?? null,
+      updatedAt: toIso(row.updated_at),
+    };
+  }
+
+  async setAiConfig(configObject, updatedBy = null) {
+    await this.ready;
+    const timestamp = now();
+    const result = await this.client.query(
+      `INSERT INTO ai_config (id, config, updated_by, updated_at)
+       VALUES ('default', $1, $2, $3)
+       ON CONFLICT (id) DO UPDATE SET
+         config = EXCLUDED.config,
+         updated_by = EXCLUDED.updated_by,
+         updated_at = EXCLUDED.updated_at
+       RETURNING *`,
+      [JSON.stringify(configObject), updatedBy, timestamp],
+    );
+    const row = result.rows[0];
+    return {
+      config: parseJson(row.config),
+      updatedBy: row.updated_by ?? null,
+      updatedAt: toIso(row.updated_at),
+    };
   }
 
   async close() {

@@ -21,7 +21,12 @@ import { PageStrip } from "./components/studio/PageStrip";
 import { PresentationViewer } from "./components/studio/PresentationViewer";
 import { TemplateLockBanner } from "./components/studio/TemplateLockBanner";
 import { ViewportSwitcher } from "./components/studio/ViewportSwitcher";
+import { TEXT_PAIRINGS, createTextPairingLayers, type TextPairingId } from "./components/studio/textPairings";
 import { CanvasLayerStack } from "./components/canvas/CanvasLayerStack";
+import { CanvasContextMenu, type CanvasContextMenuState } from "./components/canvas/CanvasContextMenu";
+import { PHOTO_FRAME_PRESETS, createPhotoFrameLayer } from "./components/canvas/photoFrames";
+import { isPersonalInfoLayer } from "./pii";
+import { createQrLayer, generateQrDataUrl } from "./qr";
 import { KEYFRAMES } from "./constants";
 import { EDITOR_STYLES } from "./styles";
 import { useCanvasInteraction } from "./hooks/useCanvasInteraction";
@@ -67,8 +72,11 @@ import type {
   GraphicsDocument,
   Graphics3DView,
   Graphics3DCamera,
+  ImageCrop,
   Layer,
   LayerType,
+  PersonalInfoCategory,
+  PhotoFramePreset,
   TextRun,
   Viewport,
 } from "./types";
@@ -370,6 +378,10 @@ export function GraphicsEditor({
     [aspectLock, setAspectLock] = useState(true),
     [assetPicker, setAssetPicker] = useState(false);
   const [styleClipboard, setStyleClipboard] = useState<Record<string, string | number> | null>(null);
+  const [contextMenu, setContextMenu] = useState<CanvasContextMenuState | null>(null);
+  const [croppingLayerId, setCroppingLayerId] = useState<string | null>(null);
+  const cropBeforeDocRef = useRef<GraphicsDocument | null>(null);
+  const [qrInputUrl, setQrInputUrl] = useState("https://riihimaenseurakunta.fi");
   const artboardRef = useRef<HTMLDivElement>(null);
   const marqueeRef = useRef<{
     x: number;
@@ -845,15 +857,48 @@ export function GraphicsEditor({
       const detail = await mediaLibrary.getAsset(asset.id);
       const graphicsAsset = mediaLibrary.toGraphicsAsset(detail);
       if (!graphicsAsset.url) throw new Error(`The library asset "${asset.title}" has no download URL.`);
-      const id = `image-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      let insertedId = `image-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       setDocument(current => {
+        // If dropped directly onto an empty Photo Frame layer, fill that frame cleanly.
+        const targetFrame = position
+          ? [...current.layers]
+              .reverse()
+              .find(
+                candidate =>
+                  candidate.type === "image" &&
+                  !candidate.src &&
+                  !candidate.locked &&
+                  position.x >= candidate.x &&
+                  position.x <= candidate.x + candidate.width &&
+                  position.y >= candidate.y &&
+                  position.y <= candidate.y + candidate.height,
+              )
+          : undefined;
+        if (targetFrame) {
+          insertedId = targetFrame.id;
+          return {
+            ...current,
+            assets: [...(current.assets ?? []).filter(item => item.id !== graphicsAsset.id), graphicsAsset],
+            layers: current.layers.map(item =>
+              item.id === targetFrame.id
+                ? {
+                    ...item,
+                    src: graphicsAsset.url,
+                    assetId: graphicsAsset.id,
+                    style: { ...(item.style ?? {}), "object-fit": "cover" },
+                  }
+                : item,
+            ),
+          };
+        }
+
         const width = Math.min(480, Math.max(160, current.width * 0.3));
         const ratio =
           detail.width && detail.height ? Math.min(4, Math.max(0.25, detail.width / detail.height)) : 1;
         const layerWidth = ratio >= 1 ? width : width * ratio;
         const layerHeight = ratio >= 1 ? width / ratio : width;
         const layer = {
-          id,
+          id: insertedId,
           type: "image" as const,
           x: Math.round((position?.x ?? current.width / 2) - layerWidth / 2),
           y: Math.round((position?.y ?? current.height / 2) - layerHeight / 2),
@@ -870,13 +915,13 @@ export function GraphicsEditor({
           compositions: activeCompositionId
             ? (current.compositions ?? []).map(composition =>
                 composition.id === activeCompositionId
-                  ? { ...composition, layerIds: [...composition.layerIds, id] }
+                  ? { ...composition, layerIds: [...composition.layerIds, insertedId] }
                   : composition,
               )
             : current.compositions,
         };
       }, true);
-      select(id);
+      select(insertedId);
     },
     [activeCompositionId, mediaLibrary, select, setDocument],
   );
@@ -984,8 +1029,133 @@ export function GraphicsEditor({
     },
     [updateLayer],
   );
+  const addPhotoFrame = useCallback(
+    (preset: Exclude<PhotoFramePreset, "none">) => {
+      const current = getDocument();
+      const layer = createPhotoFrameLayer(preset, { width: current.width, height: current.height });
+      upsertLayer(layer);
+    },
+    [getDocument, upsertLayer],
+  );
+  const addQrCode = useCallback(
+    (text: string) => {
+      const trimmed = text.trim() || "https://riihimaenseurakunta.fi";
+      const current = getDocument();
+      const size = Math.round(Math.min(320, Math.max(180, Math.min(current.width, current.height) * 0.25)));
+      const layer = createQrLayer(trimmed, {
+        x: Math.round((current.width - size) / 2),
+        y: Math.round((current.height - size) / 2),
+        width: size,
+        height: size,
+        foreground: brandKit?.primaryColors[0] ?? "#000000",
+        background: "#ffffff",
+      });
+      upsertLayer(layer);
+    },
+    [brandKit, getDocument, upsertLayer],
+  );
+  const addTextPairing = useCallback(
+    (pairingId: TextPairingId) => {
+      const current = getDocument();
+      const layersToAdd = createTextPairingLayers(
+        pairingId,
+        { width: current.width, height: current.height },
+        brandKit,
+      );
+      if (!layersToAdd.length) return;
+      setDocument(
+        doc => ({
+          ...doc,
+          layers: [...doc.layers, ...layersToAdd],
+          compositions: activeCompositionId
+            ? (doc.compositions ?? []).map(composition =>
+                composition.id === activeCompositionId
+                  ? {
+                      ...composition,
+                      layerIds: [...composition.layerIds, ...layersToAdd.map(item => item.id)],
+                    }
+                  : composition,
+              )
+            : doc.compositions,
+        }),
+        true,
+      );
+      layersToAdd.forEach((item, index) => select(item.id, index > 0));
+    },
+    [activeCompositionId, brandKit, getDocument, select, setDocument],
+  );
+  const startImageCrop = useCallback(
+    (id: string) => {
+      const target = getDocument().layers.find(item => item.id === id);
+      if (!target || target.type !== "image" || !target.src || !canTransformLayer(target, mode)) return;
+      cropBeforeDocRef.current = getDocument();
+      setCroppingLayerId(id);
+      select(id);
+    },
+    [getDocument, mode, select],
+  );
+  const handleImageCropChange = useCallback(
+    (id: string, crop: ImageCrop) => {
+      transientDocumentChange({
+        ...getDocument(),
+        layers: getDocument().layers.map(layer => (layer.id === id ? { ...layer, crop } : layer)),
+      });
+    },
+    [getDocument, transientDocumentChange],
+  );
+  const commitImageCrop = useCallback(
+    (id: string, crop?: ImageCrop) => {
+      if (crop) {
+        const latest = getDocument();
+        const nextDoc = {
+          ...latest,
+          layers: latest.layers.map(layer => (layer.id === id ? { ...layer, crop } : layer)),
+        };
+        transientDocumentChange(nextDoc);
+      }
+      if (cropBeforeDocRef.current) {
+        commitFrom(cropBeforeDocRef.current);
+        cropBeforeDocRef.current = null;
+      }
+      setCroppingLayerId(null);
+    },
+    [commitFrom, getDocument, transientDocumentChange],
+  );
+  const toggleLayerPersonalInfo = useCallback(
+    (id: string) => {
+      const target = getDocument().layers.find(item => item.id === id);
+      if (!target) return;
+      const marked = isPersonalInfoLayer(target);
+      const defaultCategory: PersonalInfoCategory = target.type === "image" ? "face" : "name";
+      updateLayer(id, {
+        personalInfo: marked
+          ? undefined
+          : {
+              marked: true,
+              category: target.personalInfo?.category ?? defaultCategory,
+              note: target.personalInfo?.note,
+            },
+      });
+    },
+    [getDocument, updateLayer],
+  );
+  const openLayerContextMenu = useCallback(
+    (event: React.MouseEvent, layerId: string) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!selectedIds.has(layerId)) {
+        select(layerId);
+      }
+      setContextMenu({ layerId, x: event.clientX, y: event.clientY });
+    },
+    [select, selectedIds],
+  );
   const onCanvasPointerDown = useCallback(
     (event: React.PointerEvent) => {
+      if (contextMenu) setContextMenu(null);
+      if (croppingLayerId) {
+        commitImageCrop(croppingLayerId);
+      }
       if (drawing.activeTool === "select") {
         if (event.target !== event.currentTarget) return;
         const point = canvasPoint(event);
@@ -1003,7 +1173,7 @@ export function GraphicsEditor({
       }
       drawing.onPointerDown(event, artboardRef);
     },
-    [drawing, canvasPoint],
+    [commitImageCrop, contextMenu, croppingLayerId, drawing, canvasPoint],
   );
   const onCanvasPointerMove = useCallback(
     (event: React.PointerEvent) => {
@@ -1062,6 +1232,11 @@ export function GraphicsEditor({
   }, [drawing, interaction, transaction, document, select, clear]);
   const onLayerPointerDown = useCallback(
     (event: React.PointerEvent, id: string, kind: "move" | "resize" | "rotate", handle?: string) => {
+      if (contextMenu) setContextMenu(null);
+      if (croppingLayerId && croppingLayerId !== id) {
+        commitImageCrop(croppingLayerId);
+      }
+      if (croppingLayerId === id) return;
       if (drawing.activeTool !== "select") return;
       if (kind === "move") select(id, event.shiftKey);
       const targetLayer = document.layers.find(item => item.id === id);
@@ -1069,7 +1244,7 @@ export function GraphicsEditor({
       transaction.begin();
       interaction.pointerDown(event, id, kind, handle);
     },
-    [drawing.activeTool, mode, select, transaction, document, interaction],
+    [commitImageCrop, contextMenu, croppingLayerId, drawing.activeTool, mode, select, transaction, document, interaction],
   );
   const total = timelineDuration(timeline);
   const compositorFrame = activeCompositionId
@@ -1172,6 +1347,7 @@ export function GraphicsEditor({
         onUndo={undo}
         onRedo={redo}
         onAdd={type => (activeCompositionId ? addElementLayer(type) : commands.addLayer(type))}
+        onAddTextPairing={addTextPairing}
         onAdd3DView={add3DView}
         show3DControls={showMotionControls}
         onDuplicate={() => {
@@ -1295,6 +1471,19 @@ export function GraphicsEditor({
                           if (selectedLayer.type === "text") changeStyle(selectedLayer.id, "color", color);
                           else if (selectedLayer.type === "rectangle" || selectedLayer.type === "ellipse")
                             changeStyle(selectedLayer.id, "background", color);
+                          else if (selectedLayer.type === "image") {
+                            if (selectedLayer.qrText !== undefined) {
+                              changeLayer(selectedLayer.id, {
+                                svgTint: color,
+                                src: generateQrDataUrl(selectedLayer.qrText || " ", {
+                                  foreground: color,
+                                  background: selectedLayer.qrBackground ?? "#ffffff",
+                                }),
+                              });
+                            } else {
+                              changeLayer(selectedLayer.id, { svgTint: color });
+                            }
+                          }
                         }
                       : undefined
                   }
@@ -1337,26 +1526,83 @@ export function GraphicsEditor({
                 <div className="ge-section">Connect a media library to browse photos and upload assets.</div>
               ) : null}
               {leftRailTab === "elements" ? (
-                <section className="ge-section" aria-labelledby="elements-title">
-                  <h2 id="elements-title">Elements</h2>
-                  <div className="ge-property-buttons">
-                    <button type="button" onClick={() => addElementLayer("text")}>
-                      Text
+                <div style={{ display: "grid", gap: 4 }}>
+                  <section className="ge-section" aria-labelledby="elements-title">
+                    <h2 id="elements-title" style={{ margin: 0, fontSize: 13 }}>
+                      Elements
+                    </h2>
+                    <div className="ge-property-buttons">
+                      <button type="button" onClick={() => addElementLayer("text")}>
+                        Text
+                      </button>
+                      <button type="button" onClick={() => addElementLayer("rectangle")}>
+                        Rectangle
+                      </button>
+                      <button type="button" onClick={() => addElementLayer("ellipse")}>
+                        Ellipse
+                      </button>
+                      <button type="button" onClick={() => addElementLayer("line")}>
+                        Line
+                      </button>
+                      <button type="button" onClick={() => addElementLayer("path")}>
+                        Path
+                      </button>
+                    </div>
+                  </section>
+                  <section className="ge-section" aria-labelledby="photo-frames-title">
+                    <b id="photo-frames-title">Photo Frames</b>
+                    <div className="ge-frame-grid">
+                      {PHOTO_FRAME_PRESETS.map(frame => (
+                        <button
+                          key={frame.id}
+                          type="button"
+                          className="ge-frame-card"
+                          onClick={() => addPhotoFrame(frame.id)}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="ge-frame-swatch"
+                            style={{ clipPath: frame.clipPath }}
+                          />
+                          <span>{frame.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                  <section className="ge-section" aria-labelledby="qr-code-title">
+                    <b id="qr-code-title">QR Code</b>
+                    <label>
+                      URL or text
+                      <input
+                        aria-label="New QR code URL"
+                        type="text"
+                        value={qrInputUrl}
+                        placeholder="https://riihimaenseurakunta.fi"
+                        onChange={event => setQrInputUrl(event.currentTarget.value)}
+                      />
+                    </label>
+                    <button type="button" onClick={() => addQrCode(qrInputUrl)}>
+                      Insert QR Code
                     </button>
-                    <button type="button" onClick={() => addElementLayer("rectangle")}>
-                      Rectangle
-                    </button>
-                    <button type="button" onClick={() => addElementLayer("ellipse")}>
-                      Ellipse
-                    </button>
-                    <button type="button" onClick={() => addElementLayer("line")}>
-                      Line
-                    </button>
-                    <button type="button" onClick={() => addElementLayer("path")}>
-                      Path
-                    </button>
-                  </div>
-                </section>
+                  </section>
+                  <section className="ge-section" aria-labelledby="text-pairings-title">
+                    <b id="text-pairings-title">Text Pairings</b>
+                    <div style={{ display: "grid", gap: 6 }}>
+                      {TEXT_PAIRINGS.map(pairing => (
+                        <button
+                          key={pairing.id}
+                          type="button"
+                          className="ge-pairing-card"
+                          onClick={() => addTextPairing(pairing.id)}
+                        >
+                          <strong style={{ fontSize: 12 }}>{pairing.label}</strong>
+                          <span style={{ fontSize: 11, opacity: 0.78 }}>{pairing.previewPrimary}</span>
+                          <span style={{ fontSize: 10, opacity: 0.58 }}>{pairing.previewSecondary}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                </div>
               ) : null}
               {leftRailTab === "events" ? (
                 <EventsPanel
@@ -1481,6 +1727,12 @@ export function GraphicsEditor({
               onLayerPointerDown={onLayerPointerDown}
               onTextCommit={commitText}
               onTextRunsCommit={commitTextRuns}
+              brandColors={brandKit?.primaryColors}
+              croppingLayerId={croppingLayerId}
+              onStartImageCrop={startImageCrop}
+              onImageCropChange={handleImageCropChange}
+              onImageCropCommit={commitImageCrop}
+              onLayerContextMenu={openLayerContextMenu}
               drawing={drawing.drawing}
               onDrawingDoubleClick={drawing.finishDrawing}
               onPathNodes={(id, nodes) => updateLayer(id, { nodes, path: undefined })}
@@ -1597,6 +1849,7 @@ export function GraphicsEditor({
                 true,
               );
             }}
+            onLayerContextMenu={openLayerContextMenu}
           />
           {selectedLayer?.type === "composition" ? (
             <CompositionProperties
@@ -1748,6 +2001,7 @@ export function GraphicsEditor({
               brandColors={brandKit?.primaryColors}
               brandFonts={brandKit?.fonts.filter(font => !unavailableBrandFonts.has(font.family))}
               showMotionControls={showMotionControls}
+              onStartCrop={startImageCrop}
               onOffset={(_id, distance) => commands.applyOffset(distance)}
             />
           ) : (
@@ -1916,6 +2170,81 @@ export function GraphicsEditor({
           )}
         />
       ) : null}
+      <CanvasContextMenu
+        menu={contextMenu}
+        locked={Boolean(
+          contextMenu && document.layers.find(item => item.id === contextMenu.layerId)?.locked,
+        )}
+        canToggleLock={mode !== "template-fill"}
+        personalInfoMarked={Boolean(
+          contextMenu && isPersonalInfoLayer(document.layers.find(item => item.id === contextMenu.layerId)),
+        )}
+        canPasteStyle={Boolean(styleClipboard) && selectedIds.size > 0}
+        canGroup={selectedIds.size >= 2}
+        canUngroup={Boolean(
+          contextMenu &&
+            document.layers.some(layer => layer.id === contextMenu.layerId && layer.type === "group"),
+        )}
+        canDelete={Boolean(
+          contextMenu &&
+            [...selectedIds].some(id => {
+              const target = document.layers.find(item => item.id === id);
+              return target ? canDeleteLayer(target, mode) : false;
+            }),
+        )}
+        onClose={() => setContextMenu(null)}
+        onDuplicate={() => {
+          const ids = selectedIds.size ? selectedIds : contextMenu ? new Set([contextMenu.layerId]) : new Set<string>();
+          const copies = duplicateLayers(ids);
+          if (copies[0]) select(copies[0]);
+        }}
+        onCopyStyle={copyStyle}
+        onPasteStyle={pasteStyle}
+        onToggleLock={() => {
+          if (!contextMenu || mode === "template-fill") return;
+          const targetId = contextMenu.layerId;
+          setDocument(
+            d => ({
+              ...d,
+              layers: d.layers.map(layer =>
+                layer.id === targetId ? { ...layer, locked: !layer.locked } : layer,
+              ),
+            }),
+            true,
+          );
+        }}
+        onTogglePersonalInfo={() => {
+          if (contextMenu) toggleLayerPersonalInfo(contextMenu.layerId);
+        }}
+        onBringForward={() => {
+          const ids = selectedIds.size ? [...selectedIds] : contextMenu ? [contextMenu.layerId] : [];
+          ids.forEach(commands.bringForward);
+        }}
+        onSendBackward={() => {
+          const ids = selectedIds.size ? [...selectedIds] : contextMenu ? [contextMenu.layerId] : [];
+          ids.forEach(commands.sendBackward);
+        }}
+        onBringToFront={() => {
+          const ids = selectedIds.size ? [...selectedIds] : contextMenu ? [contextMenu.layerId] : [];
+          ids.forEach(commands.bringToFront);
+        }}
+        onSendToBack={() => {
+          const ids = selectedIds.size ? [...selectedIds] : contextMenu ? [contextMenu.layerId] : [];
+          ids.forEach(commands.sendToBack);
+        }}
+        onGroup={() => {
+          const id = groupActiveLayers();
+          if (id) select(id);
+        }}
+        onUngroup={() => {
+          if (contextMenu) ungroupActiveLayer(contextMenu.layerId);
+        }}
+        onDelete={() => {
+          const ids = selectedIds.size ? selectedIds : contextMenu ? new Set([contextMenu.layerId]) : new Set<string>();
+          removeLayers(ids);
+          clear();
+        }}
+      />
     </div>
   );
 }

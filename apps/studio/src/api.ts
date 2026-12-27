@@ -1,4 +1,9 @@
 import type {
+  AiAdminConfigUpdate,
+  AiChatMessage,
+  AiChatResponse,
+  AiClientConfig,
+  AiProviderId,
   CollaboratorPresence,
   DesignComment,
   DesignRecord,
@@ -200,5 +205,21 @@ export const studioApi = {
       `/api/projects/${encodeURIComponent(projectId)}/comments/${encodeURIComponent(commentId)}`,
       { method: "DELETE" },
     ),
+  aiConfig: () => request<AiClientConfig>("/api/ai/config"),
+  updateAdminAiConfig: (update: AiAdminConfigUpdate) =>
+    request<AiClientConfig>("/api/admin/ai/config", {
+      method: "PUT",
+      body: JSON.stringify(update),
+    }),
+  aiChat: (input: {
+    projectId?: string;
+    messages: AiChatMessage[];
+    provider?: AiProviderId;
+    model?: string;
+  }) =>
+    request<AiChatResponse>("/api/ai/chat", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
   logout: () => request<{ redirectTo: string }>("/auth/logout", { method: "POST" }),
 };

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { GraphicsEditor, createMediaLibraryClient, listSissiScreens } from "@jsilvanus/graphics-editor";
 import type { GraphicsDocument, MediaLibrary, SissiScreen } from "@jsilvanus/graphics-editor";
 import { ApiError, studioApi } from "./api";
+import { AiChatPanel } from "./AiChatPanel";
 import {
   CommentsDrawer,
   ConflictBanner,
@@ -30,7 +31,7 @@ import {
 type SaveState = "saved" | "saving" | "unsaved" | "conflict" | "error";
 
 type EditorModal = "social" | "projector" | "sissi" | "print" | "sipsi" | "share" | "template";
-type EditorDrawer = "versions" | "comments";
+type EditorDrawer = "versions" | "comments" | "ai";
 
 interface ConflictState {
   latest: DesignRecord;
@@ -1009,6 +1010,13 @@ export function EditorScreen({
         >
           Comments{openCommentCount > 0 ? ` (${openCommentCount})` : ""}
         </button>
+        <button
+          type="button"
+          className={`tool ${drawer === "ai" ? "active" : ""}`}
+          onClick={() => setDrawer(current => (current === "ai" ? undefined : "ai"))}
+        >
+          AI Assistant
+        </button>
         <button type="button" className="tool" onClick={() => setModal("share")}>
           Share
         </button>
@@ -1066,6 +1074,9 @@ export function EditorScreen({
             </button>
             <button onClick={() => setDrawer("comments")} type="button">
               Comments{openCommentCount > 0 ? ` (${openCommentCount})` : ""}
+            </button>
+            <button onClick={() => setDrawer(current => (current === "ai" ? undefined : "ai"))} type="button">
+              AI Assistant
             </button>
             <button onClick={() => setModal("share")} type="button">
               Share
@@ -1179,6 +1190,19 @@ export function EditorScreen({
           onClose={() => setDrawer(undefined)}
           onRefresh={refreshComments}
           projectId={projectId}
+        />
+      )}
+      {drawer === "ai" && (
+        <AiChatPanel
+          canEdit={canEdit}
+          onClose={() => setDrawer(undefined)}
+          onProjectUpdated={updatedProject => {
+            if (updatedProject.id === projectId) {
+              applyServerProject(updatedProject, "Synced changes from AI Assistant");
+            }
+          }}
+          projectId={projectId}
+          projectName={project?.name}
         />
       )}
       {project && modal === "share" && (

@@ -1,7 +1,8 @@
 import type { FC } from "react";
 import type { AssetUploadHost } from "../../asset-upload";
 import type { MediaLibraryBrandFont, MediaLibraryStatus } from "../../media-library";
-import type { GraphicsAsset, Layer } from "../../types";
+import { isPersonalInfoLayer } from "../../pii";
+import type { GraphicsAsset, Layer, PersonalInfoCategory } from "../../types";
 import { AnimationProperties } from "./AnimationProperties";
 import { VideoProperties } from "./VideoProperties";
 import { ImageProperties } from "./ImageProperties";
@@ -30,6 +31,7 @@ export const LayerProperties: FC<{
   brandColors?: readonly string[];
   brandFonts?: readonly MediaLibraryBrandFont[];
   showMotionControls?: boolean;
+  onStartCrop?: (id: string) => void;
 }> = ({
   layer,
   assets,
@@ -50,9 +52,12 @@ export const LayerProperties: FC<{
   brandColors,
   brandFonts,
   showMotionControls = true,
+  onStartCrop,
 }) => {
   const patch = (value: Partial<Layer>) => onLayer(layer.id, value);
   const style = (key: string, value: string) => onStyle(layer.id, key, value);
+  const piiMarked = isPersonalInfoLayer(layer);
+  const defaultPiiCategory: PersonalInfoCategory = layer.type === "image" ? "face" : "name";
   return (
     <>
       <div className="ge-section">
@@ -60,6 +65,79 @@ export const LayerProperties: FC<{
         <label>
           Type<span>{layer.type}</span>
         </label>
+      </div>
+      <div className="ge-section" aria-label="Personal information">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+          <b>Privacy / Personal Info</b>
+          {piiMarked ? (
+            <span className="ge-pii-badge" title="Content redacted from AI/MCP">
+              PII · {layer.personalInfo?.category ?? defaultPiiCategory}
+            </span>
+          ) : null}
+        </div>
+        <label>
+          <input
+            type="checkbox"
+            aria-label="Contains personal info"
+            checked={piiMarked}
+            onChange={event => {
+              const checked = event.currentTarget.checked;
+              patch({
+                personalInfo: checked
+                  ? {
+                      marked: true,
+                      category: layer.personalInfo?.category ?? defaultPiiCategory,
+                      note: layer.personalInfo?.note,
+                    }
+                  : undefined,
+              });
+            }}
+          />
+          <span>Mark as Personal Info (hide from AI)</span>
+        </label>
+        {piiMarked ? (
+          <>
+            <label>
+              Category
+              <select
+                aria-label="Personal info category"
+                value={layer.personalInfo?.category ?? defaultPiiCategory}
+                onChange={event =>
+                  patch({
+                    personalInfo: {
+                      marked: true,
+                      category: event.currentTarget.value as PersonalInfoCategory,
+                      note: layer.personalInfo?.note,
+                    },
+                  })
+                }
+              >
+                <option value="name">Name</option>
+                <option value="face">Face / Photo</option>
+                <option value="contact">Contact details</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <label>
+              Note
+              <input
+                aria-label="Personal info note"
+                type="text"
+                value={layer.personalInfo?.note ?? ""}
+                placeholder="Optional note (e.g. consent ref)"
+                onChange={event =>
+                  patch({
+                    personalInfo: {
+                      marked: true,
+                      category: layer.personalInfo?.category ?? defaultPiiCategory,
+                      note: event.currentTarget.value || undefined,
+                    },
+                  })
+                }
+              />
+            </label>
+          </>
+        ) : null}
       </div>
       <TransformProperties
         layer={layer}
@@ -136,6 +214,8 @@ export const LayerProperties: FC<{
           backgroundRemovalUrl={backgroundRemovalUrl}
           pickerOpen={assetPicker}
           mediaLibraryStatus={mediaLibraryStatus}
+          brandColors={brandColors}
+          onStartCrop={onStartCrop ? () => onStartCrop(layer.id) : undefined}
         />
       )}
       {layer.type === "event-list" && (

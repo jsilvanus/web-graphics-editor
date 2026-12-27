@@ -2,6 +2,7 @@ import type { FC } from "react";
 import type { AlignMode, AlignReference, DistributeMode } from "../alignment";
 import type { LayerType } from "../types";
 import { setReferenceFromSelection, clearReference } from "../referenceStore";
+import { TEXT_PAIRINGS, type TextPairingId } from "./studio/textPairings";
 export const GraphicsEditorToolbar: FC<{
   grid: boolean;
   safe: boolean;
@@ -10,6 +11,7 @@ export const GraphicsEditorToolbar: FC<{
   onUndo: () => void;
   onRedo: () => void;
   onAdd: (type: LayerType) => void;
+  onAddTextPairing?: (pairingId: TextPairingId) => void;
   onAdd3DView: () => void;
   show3DControls?: boolean;
   onDuplicate: () => void;
@@ -195,6 +197,24 @@ export const GraphicsEditorToolbar: FC<{
     <button onClick={clearReference}>Clear reference</button>
     <span className="ge-spacer" />
     <button onClick={() => p.onAdd("text")}>＋ Text</button>
+    {p.onAddTextPairing ? (
+      <select
+        aria-label="Add text pairing"
+        value=""
+        onChange={event => {
+          const val = event.currentTarget.value as TextPairingId | "";
+          if (val) p.onAddTextPairing?.(val);
+        }}
+        style={{ width: "auto", padding: "4px 6px" }}
+      >
+        <option value="">＋ Text pairing…</option>
+        {TEXT_PAIRINGS.map(pairing => (
+          <option key={pairing.id} value={pairing.id}>
+            {pairing.label}
+          </option>
+        ))}
+      </select>
+    ) : null}
     <button onClick={() => p.onAdd("rectangle")}>＋ Rectangle</button>
     <button onClick={() => p.onAdd("ellipse")}>＋ Ellipse</button>
     <button onClick={() => p.onAdd("image")}>＋ Image</button>

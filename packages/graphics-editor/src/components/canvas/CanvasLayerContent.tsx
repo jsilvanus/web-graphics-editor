@@ -1,10 +1,11 @@
-import { useContext, type ReactNode } from "react";
+import { useContext, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { FillInPreviewContext, previewLayer } from "../../fill-in-preview";
 import type {
   EvaluatedVideo,
   Graphics3DView,
   Graphics3DWorld,
   GraphicsAsset,
+  ImageCrop,
   Layer,
   PathNode,
   TextRun,
@@ -43,6 +44,14 @@ export interface CanvasLayerContentProps {
   videos?: EvaluatedVideo[];
   assets?: GraphicsAsset[];
   currentTime?: number;
+  zoom?: number;
+  brandColors?: readonly string[];
+  cropping?: boolean;
+  croppingLayerId?: string | null;
+  onStartImageCrop?: (id: string) => void;
+  onImageCropChange?: (id: string, crop: ImageCrop) => void;
+  onImageCropCommit?: (id: string, crop: ImageCrop) => void;
+  onLayerContextMenu?: (event: ReactMouseEvent, id: string) => void;
   /** Changes when the host asks a text layer to start editing (double-click on its frame). */
   editRequest?: number;
 }
@@ -65,6 +74,14 @@ export function CanvasLayerContent({
   videos = [],
   assets = [],
   currentTime = 0,
+  zoom = 1,
+  brandColors,
+  cropping = false,
+  croppingLayerId,
+  onStartImageCrop,
+  onImageCropChange,
+  onImageCropCommit,
+  onLayerContextMenu,
   editRequest = 0,
 }: CanvasLayerContentProps): ReactNode {
   const fillInPreview = useContext(FillInPreviewContext);
@@ -76,6 +93,13 @@ export function CanvasLayerContent({
         worlds3d={worlds3d}
         views3d={views3d}
         currentTime={currentTime}
+        zoom={zoom}
+        brandColors={brandColors}
+        croppingLayerId={croppingLayerId}
+        onStartImageCrop={onStartImageCrop}
+        onImageCropChange={onImageCropChange}
+        onImageCropCommit={onImageCropCommit}
+        onLayerContextMenu={onLayerContextMenu}
         onLayerPointerDown={onLayerPointerDown ?? (() => undefined)}
         onSelectLayer={onSelectLayer}
         onPathNodes={onNodes ? (id, nodes) => onNodes(nodes) : undefined}
@@ -97,6 +121,13 @@ export function CanvasLayerContent({
         worlds3d={worlds3d}
         views3d={views3d}
         currentTime={currentTime}
+        zoom={zoom}
+        brandColors={brandColors}
+        croppingLayerId={croppingLayerId}
+        onStartImageCrop={onStartImageCrop}
+        onImageCropChange={onImageCropChange}
+        onImageCropCommit={onImageCropCommit}
+        onLayerContextMenu={onLayerContextMenu}
         onLayerPointerDown={onLayerPointerDown ?? (() => undefined)}
         onSelectLayer={onSelectLayer}
         onPathNodes={onNodes ? (id, nodes) => onNodes(nodes) : undefined}
@@ -117,6 +148,7 @@ export function CanvasLayerContent({
         multiSelected={multiSelected}
         onPointerDown={onPointerDown}
         onNodes={onNodes}
+        onContextMenu={onLayerContextMenu ? event => onLayerContextMenu(event, layer.id) : undefined}
       />
     );
   if (layer.type === "text") {
@@ -128,12 +160,13 @@ export function CanvasLayerContent({
         layer={shown}
         layers={layers}
         editRequest={editRequest}
+        brandColors={brandColors}
         onTextCommit={previewing ? undefined : text => onTextCommit?.(layer.id, text)}
         onTextRunsCommit={previewing ? undefined : runs => onTextRunsCommit?.(layer.id, runs)}
       />
     );
   }
-  if (layer.type === "image") return <ImageLayerRenderer layer={layer} />;
+  if (layer.type === "image") return <ImageLayerRenderer layer={layer} cropping={cropping} />;
   if (layer.type === "rectangle" || layer.type === "ellipse") return <ShapeLayerRenderer layer={layer} />;
   if (layer.type === "event-list") return <EventListRenderer layer={layer} />;
   return null;
