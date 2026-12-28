@@ -1,4 +1,4 @@
-import { MissingFontError, blockNetwork, fitTextLayers } from "./render.mjs";
+import { MissingFontError, blockNetwork, fitTextLayers, renderThreeDViews } from "./render.mjs";
 
 const MM_PER_INCH = 25.4;
 
@@ -50,7 +50,7 @@ export async function renderPdf(browser, html, { size, timeoutMs = 15000, famili
   const context = await browser.newContext({
     viewport: { width: 1600, height: 1000 },
     deviceScaleFactor: 1,
-    javaScriptEnabled: false,
+    javaScriptEnabled: true,
   });
   try {
     await blockNetwork(context);
@@ -58,6 +58,7 @@ export async function renderPdf(browser, html, { size, timeoutMs = 15000, famili
     page.setDefaultTimeout(timeoutMs);
     await page.setContent(html, { waitUntil: "load", timeout: timeoutMs });
     await page.evaluate(() => document.fonts.ready);
+    await renderThreeDViews(page, timeoutMs);
     const missing = await findMissingFonts(page, families);
     if (missing.length) throw new MissingFontError(missing);
     await fitTextLayers(page);

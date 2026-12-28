@@ -592,7 +592,7 @@ function eventListHtml(layer) {
   return `<div class="layer event-list" data-id="${escapeHtml(layer.id)}"${linked}${overflow} lang="fi" data-column-count="${columns}" role="list" style="${declarations.join(";")}"><div class="event-list-items">${eventListItemsHtml(layer)}</div><span class="event-list-overflow" aria-label="Event list continues">…</span></div>`;
 }
 
-function layerHtml(layer, values, layers, visiting = new Set()) {
+function layerHtml(layer, values, layers, visiting = new Set(), views3d = []) {
   if (!layer || layer.visible === false || visiting.has(layer.id)) return "";
   const base = ["position:absolute", ...geometry(layer)];
   const extra = styleDeclarations(layer.style);
@@ -602,7 +602,7 @@ function layerHtml(layer, values, layers, visiting = new Set()) {
       const frame = { ...layer, ...bounds, rotation: 0 };
       visiting.add(layer.id);
       const children = childLayers(layers, layer)
-        .map(child => layerHtml(child, values, layers, visiting))
+        .map(child => layerHtml(child, values, layers, visiting, views3d))
         .join("");
       visiting.delete(layer.id);
       return `<div class="layer" data-id="${escapeHtml(layer.id)}" style="${["position:absolute", ...geometry(frame), ...extra].join(";")}"><div style="position:absolute;left:${-bounds.x}px;top:${-bounds.y}px;width:0;height:0;overflow:visible">${children}</div></div>`;
@@ -621,6 +621,28 @@ function layerHtml(layer, values, layers, visiting = new Set()) {
     case "image":
       if (!DATA_IMAGE.test(layer.src ?? "")) return "";
       return `<img class="layer" data-id="${escapeHtml(layer.id)}" alt="" src="${escapeHtml(layer.src)}" style="${[...base, "display:block", "object-fit:contain", ...extra].join(";")}">`;
+    case "3d-view": {
+      const view = views3d.find(item => item.id === (layer.view3dId ?? layer.id));
+      if (!view) return "";
+      const settings = view.renderSettings ?? {};
+      const width = Math.max(
+        1,
+        Math.round(
+          settings.resolutionMode === "custom"
+            ? (settings.resolutionWidth ?? layer.width)
+            : layer.width * (settings.resolutionScale ?? 1),
+        ),
+      );
+      const height = Math.max(
+        1,
+        Math.round(
+          settings.resolutionMode === "custom"
+            ? (settings.resolutionHeight ?? layer.height)
+            : layer.height * (settings.resolutionScale ?? 1),
+        ),
+      );
+      return `<canvas class="layer layer-3d-view" data-id="${escapeHtml(layer.id)}" data-3d-view-id="${escapeHtml(view.id)}" width="${width}" height="${height}" style="${[...base, "display:block"].join(";")}"></canvas>`;
+    }
     default:
       return "";
   }
@@ -630,7 +652,7 @@ function layerHtml(layer, values, layers, visiting = new Set()) {
  * The page for one document at its own size.
  * `values` maps binding keys to text. `fontFaces` is a list of { family, dataUrl } embedded as @font-face.
  */
-export function documentToHtml(doc, { values = {}, fontFaces = [] } = {}) {
+export function documentToHtml(doc, { values = {}, fontFaces = [], threeBridge = "", time = 0 } = {}) {
   const width = Number(doc.width);
   const height = Number(doc.height);
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
@@ -645,7 +667,7 @@ export function documentToHtml(doc, { values = {}, fontFaces = [] } = {}) {
       : "#000000";
   const layers = (doc.layers ?? [])
     .filter(layer => layer && layer.visible !== false && !layer.parentId)
-    .map(layer => layerHtml(layer, values, doc.layers ?? []))
+    .map(layer => layerHtml(layer, values, doc.layers ?? [], new Set(), doc.views3d ?? []))
     .join("");
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>${fonts}
@@ -654,7 +676,9 @@ html,body{margin:0;padding:0;overflow:hidden;}
 .layer{box-sizing:border-box;}
 ${EVENT_LIST_CSS}
 </style></head>
-<body><div id="stage">${layers}</div></body></html>`;
+<body><div id="stage">${layers}</div><script type="application/json" id="wegra-3d-state">${encodeJsonForHtml(
+    { document: doc, time },
+  )}</script>${threeBridge ? `<script>${threeBridge}</script>` : ""}</body></html>`;
 }
 
 const MM_PER_INCH = 25.4;
@@ -677,10 +701,10 @@ function pdfPagesOf(doc) {
   });
 }
 
-function pageLayersHtml(page, values) {
+function pageLayersHtml(page, values, views3d = []) {
   return (page.layers ?? [])
     .filter(layer => layer && layer.visible !== false && !layer.parentId)
-    .map(layer => layerHtml(layer, values, page.layers ?? []))
+    .map(layer => layerHtml(layer, values, page.layers ?? [], new Set(), views3d))
     .join("");
 }
 
@@ -727,7 +751,10 @@ function cropMarks(width, height, bleedPx) {
  * A print-safe multi-page document. CSS page sizes are emitted per page so
  * browser output preserves ordering and optional per-page dimensions.
  */
-export function documentToPdfHtml(doc, { values = {}, fontFaces = [] } = {}) {
+export function documentToPdfHtml(
+  doc,
+  { values = {}, fontFaces = [], threeBridge = "", time = 0 } = {},
+) {
   const pages = pdfPagesOf(doc);
   const print = doc.print;
   const pageRules = [];
@@ -742,7 +769,7 @@ export function documentToPdfHtml(doc, { values = {}, fontFaces = [] } = {}) {
     const bleedPx = size.unit === "mm" ? (size.bleed * Number(print.dpi)) / MM_PER_INCH : 0;
     const scaledWidth = page.width + bleedPx * 2;
     const scaledHeight = page.height + bleedPx * 2;
-    const content = pageLayersHtml(page, values);
+    const content = pageLayersHtml(page, values, doc.views3d ?? []);
     const marks = bleedPx > 0 ? cropMarks(page.width, page.height, bleedPx) : "";
     return `<section class="pdf-page pdf-page-${index}" style="page:pdf-${index};width:${physicalWidth}${cssUnit};height:${physicalHeight}${cssUnit}">
 <div class="pdf-stage" style="width:${scaledWidth}px;height:${scaledHeight}px;transform:scale(${size.scale});background:${safeBackground(page.background)}"><div class="pdf-content" style="left:${bleedPx}px;top:${bleedPx}px;width:${page.width}px;height:${page.height}px">${content}</div>${marks}</div>
@@ -762,7 +789,16 @@ body{margin:0;}
 .layer{box-sizing:border-box;}
 ${EVENT_LIST_CSS}
 .crop-marks{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke:#000;stroke-width:1;vector-effect:non-scaling-stroke;}
-</style></head><body>${pageHtml.join("")}</body></html>`;
+</style></head><body>${pageHtml.join("")}<script type="application/json" id="wegra-3d-state">${encodeJsonForHtml(
+    { document: doc, time },
+  )}</script>${threeBridge ? `<script>${threeBridge}</script>` : ""}</body></html>`;
+}
+
+function encodeJsonForHtml(value) {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
 }
 
 /**
@@ -770,12 +806,53 @@ ${EVENT_LIST_CSS}
  * The size is the decoded size of the base64 data, not its text length.
  */
 export function oversizedImage(doc, maxImageBytes) {
-  for (const layer of allDocumentLayers(doc)) {
-    if (layer?.type !== "image" || !DATA_IMAGE.test(layer.src ?? "")) continue;
-    const base64 = layer.src.slice(layer.src.indexOf(",") + 1);
+  const candidates = [
+    ...allDocumentLayers(doc)
+      .filter(layer => layer?.type === "image")
+      .map(layer => ({ id: `image layer ${layer.id}`, src: layer.src })),
+    ...(doc.assets ?? [])
+      .filter(asset => asset.type === "image")
+      .map(asset => ({ id: `texture asset ${asset.id}`, src: asset.url })),
+  ];
+  for (const candidate of candidates) {
+    if (!DATA_IMAGE.test(candidate.src ?? "")) continue;
+    const base64 = candidate.src.slice(candidate.src.indexOf(",") + 1);
     const bytes = Math.floor((base64.length * 3) / 4);
     if (bytes > maxImageBytes)
-      return `image layer ${layer.id} is ${bytes} bytes; the limit is ${maxImageBytes}`;
+      return `${candidate.id} is ${bytes} bytes; the limit is ${maxImageBytes}`;
+  }
+  return null;
+}
+
+export function oversized3D(doc, maxVertices, maxViewPixels) {
+  let vertices = 0;
+  for (const world of doc.worlds3d ?? [])
+    for (const mesh of world.meshes ?? []) {
+      const geometry = mesh.geometry ?? {};
+      const unique = Math.floor((geometry.vertices?.length ?? 0) / 3);
+      const indices = geometry.indices?.length ?? 0;
+      const expanded =
+        (geometry.faceUv?.length ?? 0) === indices * 2 && indices > 0 ? indices : unique;
+      vertices += Math.max(unique, indices, expanded);
+    }
+  if (vertices > maxVertices)
+    return `3D worlds contain ${vertices} vertices; the limit is ${maxVertices}`;
+  const views = new Map((doc.views3d ?? []).map(view => [view.id, view]));
+  for (const layer of allDocumentLayers(doc)) {
+    if (layer.type !== "3d-view") continue;
+    const view = views.get(layer.view3dId ?? layer.id);
+    const settings = view?.renderSettings ?? {};
+    const width =
+      settings.resolutionMode === "custom"
+        ? Number(settings.resolutionWidth ?? layer.width)
+          : Number(layer.width) * Number(settings.resolutionScale ?? 1);
+    const height =
+      settings.resolutionMode === "custom"
+        ? Number(settings.resolutionHeight ?? layer.height)
+        : Number(layer.height) * Number(settings.resolutionScale ?? 1);
+    const ratio = Math.max(0.25, Math.min(2, Number(settings.maxPixelRatio ?? 2)));
+    if (width * ratio * height * ratio > maxViewPixels)
+      return `3D view layer ${layer.id} exceeds the ${maxViewPixels} pixel limit`;
   }
   return null;
 }

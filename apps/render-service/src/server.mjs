@@ -28,14 +28,16 @@ import {
   fontFamiliesOf,
   missingRequiredFields,
   oversizedImage,
+  oversized3D,
 } from "./html.mjs";
 import { launchBrowser, renderImage } from "./render.mjs";
 import { pdfPageSize, renderPdf } from "./pdf.mjs";
-import { DEFAULT_FPS, MAX_FPS, renderVideo } from "./video.mjs";
+import { DEFAULT_FPS, MAX_FPS, documentAtTime, renderVideo } from "./video.mjs";
 import { createCutoutProcessor } from "./cutout.mjs";
 import { applyPrintProfile, printProfileConfiguration } from "./print-profile.mjs";
 
 const FONT_TYPES = { ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf" };
+const THREE_BRIDGE = readFileSync(new URL("./vendor/three-bridge.js", import.meta.url), "utf8");
 
 export function loadFontFaces(fontDir) {
   if (!fontDir) return [];
@@ -132,6 +134,7 @@ export function createRenderServer({
   const maxBody = readLimit(env, "RENDER_MAX_BODY_BYTES", 20_000_000);
   const maxImageBytes = readLimit(env, "RENDER_MAX_IMAGE_BYTES", 5_000_000);
   const maxOutputPixels = readLimit(env, "RENDER_MAX_OUTPUT_PIXELS", 50_000_000);
+  const max3DVertices = readLimit(env, "RENDER_MAX_3D_VERTICES", 2_000_000);
   const maxScale = Math.min(readLimit(env, "RENDER_MAX_SCALE", 8), 16);
   const timeoutMs = readLimit(env, "RENDER_TIMEOUT_MS", 15_000);
   const videoTimeoutMs = readLimit(env, "RENDER_VIDEO_TIMEOUT_MS", 300_000);
@@ -210,6 +213,8 @@ export function createRenderServer({
         }
         const tooBig = oversizedImage(doc, maxImageBytes);
         if (tooBig) return sendJson(res, 413, { error: tooBig });
+        const tooComplex3D = oversized3D(doc, max3DVertices, maxOutputPixels);
+        if (tooComplex3D) return sendJson(res, 413, { error: tooComplex3D });
         const missingVideo = missingRequiredFields(doc, input.values ?? {});
         if (missingVideo.length)
           return sendJson(res, 422, { error: `required field "${missingVideo[0]}" is empty` });
@@ -221,6 +226,8 @@ export function createRenderServer({
             seconds,
             timeoutMs: videoTimeoutMs,
             ffmpeg: env.FFMPEG_PATH || "ffmpeg",
+            max3DVertices,
+            max3DViewPixels: maxOutputPixels,
           });
         });
         res.writeHead(200, { "content-type": "video/mp4", "content-length": mp4.length });
@@ -251,17 +258,26 @@ export function createRenderServer({
         }
         const tooBig = oversizedImage(doc, maxImageBytes);
         if (tooBig) return sendJson(res, 413, { error: tooBig });
+        const tooComplex3D = oversized3D(doc, max3DVertices, maxOutputPixels);
+        if (tooComplex3D) return sendJson(res, 413, { error: tooComplex3D });
         const missing = missingRequiredFields(doc, values);
         if (missing.length) return sendJson(res, 422, { error: `required field "${missing[0]}" is empty` });
         printProfileConfiguration(doc.print, env);
-        const html = documentToPdfHtml(doc, { values, fontFaces: faces });
+        const evaluatedDoc = documentAtTime(doc, 0);
+        const evaluated3DLimit = oversized3D(evaluatedDoc, max3DVertices, maxOutputPixels);
+        if (evaluated3DLimit) return sendJson(res, 413, { error: evaluated3DLimit });
+        const html = documentToPdfHtml(evaluatedDoc, {
+          values,
+          fontFaces: faces,
+          threeBridge: THREE_BRIDGE,
+        });
         const size = pdfPageSize(doc);
         const pdf = await limit(async () => {
           const b = await getBrowser();
           const chromiumPdf = await renderPdf(b, html, {
             size,
             timeoutMs,
-            families: fontFamiliesOf(doc),
+            families: fontFamiliesOf(evaluatedDoc),
           });
           return printProfile(chromiumPdf, doc.print, {
             env,
@@ -315,9 +331,19 @@ export function createRenderServer({
         });
       const tooBig = oversizedImage(doc, maxImageBytes);
       if (tooBig) return sendJson(res, 413, { error: tooBig });
+      const tooComplex3D = oversized3D(doc, max3DVertices, maxOutputPixels);
+      if (tooComplex3D) return sendJson(res, 413, { error: tooComplex3D });
       const missing = missingRequiredFields(doc, values);
       if (missing.length) return sendJson(res, 422, { error: `required field "${missing[0]}" is empty` });
-      const html = documentToHtml(doc, { values, fontFaces: faces });
+      const evaluatedDoc = documentAtTime(doc, 0);
+      const evaluated3DLimit = oversized3D(evaluatedDoc, max3DVertices, maxOutputPixels);
+      if (evaluated3DLimit) return sendJson(res, 413, { error: evaluated3DLimit });
+      const html = documentToHtml(evaluatedDoc, {
+        values,
+        fontFaces: faces,
+        threeBridge: THREE_BRIDGE,
+        time: 0,
+      });
       const image = await limit(async () => {
         const b = await getBrowser();
         return renderImage(b, html, {
@@ -327,7 +353,7 @@ export function createRenderServer({
           quality,
           scale,
           timeoutMs,
-          families: fontFamiliesOf(doc),
+          families: fontFamiliesOf(evaluatedDoc),
         });
       });
       const mimeType = format === "jpeg" ? "image/jpeg" : `image/${format}`;

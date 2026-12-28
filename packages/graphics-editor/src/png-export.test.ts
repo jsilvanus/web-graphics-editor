@@ -223,4 +223,78 @@ describe("requestPngExport", () => {
     );
     expect(fetcher).not.toHaveBeenCalled();
   });
+
+  it("embeds media-library textures referenced by 3D worlds", async () => {
+    const image = new Blob([new Uint8Array(20)], { type: "image/png" });
+    const document: GraphicsDocument = {
+      ...baseDocument(),
+      assets: [
+        {
+          id: "world-texture",
+          name: "World texture",
+          type: "image",
+          url: "https://library.example.test/texture",
+          metadata: { source: "media-library", mediaLibraryAssetId: "texture" },
+        },
+      ],
+      worlds3d: [
+        {
+          id: "world",
+          materials: [{ id: "material", textureAssetId: "world-texture" }],
+          meshes: [
+            {
+              id: "mesh",
+              geometry: { vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] },
+              transform: {
+                position: [0, 0, 0],
+                rotation: [0, 0, 0],
+                scale: [1, 1, 1],
+              },
+              materialSlots: ["material"],
+            },
+          ],
+          cameras: [
+            {
+              id: "camera",
+              position: [0, 0, 5],
+              rotation: [0, 0, 0],
+              projection: "perspective",
+            },
+          ],
+        },
+      ],
+      views3d: [
+        {
+          id: "view",
+          worldId: "world",
+          cameraId: "camera",
+          x: 0,
+          y: 0,
+          width: 320,
+          height: 180,
+          renderSettings: {
+            resolutionMode: "custom",
+            resolutionWidth: 1920,
+            resolutionHeight: 1080,
+          },
+        },
+      ],
+    };
+    const encodeLibraryImage = vi.fn(async () => "data:image/webp;base64,dGV4dHVyZQ==");
+    const { fn, calls } = fakeFetch(() => new Response(pngBytes));
+    await requestPngExport(
+      "http://render.test",
+      { document },
+      {
+        fetch: fn,
+        mediaLibrary: {
+          fetchAsset: vi.fn(async () => image),
+        } as unknown as MediaLibrary,
+        encodeLibraryImage,
+      },
+    );
+    expect(encodeLibraryImage).toHaveBeenCalledWith(image, { width: 3840, height: 3840 }, 5_000_000);
+    const sent = JSON.parse(String(calls[0]!.init.body)) as { document: GraphicsDocument };
+    expect(sent.document.assets?.[0].url).toBe("data:image/webp;base64,dGV4dHVyZQ==");
+  });
 });

@@ -1,8 +1,9 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { documentToHtml, fontFamiliesOf } from "./html.mjs";
+import { documentToHtml, fontFamiliesOf, oversized3D } from "./html.mjs";
 import { evaluateComposition } from "./evaluator.mjs";
 import { MissingFontError, blockNetwork, renderJpegFrame } from "./render.mjs";
 
@@ -22,7 +23,12 @@ export function documentAtTime(doc, t) {
   if (!composition) return doc;
   const evaluated = evaluateComposition(doc, composition.id, t);
   if (!evaluated) return doc;
-  return { ...doc, layers: evaluated.layers };
+  const evaluatedViews = new Map(evaluated.views3d.map(view => [view.id, view]));
+  return {
+    ...doc,
+    layers: evaluated.layers,
+    views3d: (doc.views3d ?? []).map(view => evaluatedViews.get(view.id) ?? view),
+  };
 }
 
 /** Seconds of video for a document: the first composition's duration, else the requested length. */
@@ -53,7 +59,15 @@ function run(ffmpeg, args) {
 export async function renderVideo(
   browser,
   doc,
-  { values = {}, fps = DEFAULT_FPS, seconds, timeoutMs = 300000, ffmpeg = "ffmpeg" },
+  {
+    values = {},
+    fps = DEFAULT_FPS,
+    seconds,
+    timeoutMs = 300000,
+    ffmpeg = "ffmpeg",
+    max3DVertices = Number.POSITIVE_INFINITY,
+    max3DViewPixels = Number.POSITIVE_INFINITY,
+  },
 ) {
   const width = Number(doc.width);
   const height = Number(doc.height);
@@ -64,7 +78,7 @@ export async function renderVideo(
     const context = await browser.newContext({
       viewport: { width, height },
       deviceScaleFactor: 1,
-      javaScriptEnabled: false,
+      javaScriptEnabled: true,
     });
     await blockNetwork(context);
     try {
@@ -73,8 +87,18 @@ export async function renderVideo(
       let checkedFonts = false;
       for (let index = 0; index < times.length; index++) {
         const frameDoc = documentAtTime(doc, times[index]);
-        const html = documentToHtml(frameDoc, { values });
-        const jpeg = await renderJpegFrame(page, html, { families: checkedFonts ? [] : families, timeoutMs });
+        const tooComplex3D = oversized3D(frameDoc, max3DVertices, max3DViewPixels);
+        if (tooComplex3D) throw new Error(tooComplex3D);
+        const html = documentToHtml(frameDoc, {
+          values,
+          time: times[index],
+          threeBridge: readThreeBridge(),
+        });
+        const jpeg = await renderJpegFrame(page, html, {
+          families: checkedFonts ? [] : families,
+          timeoutMs,
+          reusePage: checkedFonts,
+        });
         checkedFonts = true;
         await writeFile(join(dir, `frame${String(index).padStart(6, "0")}.jpg`), jpeg);
       }
@@ -108,3 +132,9 @@ export async function renderVideo(
 }
 
 export { MissingFontError };
+
+let bridge;
+function readThreeBridge() {
+  bridge ??= readFileSync(new URL("./vendor/three-bridge.js", import.meta.url), "utf8");
+  return bridge;
+}
