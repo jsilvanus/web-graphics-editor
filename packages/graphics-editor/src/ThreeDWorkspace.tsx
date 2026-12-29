@@ -29,6 +29,8 @@ import { ThreeDWorkspaceInspector, type WorkspacePrimitive } from "./components/
 import { WorldTimelinePanel } from "./components/WorldTimelinePanel";
 import { evaluateWorldAtTime } from "./world-animation";
 import { editWorldPropertyAtTime } from "./world-keyframe-edit";
+import { export3DWorld, import3DWorldDetailed } from "./3d-interchange";
+import { deserializeWegra3D, serializeWegra3D } from "./wegra3d";
 
 export interface ThreeDWorkspaceProps {
   world: Graphics3DWorld;
@@ -37,6 +39,7 @@ export interface ThreeDWorkspaceProps {
   onHistoryChange?: (history: WorldHistory) => void;
   assets?: GraphicsAsset[];
   onUploadAsset?: AssetUploadHost;
+  onAssetsChange?: (assets: GraphicsAsset[]) => void;
   className?: string;
 }
 
@@ -49,6 +52,7 @@ export function ThreeDWorkspace({
   onHistoryChange,
   assets = [],
   onUploadAsset,
+  onAssetsChange,
   className,
 }: ThreeDWorkspaceProps) {
   const world = inputWorld.cameras.length ? inputWorld : { ...inputWorld, cameras: [DEFAULT_CAMERA] };
@@ -68,7 +72,7 @@ export function ThreeDWorkspace({
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [timelineTime, setTimelineTime] = useState(0);
   const [timelinePlaying, setTimelinePlaying] = useState(false);
-  const availableAssets = [...assets, ...uploadedAssets].filter(
+  const availableAssets = [...uploadedAssets, ...assets].filter(
     (asset, index, all) => all.findIndex(item => item.id === asset.id) === index,
   );
   const timeline = world.timeline ?? { duration: 10, loop: false, tracks: [] };
@@ -352,6 +356,62 @@ export function ThreeDWorkspace({
     [onUploadAsset],
   );
 
+  const importAssets = useCallback(
+    (items: GraphicsAsset[]) => {
+      setUploadedAssets(current => [
+        ...current.filter(asset => !items.some(item => item.id === asset.id)),
+        ...items,
+      ]);
+      onAssetsChange?.(items);
+    },
+    [onAssetsChange],
+  );
+
+  const exportWorldGlb = useCallback(async () => {
+    const result = await export3DWorld(worldRef.current, true, availableAssets);
+    if (!(result.data instanceof ArrayBuffer)) throw new Error("GLB export did not return binary data.");
+    downloadBytes(
+      new Uint8Array(result.data),
+      `${worldRef.current.name ?? worldRef.current.id}.glb`,
+      "model/gltf-binary",
+    );
+  }, [availableAssets]);
+
+  const exportWorldPackage = useCallback(async () => {
+    const historyEntry = history ?? { worldId: worldRef.current.id, entries: pastRef.current };
+    const bytes = await serializeWegra3D({
+      world: worldRef.current,
+      assets: availableAssets,
+      history: historyEntry,
+      provenance: worldRef.current.provenance,
+    });
+    downloadBytes(bytes, `${worldRef.current.name ?? worldRef.current.id}.wegra3d`, "application/zip");
+  }, [availableAssets, history]);
+
+  const importWorldGlb = useCallback(
+    async (file: File) => {
+      const contents = file.name.toLowerCase().endsWith(".gltf")
+        ? await file.text()
+        : await file.arrayBuffer();
+      const result = await import3DWorldDetailed(contents, `world-${Date.now()}`, file.name);
+      importAssets(result.assets);
+      changeWorld(result.world, `Import ${file.name}`);
+    },
+    [changeWorld, importAssets],
+  );
+
+  const importWorldPackage = useCallback(
+    async (file: File) => {
+      const result = deserializeWegra3D(new Uint8Array(await file.arrayBuffer()));
+      if (result.assets) importAssets(result.assets);
+      changeWorld(result.world, `Import ${file.name}`);
+      pastRef.current = [...(result.history?.entries ?? [])];
+      futureRef.current = [];
+      publishHistory();
+    },
+    [changeWorld, importAssets, publishHistory],
+  );
+
   const keyframeProperty = useCallback(
     (
       targetType: "mesh" | "camera" | "light",
@@ -466,6 +526,10 @@ export function ThreeDWorkspace({
         onUploadAsset={onUploadAsset ? uploadAsset : undefined}
         onAddMaterial={addMaterial}
         onUpdateMaterial={updateMaterial}
+        onExportGlb={exportWorldGlb}
+        onExportWegra3D={exportWorldPackage}
+        onImportGlb={importWorldGlb}
+        onImportWegra3D={importWorldPackage}
         currentWorldTime={timelineOpen ? timelineTime : undefined}
         onKeyframe={keyframeProperty}
       />
@@ -500,4 +564,14 @@ export function ThreeDWorkspace({
       )}
     </div>
   );
+}
+
+function downloadBytes(bytes: Uint8Array, filename: string, type: string): void {
+  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }

@@ -46,6 +46,10 @@ export interface ThreeDWorkspaceInspectorProps {
     property: Graphics3DAnimatedProperty,
     value: number | string | boolean,
   ) => void;
+  onExportGlb: () => Promise<void>;
+  onExportWegra3D: () => Promise<void>;
+  onImportGlb: (file: File) => Promise<void>;
+  onImportWegra3D: (file: File) => Promise<void>;
 }
 type Axis = "x" | "y" | "z";
 const AXES: Axis[] = ["x", "y", "z"];
@@ -122,6 +126,10 @@ export function ThreeDWorkspaceInspector({
   onUpdateMaterial,
   currentWorldTime,
   onKeyframe,
+  onExportGlb,
+  onExportWegra3D,
+  onImportGlb,
+  onImportWegra3D,
 }: ThreeDWorkspaceInspectorProps) {
   const selected = world.meshes.find(mesh => mesh.id === selectedId);
   const light = world.lights?.find(item => item.id === selectedLightId);
@@ -163,6 +171,55 @@ export function ThreeDWorkspaceInspector({
               </button>
             ))}
           </div>
+          <details style={{ marginTop: 8 }}>
+            <summary style={{ cursor: "pointer", fontWeight: 600 }}>Import / Export</summary>
+            <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
+              <button type="button" onClick={() => void onExportGlb()}>
+                Export GLB
+              </button>
+              <button type="button" onClick={() => void onExportWegra3D()}>
+                Export .wegra3d
+              </button>
+              <label>
+                Import GLB/glTF{" "}
+                <input
+                  type="file"
+                  accept=".glb,.gltf"
+                  onChange={async event => {
+                    const file = event.target.files?.[0];
+                    try {
+                      if (file) await onImportGlb(file);
+                    } catch (error) {
+                      console.error("Failed to import glTF/GLB.", error);
+                      window.alert(error instanceof Error ? error.message : "Could not import this file.");
+                    }
+                    event.target.value = "";
+                  }}
+                />
+              </label>
+              <label>
+                Import .wegra3d{" "}
+                <input
+                  type="file"
+                  accept=".wegra3d"
+                  onChange={async event => {
+                    const file = event.target.files?.[0];
+                    try {
+                      if (file) await onImportWegra3D(file);
+                    } catch (error) {
+                      console.error("Failed to import WEGRA3D.", error);
+                      window.alert(error instanceof Error ? error.message : "Could not import this file.");
+                    } finally {
+                      event.target.value = "";
+                    }
+                  }}
+                />
+              </label>
+              <div role="note" style={{ fontSize: 11, opacity: 0.75 }}>
+                glTF can lose editor-only metadata. WEGRA3D preserves world history and provenance.
+              </div>
+            </div>
+          </details>
         </details>
         <button onClick={onAddLight}>+ Light</button>
         <button onClick={onDeleteMesh} disabled={!selected}>
