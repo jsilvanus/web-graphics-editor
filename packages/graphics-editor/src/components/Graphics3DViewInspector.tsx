@@ -7,6 +7,7 @@ export interface Graphics3DViewInspectorProps {
   onChange: (patch: Partial<Omit<Graphics3DView, "id">>) => void;
   onEditWorld?: (worldId: string) => void;
   onEditWorldAnimation?: (worldId: string) => void;
+  onCreateWorld?: () => void;
 }
 
 export function Graphics3DViewInspector({
@@ -15,6 +16,7 @@ export function Graphics3DViewInspector({
   onChange,
   onEditWorld,
   onEditWorldAnimation,
+  onCreateWorld,
 }: Graphics3DViewInspectorProps) {
   const world = worlds.find(item => item.id === view.worldId);
   const mapping: WorldTimeMapping = view.worldTime ?? { offset: 0, rate: 1 };
@@ -159,6 +161,11 @@ export function Graphics3DViewInspector({
         onChange={renderSettings => onChange({ renderSettings })}
       />
       <div style={{ display: "grid", gap: 6 }}>
+        {onCreateWorld && (
+          <button type="button" onClick={onCreateWorld}>
+            Create new 3D World
+          </button>
+        )}
         <button
           type="button"
           disabled={!world || !onEditWorld}

@@ -2,6 +2,19 @@
 
 This is the first time the repository was installed, compiled, tested and run. The code had been written “passively”: pushed commit by commit without executing it.
 
+## 3D completion update — 2026-12-28
+
+The six-phase 3D completion plan is implemented on the current work stack:
+
+- Daily modeling UX, complete primitives, light/camera helpers, and reversible world history.
+- PBR textures, UV generation/projection/preservation, and per-face material assignment.
+- Separate main-timeline view presentation and mapped world animation, including a full world timeline.
+- One-context offscreen rendering, WEGRA v3/.wegra3d persistence, and glTF/GLB interchange.
+- Textured/animated 3D PNG, PDF, and MP4 headless export with resource limits.
+- Embedded 3D editing in GraphicsEditor/Studio plus 3D MCP operations and synchronized project persistence.
+
+The Phase 3 `SceneTimeline.tsx.old` dead file was removed. The current source of truth for the completed 3D surface is `docs/3D-COMPLETION-PLAN.md`.
+
 ## Summary
 
 | Check | At audit | Now |

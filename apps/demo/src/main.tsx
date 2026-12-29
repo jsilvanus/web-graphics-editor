@@ -149,6 +149,7 @@ function App() {
           <FillInPreviewContext.Provider value={{ enabled: previewValues, values: fillInValues }}>
             <GraphicsEditor
               document={document}
+              enable3D
               mode={
                 new URLSearchParams(window.location.search).get("mode") === "motion" ? "motion" : "design"
               }

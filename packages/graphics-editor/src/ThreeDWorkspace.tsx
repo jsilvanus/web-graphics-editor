@@ -351,20 +351,32 @@ export function ThreeDWorkspace({
       const asset = await onUploadAsset(file);
       if (asset.type !== "image") throw new Error("The upload host did not return an image asset.");
       setUploadedAssets(current => [...current.filter(item => item.id !== asset.id), asset]);
+      onAssetsChange?.([asset]);
       return asset;
     },
-    [onUploadAsset],
+    [onAssetsChange, onUploadAsset],
   );
 
   const importAssets = useCallback(
     (items: GraphicsAsset[]) => {
+      const used = new Set(availableAssets.map(asset => asset.id));
+      const idMap = new Map<string, string>();
+      const remapped = items.map(asset => {
+        let id = asset.id;
+        let suffix = 0;
+        while (used.has(id)) id = `${asset.id}-${++suffix}`;
+        used.add(id);
+        idMap.set(asset.id, id);
+        return id === asset.id ? asset : { ...asset, id };
+      });
       setUploadedAssets(current => [
-        ...current.filter(asset => !items.some(item => item.id === asset.id)),
-        ...items,
+        ...current.filter(asset => !remapped.some(item => item.id === asset.id)),
+        ...remapped,
       ]);
-      onAssetsChange?.(items);
+      onAssetsChange?.(remapped);
+      return idMap;
     },
-    [onAssetsChange],
+    [availableAssets, onAssetsChange],
   );
 
   const exportWorldGlb = useCallback(async () => {
@@ -394,8 +406,9 @@ export function ThreeDWorkspace({
         ? await file.text()
         : await file.arrayBuffer();
       const result = await import3DWorldDetailed(contents, `world-${Date.now()}`, file.name);
-      importAssets(result.assets);
-      changeWorld(result.world, `Import ${file.name}`);
+      const idMap = importAssets(result.assets);
+      const cameras = result.world.cameras.length ? result.world.cameras : [DEFAULT_CAMERA];
+      changeWorld({ ...remapImportedWorldAssets(result.world, idMap), cameras }, `Import ${file.name}`);
     },
     [changeWorld, importAssets],
   );
@@ -403,8 +416,9 @@ export function ThreeDWorkspace({
   const importWorldPackage = useCallback(
     async (file: File) => {
       const result = deserializeWegra3D(new Uint8Array(await file.arrayBuffer()));
-      if (result.assets) importAssets(result.assets);
-      changeWorld(result.world, `Import ${file.name}`);
+      const idMap = result.assets ? importAssets(result.assets) : new Map<string, string>();
+      const cameras = result.world.cameras.length ? result.world.cameras : [DEFAULT_CAMERA];
+      changeWorld({ ...remapImportedWorldAssets(result.world, idMap), cameras }, `Import ${file.name}`);
       pastRef.current = [...(result.history?.entries ?? [])];
       futureRef.current = [];
       publishHistory();
@@ -574,4 +588,31 @@ function downloadBytes(bytes: Uint8Array, filename: string, type: string): void 
   link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function remapImportedWorldAssets(world: Graphics3DWorld, idMap: Map<string, string>): Graphics3DWorld {
+  if (!idMap.size) return world;
+  const remap = (material: import("./types").Graphics3DMaterial) => ({
+    ...material,
+    textureAssetId: material.textureAssetId
+      ? (idMap.get(material.textureAssetId) ?? material.textureAssetId)
+      : undefined,
+    normalAssetId: material.normalAssetId
+      ? (idMap.get(material.normalAssetId) ?? material.normalAssetId)
+      : undefined,
+    roughnessAssetId: material.roughnessAssetId
+      ? (idMap.get(material.roughnessAssetId) ?? material.roughnessAssetId)
+      : undefined,
+    emissiveAssetId: material.emissiveAssetId
+      ? (idMap.get(material.emissiveAssetId) ?? material.emissiveAssetId)
+      : undefined,
+  });
+  return {
+    ...world,
+    materials: world.materials?.map(remap),
+    meshes: world.meshes.map(mesh => ({
+      ...mesh,
+      material: mesh.material ? remap(mesh.material) : undefined,
+    })),
+  };
 }

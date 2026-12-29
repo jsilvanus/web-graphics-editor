@@ -566,6 +566,8 @@ export interface GraphicsDocument {
   assets?: GraphicsAsset[];
   worlds3d?: Graphics3DWorld[];
   views3d?: Graphics3DView[];
+  /** Reversible edit payloads for embedded worlds; main history may reference operation IDs. */
+  worldHistories?: import("./history/worldOperations").WorldHistory[];
   outputs?: GraphicsOutput[];
 }
 export interface GraphicsAsset {
@@ -588,6 +590,8 @@ export interface GraphicsEditorProps {
   onUploadAsset?: AssetUploadHost;
   /** Base URL of the trusted render host used for server-side background removal. */
   backgroundRemovalUrl?: string;
+  /** Enables 3D creation/workspace controls in host modes that are not explicitly "motion". */
+  enable3D?: boolean;
   actor?: import("./history/operations").Actor;
   initialHistory?: import("./history/store").DocumentHistory;
   initialActors?: import("./history/operations").ActorVocabulary;
