@@ -17,7 +17,7 @@ import {
   type ResolvedScene,
 } from "./presentation";
 import { evaluate3DViewAtTime } from "./3d-animation";
-import { map3DViewTime, mapMediaTime } from "./time";
+import { mapMediaTime } from "./time";
 
 /**
  * The runtime boundary between the persistent document and rendering.
@@ -123,10 +123,26 @@ function evaluateViews3d(document: GraphicsDocument, layers: Layer[], time: numb
   );
   return (document.views3d ?? [])
     .filter(view => ids.has(view.id))
-    .map(view => {
-      const worldTime = map3DViewTime(time, view);
-      return evaluate3DViewAtTime(view, document.timeline, worldTime);
-    });
+    .map(view => evaluate3DViewAtTime(view, document.timeline, time));
+}
+
+function applyViewPresentation(layers: Layer[], views: Graphics3DView[]): Layer[] {
+  return layers.map(layer => {
+    if (layer.type !== "3d-view") return layer;
+    const view = views.find(item => item.id === (layer.view3dId ?? layer.id));
+    return view
+      ? {
+          ...layer,
+          x: view.x,
+          y: view.y,
+          width: view.width,
+          height: view.height,
+          rotation: view.rotation ?? 0,
+          opacity: view.opacity ?? 1,
+          visible: view.visible ?? true,
+        }
+      : layer;
+  });
 }
 
 function renderTreeForLayers(
@@ -134,6 +150,7 @@ function renderTreeForLayers(
   layers: Layer[],
   time: number,
   stack: string[] = [],
+  mainTime = time,
 ): RenderNode[] {
   const tree = buildRenderTree({ ...document, layers });
   return tree.map(node => {
@@ -148,10 +165,13 @@ function renderTreeForLayers(
     if (!composition) return node;
     const nestedTime = mapNestedCompositionTime(composition, time, node.layer);
     if (nestedTime === undefined) return { ...node, opacity: 0, children: [] };
-    const nested = evaluateCompositionInternal(document, composition.id, nestedTime, [
-      ...stack,
+    const nested = evaluateCompositionInternal(
+      document,
       composition.id,
-    ]);
+      nestedTime,
+      [...stack, composition.id],
+      mainTime,
+    );
     return nested ? { ...node, children: nested.renderTree } : node;
   });
 }
@@ -183,6 +203,7 @@ function nestedEvaluationSources(
   layers: Layer[],
   time: number,
   stack: string[],
+  mainTime = time,
 ): { videos: EvaluatedVideo[]; views3d: Graphics3DView[] } {
   const videos: EvaluatedVideo[] = [];
   const views3d: Graphics3DView[] = [];
@@ -192,10 +213,13 @@ function nestedEvaluationSources(
     if (!composition) continue;
     const nestedTime = mapNestedCompositionTime(composition, time, layer);
     if (nestedTime === undefined) continue;
-    const nested = evaluateCompositionInternal(document, composition.id, nestedTime, [
-      ...stack,
+    const nested = evaluateCompositionInternal(
+      document,
       composition.id,
-    ]);
+      nestedTime,
+      [...stack, composition.id],
+      mainTime,
+    );
     if (!nested) continue;
     videos.push(...nested.videos);
     views3d.push(...nested.views3d);
@@ -208,6 +232,7 @@ function evaluateCompositionInternal(
   compositionId: string,
   time: number,
   stack: string[] = [],
+  mainTime = time,
 ): CompositionEvaluation | undefined {
   const resolved = resolveComposition(document, compositionId);
   if (!resolved) return undefined;
@@ -226,16 +251,18 @@ function evaluateCompositionInternal(
         : Math.min(requestedTime, duration)
       : requestedTime;
   const animatedLayers = applyCompositionAnimation(resolved.composition, layers, safeTime);
-  const nestedSources = nestedEvaluationSources(document, animatedLayers, safeTime, stack);
+  const nestedSources = nestedEvaluationSources(document, animatedLayers, safeTime, stack, mainTime);
+  const views3d = [...evaluateViews3d(document, animatedLayers, mainTime), ...nestedSources.views3d];
+  const presentedLayers = applyViewPresentation(animatedLayers, views3d);
   return {
     kind: "composition",
     composition: { ...resolved.composition },
     time: safeTime,
     timeDomain: { output: safeTime, composition: safeTime },
-    layers: animatedLayers,
-    renderTree: renderTreeForLayers(document, animatedLayers, safeTime, stack),
+    layers: presentedLayers,
+    renderTree: renderTreeForLayers(document, presentedLayers, safeTime, stack, mainTime),
     videos: [...evaluateVideos(document, animatedLayers, safeTime), ...nestedSources.videos],
-    views3d: [...evaluateViews3d(document, animatedLayers, safeTime), ...nestedSources.views3d],
+    views3d,
   };
 }
 
@@ -277,16 +304,21 @@ export function evaluateComposition(
       : requestedTime;
 
   const animatedLayers = applyCompositionAnimation(resolved.composition, layers, safeTime);
+  const nestedSources = nestedEvaluationSources(document, animatedLayers, safeTime, [
+    resolved.composition.id,
+  ]);
+  const views3d = [...evaluateViews3d(document, animatedLayers, safeTime), ...nestedSources.views3d];
+  const presentedLayers = applyViewPresentation(animatedLayers, views3d);
 
   return {
     kind: "composition",
     composition: { ...resolved.composition },
     time: safeTime,
     timeDomain: { output: safeTime, composition: safeTime },
-    layers: animatedLayers,
-    renderTree: renderTreeForLayers(document, animatedLayers, safeTime, [resolved.composition.id]),
-    videos: evaluateVideos(document, animatedLayers, safeTime),
-    views3d: evaluateViews3d(document, animatedLayers, safeTime),
+    layers: presentedLayers,
+    renderTree: renderTreeForLayers(document, presentedLayers, safeTime, [resolved.composition.id], safeTime),
+    videos: [...evaluateVideos(document, animatedLayers, safeTime), ...nestedSources.videos],
+    views3d,
   };
 }
 
@@ -319,6 +351,15 @@ export function evaluateScene(
         : Math.min(resolved.localTime, resolved.composition.duration)
       : resolved.localTime;
   const animatedLayers = applyCompositionAnimation(resolved.composition, layers, compositionTime);
+  const nestedSources = nestedEvaluationSources(
+    document,
+    animatedLayers,
+    compositionTime,
+    [resolved.composition.id],
+    globalTime,
+  );
+  const views3d = [...evaluateViews3d(document, animatedLayers, globalTime), ...nestedSources.views3d];
+  const presentedLayers = applyViewPresentation(animatedLayers, views3d);
 
   return {
     kind: "scene",
@@ -328,10 +369,16 @@ export function evaluateScene(
     localTime: compositionTime,
     time: compositionTime,
     timeDomain: { output: globalTime, composition: compositionTime },
-    layers: animatedLayers,
-    renderTree: renderTreeForLayers(document, animatedLayers, compositionTime),
-    videos: evaluateVideos(document, animatedLayers, compositionTime),
-    views3d: evaluateViews3d(document, animatedLayers, compositionTime),
+    layers: presentedLayers,
+    renderTree: renderTreeForLayers(
+      document,
+      presentedLayers,
+      compositionTime,
+      [resolved.composition.id],
+      globalTime,
+    ),
+    videos: [...evaluateVideos(document, animatedLayers, compositionTime), ...nestedSources.videos],
+    views3d,
   };
 }
 

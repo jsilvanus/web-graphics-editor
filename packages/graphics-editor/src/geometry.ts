@@ -53,6 +53,7 @@ export function layerStyle(layer: Layer, selected: boolean): CSSProperties {
     cursor: "move",
     outline: selected ? "3px solid #38bdf8" : undefined,
     opacity: Math.max(0, Math.min(1, layer.opacity ?? 1)),
+    display: layer.visible === false ? "none" : undefined,
     animation: layer.animation || undefined,
     transform:
       [

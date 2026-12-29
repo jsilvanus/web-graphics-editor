@@ -301,7 +301,9 @@ export type Graphics3DAnimatedProperty =
   | "intensity"
   | "distance"
   | "angle"
-  | "penumbra";
+  | "penumbra"
+  | "worldTimeOffset"
+  | "worldTimeRate";
 /** "view" targets a Graphics3DView and is only used on the main scene timeline. */
 export type Graphics3DAnimationTarget = "mesh" | "camera" | "light" | "view";
 export interface Graphics3DTrack {
@@ -506,6 +508,7 @@ export interface Graphics3DView {
   height: number;
   rotation?: number;
   opacity?: number;
+  visible?: boolean;
   provenance?: Provenance;
   worldTime?: WorldTimeMapping;
 }

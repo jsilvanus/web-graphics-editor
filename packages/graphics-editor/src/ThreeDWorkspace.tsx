@@ -26,6 +26,9 @@ import {
 } from "./history/worldOperations";
 import { ThreeDWorkspaceViewport } from "./components/ThreeDWorkspaceViewport";
 import { ThreeDWorkspaceInspector, type WorkspacePrimitive } from "./components/ThreeDWorkspaceInspector";
+import { WorldTimelinePanel } from "./components/WorldTimelinePanel";
+import { evaluateWorldAtTime } from "./world-animation";
+import { editWorldPropertyAtTime } from "./world-keyframe-edit";
 
 export interface ThreeDWorkspaceProps {
   world: Graphics3DWorld;
@@ -62,9 +65,22 @@ export function ThreeDWorkspace({
   const [cameraId, setCameraId] = useState(world.cameras[0]?.id ?? DEFAULT_CAMERA.id);
   const [mode, setMode] = useState<"translate" | "rotate" | "scale">("translate");
   const [editCamera, setEditCamera] = useState(false);
+  const [timelineOpen, setTimelineOpen] = useState(false);
+  const [timelineTime, setTimelineTime] = useState(0);
+  const [timelinePlaying, setTimelinePlaying] = useState(false);
   const availableAssets = [...assets, ...uploadedAssets].filter(
     (asset, index, all) => all.findIndex(item => item.id === asset.id) === index,
   );
+  const timeline = world.timeline ?? { duration: 10, loop: false, tracks: [] };
+  const evaluated = evaluateWorldAtTime(world, timelineTime, { offset: 0, rate: 1 });
+  const viewportWorld = timelineOpen
+    ? {
+        ...world,
+        meshes: evaluated.meshes,
+        cameras: evaluated.cameras,
+        lights: evaluated.lights,
+      }
+    : world;
 
   const publishHistory = useCallback(() => {
     refreshHistory(value => value + 1);
@@ -336,6 +352,26 @@ export function ThreeDWorkspace({
     [onUploadAsset],
   );
 
+  const keyframeProperty = useCallback(
+    (
+      targetType: "mesh" | "camera" | "light",
+      targetId: string,
+      property: import("./types").Graphics3DAnimatedProperty,
+      value: import("./types").AnimationValue,
+    ) => {
+      const next = editWorldPropertyAtTime(
+        worldRef.current,
+        targetType,
+        targetId,
+        property,
+        timelineTime,
+        value,
+      );
+      changeWorld(next.world, `Keyframe ${targetType} ${property}`);
+    },
+    [changeWorld, timelineTime],
+  );
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     if (target.closest("input, textarea, select")) return;
@@ -372,7 +408,7 @@ export function ThreeDWorkspace({
       }}
     >
       <ThreeDWorkspaceViewport
-        world={world}
+        world={viewportWorld}
         cameraId={cameraId}
         selectedId={selectedId}
         selectedLightId={selectedLightId}
@@ -384,7 +420,7 @@ export function ThreeDWorkspace({
           setSelectedLightId(null);
           setEditCamera(false);
         }}
-        onChange={changeWorld}
+        onChange={timelineOpen ? () => undefined : changeWorld}
         assets={availableAssets}
         onEditStart={beginEdit}
         onEditEnd={endEdit}
@@ -394,7 +430,7 @@ export function ThreeDWorkspace({
         canRedo={futureRef.current.length > 0}
       />
       <ThreeDWorkspaceInspector
-        world={world}
+        world={viewportWorld}
         selectedId={selectedId}
         selectedLightId={selectedLightId}
         cameraId={cameraId}
@@ -430,7 +466,38 @@ export function ThreeDWorkspace({
         onUploadAsset={onUploadAsset ? uploadAsset : undefined}
         onAddMaterial={addMaterial}
         onUpdateMaterial={updateMaterial}
+        currentWorldTime={timelineOpen ? timelineTime : undefined}
+        onKeyframe={keyframeProperty}
       />
+      <button
+        type="button"
+        onClick={() => {
+          setTimelineOpen(open => !open);
+          setTimelinePlaying(false);
+        }}
+        style={{ gridColumn: "1 / -1", padding: 8 }}
+      >
+        {timelineOpen ? "Close World Timeline" : "Edit World Animation"}
+      </button>
+      {timelineOpen && (
+        <div style={{ gridColumn: "1 / -1" }}>
+          <WorldTimelinePanel
+            world={world}
+            timeline={timeline}
+            currentTime={timelineTime}
+            playing={timelinePlaying}
+            onTogglePlaying={() => setTimelinePlaying(value => !value)}
+            onSeek={time => {
+              setTimelineTime(Math.max(0, time));
+            }}
+            onChange={next => changeWorld({ ...worldRef.current, timeline: next }, "Update world timeline")}
+            onExit={() => {
+              setTimelineOpen(false);
+              setTimelinePlaying(false);
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

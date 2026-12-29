@@ -143,7 +143,12 @@ export function validateDocumentReferences(document: GraphicsDocument): Document
     const meshIds = ids(world.meshes);
     const cameraIds = ids(world.cameras);
     for (const track of world.timeline?.tracks ?? []) {
-      const targetMap = track.targetType === "mesh" ? meshIds : cameraIds;
+      if (track.targetType === "view") {
+        errors.push(`world "${world.id}" track "${track.id}" cannot target a view on the world timeline`);
+        continue;
+      }
+      const targetMap =
+        track.targetType === "mesh" ? meshIds : track.targetType === "camera" ? cameraIds : ids(world.lights);
       requireReference(
         targetMap,
         track.targetId,

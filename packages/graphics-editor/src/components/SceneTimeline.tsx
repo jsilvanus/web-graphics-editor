@@ -1,5 +1,6 @@
 import { useState, type FC, type ReactNode } from "react";
 import type {
+  AnimationValue,
   AnimatedProperty,
   Graphics3DAnimatedProperty,
   Graphics3DAnimationTarget,
@@ -39,6 +40,7 @@ export interface SceneTimelinePanelProps {
   views3d?: Graphics3DView[];
   onChange: (timeline: Timeline) => void;
   onSeek: (time: number) => void;
+  onEditWorldAnimation?: (worldId: string) => void;
 }
 const TRANSITIONS: SceneTransitionType[] = [
   "cut",
@@ -57,6 +59,7 @@ export const SceneTimelinePanel: FC<SceneTimelinePanelProps> = ({
   views3d = [],
   onChange,
   onSeek,
+  onEditWorldAnimation,
 }) => {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const total = Math.max(1, timelineDuration(timeline));
@@ -85,10 +88,15 @@ export const SceneTimelinePanel: FC<SceneTimelinePanelProps> = ({
   const addClip = (id: string) => onChange(setClip(timeline, createClip(id, 0, total)));
   const updateClip = (id: string, start: number, duration: number) =>
     onChange(resizeClip(timeline, id, start, duration));
-  const base3D = (targetType: Graphics3DAnimationTarget, targetId: string, p: Graphics3DAnimatedProperty) => {
+  const base3D = (
+    targetType: Graphics3DAnimationTarget,
+    targetId: string,
+    p: Graphics3DAnimatedProperty,
+  ): AnimationValue => {
     if (targetType === "view") {
       const view = views3d.find(v => v.id === targetId);
-      return p === "opacity" ? (view?.opacity ?? 1) : 1;
+      if (p === "visibility") return view?.visible ?? true;
+      return p === "opacity" ? (view?.opacity ?? 1) : 0;
     }
     const world = worlds3d.find(
       w => w.meshes.some(m => m.id === targetId) || w.cameras.some(c => c.id === targetId),
@@ -303,7 +311,7 @@ export const SceneTimelinePanel: FC<SceneTimelinePanelProps> = ({
         <div className="ge-timeline-subhead">Scenes & objects</div>
         <SceneTimeline2DTree
           scenes={timeline.scenes}
-          layers={layers}
+          layers={layers.filter(layer => layer.type !== "3d-view")}
           expanded={expanded}
           onToggle={toggle}
           onSelectScene={selectScene}
@@ -316,6 +324,7 @@ export const SceneTimelinePanel: FC<SceneTimelinePanelProps> = ({
           expanded={expanded}
           toggle={toggle}
           renderTrack={render3DTrack}
+          onEditWorldAnimation={onEditWorldAnimation}
         />
       </div>
       <SceneTransitionControls

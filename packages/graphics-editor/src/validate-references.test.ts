@@ -145,6 +145,26 @@ describe("document reference integrity", () => {
     );
   });
 
+  it("validates light animation tracks on world timelines", () => {
+    const d = base();
+    const world = d.worlds3d![0];
+    world.lights = [{ id: "key", type: "point", intensity: 2 }];
+    world.timeline!.tracks = [
+      {
+        id: "light-track",
+        targetType: "light",
+        targetId: "key",
+        property: "intensity",
+        keyframes: [{ id: "keyframe", time: 0, value: 2 }],
+      },
+    ];
+    expect(validateDocumentReferences(d)).toEqual({ valid: true, errors: [] });
+    world.timeline!.tracks[0].targetId = "missing";
+    expect(validateDocumentReferences(d).errors).toContain(
+      'world "world" light track "light-track" targetId references missing id "missing"',
+    );
+  });
+
   it("validates material slots and per-face assignments", () => {
     const d = base();
     const world = d.worlds3d![0];

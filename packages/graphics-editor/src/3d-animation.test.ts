@@ -64,7 +64,7 @@ describe("3D animation", () => {
       height: 100,
       opacity: 1,
     };
-    const t = {
+    const t: SceneTimeline = {
       ...timeline,
       tracks: [
         {
@@ -88,9 +88,43 @@ describe("3D animation", () => {
           ],
         },
       ],
+      tracks3d: [
+        {
+          id: "view-opacity",
+          targetType: "view",
+          targetId: "v",
+          property: "opacity",
+          keyframes: [
+            { id: "vo0", time: 0, value: 1 },
+            { id: "vo1", time: 1, value: 0.5 },
+          ],
+        },
+        {
+          id: "view-visibility",
+          targetType: "view",
+          targetId: "v",
+          property: "visibility",
+          keyframes: [
+            { id: "vv0", time: 0, value: true },
+            { id: "vv1", time: 0.4, value: false },
+          ],
+        },
+        {
+          id: "view-rate",
+          targetType: "view",
+          targetId: "v",
+          property: "worldTimeRate",
+          keyframes: [
+            { id: "vr0", time: 0, value: 1 },
+            { id: "vr1", time: 1, value: 2 },
+          ],
+        },
+      ],
     };
     const at = evaluate3DViewAtTime(view, t, 0.5);
     expect(at.width).toBe(150);
-    expect(at.opacity).toBe(0.625);
+    expect(at.opacity).toBe(0.75);
+    expect(at.visible).toBe(false);
+    expect(at.worldTime?.rate).toBe(1.5);
   });
 });
