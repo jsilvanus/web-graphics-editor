@@ -24,6 +24,7 @@ This is the implementation roadmap for the 3D editor. Keep the architecture modu
 - [x] duplicate/extract faces
 - [x] normals/recalculate/flip normals
 - [x] basic topology validation
+- [x] vertex/edge/face gizmo interactions, numeric bevel/inset, and topology health
 
 ## 2. Materials & appearance
 
@@ -47,6 +48,8 @@ This is the implementation roadmap for the 3D editor. Keep the architecture modu
 - [x] object visibility
 - [x] View object-selection/render selection
 - [x] View selection connected to rendering
+- [x] six primitive presets, duplicate/delete, complete camera/light controls, and viewport helpers
+- [x] unified reversible object and mesh-edit history
 
 ## 4. 3D animation
 

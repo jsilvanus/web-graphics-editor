@@ -14,7 +14,7 @@ export function createThreeDMeshEditController(
   camera: THREE.Camera,
   renderer: THREE.WebGLRenderer,
   onChange: (geometry: Graphics3DMesh["geometry"]) => void,
-  onExtract?: (mesh: Graphics3DMesh) => void,
+  onExtract?: (mesh: Graphics3DMesh, sourceGeometry: Graphics3DMesh["geometry"]) => void,
   onDraggingChanged?: (dragging: boolean) => void,
 ): ThreeDMeshEditController {
   return createMeshEditController(scene, camera, renderer, onChange, onExtract, onDraggingChanged);

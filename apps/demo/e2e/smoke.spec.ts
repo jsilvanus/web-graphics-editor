@@ -51,7 +51,7 @@ test("2D editor loads and edits a layer", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("3D workspace loads, selects and extrudes", async ({ page }) => {
+test("3D workspace modeling and unified history work", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/?editor=3d");
 
@@ -82,6 +82,34 @@ test("3D workspace loads, selects and extrudes", async ({ page }) => {
 
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   expect((await boxMesh()).geometry.vertices.length).toBe(before);
+
+  await page.getByRole("button", { name: "Faces", exact: true }).click();
+  await page.mouse.click(canvas.x + canvas.width * 0.54, canvas.y + canvas.height * 0.48);
+  await page.getByRole("button", { name: "Extract", exact: true }).click();
+  await expect.poll(async () => (await world()).meshes.length).toBe(4);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(async () => (await world()).meshes.length).toBe(3);
+
+  // Object changes share the same reversible world history as mesh edits.
+  await page.getByText("+ Add Mesh", { exact: true }).click();
+  await page.getByRole("button", { name: "Add torus", exact: true }).click();
+  await expect.poll(async () => (await world()).meshes.length).toBe(4);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(async () => (await world()).meshes.length).toBe(3);
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect.poll(async () => (await world()).meshes.length).toBe(4);
+
+  await page.getByRole("button", { name: "Torus", exact: true }).click();
+  await page.getByRole("button", { name: "Duplicate", exact: true }).click();
+  await expect.poll(async () => (await world()).meshes.length).toBe(5);
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await world()).meshes.length).toBe(4);
+
+  await page.getByRole("button", { name: "Shadows", exact: true }).click();
+  await page.getByRole("button", { name: "Grid", exact: true }).click();
+  await page.getByRole("button", { name: "Front", exact: true }).click();
+  await page.getByRole("button", { name: /directional · key/ }).click();
+  await expect(page.getByRole("button", { name: "Delete light", exact: true })).toBeVisible();
 
   expect(errors).toEqual([]);
 });

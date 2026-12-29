@@ -150,7 +150,14 @@ export {
   createThreeScene,
 } from "./3d-renderer";
 export type { Graphics3DRenderer, Graphics3DRenderOptions } from "./3d-renderer";
-export { createBoxMesh, createCylinderMesh, createSphereMesh, createConeMesh } from "./3d-primitives";
+export {
+  createBoxMesh,
+  createCylinderMesh,
+  createSphereMesh,
+  createConeMesh,
+  createPlaneMesh,
+  createTorusMesh,
+} from "./3d-primitives";
 export { moveMeshVertices, deleteMeshFaces, mergeMeshVertices, extrudeMeshFace } from "./3d-mesh";
 export {
   graphicsMeshToHalfEdge,
