@@ -180,14 +180,14 @@ flowchart LR
 
 **Goal:** Ensure every export format (`POST /render`, `POST /pdf`, `POST /video`) renders `3d-view` layers with visual parity to the editor (depends on **D3D-1**).
 
-- [ ] **5.1 Bundle 3D headless renderer into `render-service`** (`apps/render-service/scripts/build-evaluator.mjs`, new `apps/render-service/src/three-bridge.mjs`, `packages/graphics-editor/src/png-export.ts`, `video-export.ts`):
+- [x] **5.1 Bundle 3D headless renderer into `render-service`** (`apps/render-service/scripts/build-evaluator.mjs`, new `apps/render-service/src/three-bridge.mjs`, `packages/graphics-editor/src/png-export.ts`, `video-export.ts`):
   - Bundle `@jsilvanus/graphics-editor`'s pure 3D scene builder + `evaluateWorldAtTime` + Three.js into a local vendored script loaded inside the offline Chromium page (zero network requests).
   - Resolve media-library texture assets in `png-export.ts` and `video-export.ts` just like 2D image layers.
-- [ ] **5.2 Add `case "3d-view"` to HTML/PDF/Video rendering** (`apps/render-service/src/html.mjs`, `render.mjs`, `pdf.mjs`, `video.mjs`):
+- [x] **5.2 Add `case "3d-view"` to HTML/PDF/Video rendering** (`apps/render-service/src/html.mjs`, `render.mjs`, `pdf.mjs`, `video.mjs`):
   - Emit `<canvas class="layer layer-3d-view" data-id="..." data-view3d-id="...">` with evaluated 2D geometry, opacity, and visibility.
   - Before taking a screenshot (PNG/PDF) or capturing each frame `t` (MP4 video), invoke the injected in-page 3D renderer for all visible `3d-view` layers at timestamp `t` (reusing one WebGL context across video frames).
   - Respect `renderSettings` (`shadows`, `background`, `backgroundOpacity`, `environmentColor`, `environmentIntensity`, `resolutionScale`, `maxPixelRatio`) and enforce safe vertex/texture limits.
-- [ ] **5.3 Export parity tests** (`apps/render-service/test/3d-view.test.mjs`, `apps/demo/e2e/export-compare.spec.ts`):
+- [x] **5.3 Export parity tests** (`apps/render-service/test/3d-view.test.mjs`, `apps/demo/e2e/export-compare.spec.ts`):
   - Test static 3D view PNG export, transparent compositing over 2D layers, textured 3D mesh export, PDF export, and animated 3D MP4 video export (confirming frames differ across time as the mesh rotates).
 
 **Done when:**
