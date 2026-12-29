@@ -17,7 +17,7 @@ COPY apps/render-service/src ./apps/render-service/src
 
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates ffmpeg \
-    && npm ci --omit=dev --workspace=@jsilvanus/graphics-render-service \
+    && npm ci --omit=dev --workspace=@jsilvanus/graphics-render-service --workspace=@jsilvanus/graphics-editor \
     && node node_modules/playwright-core/cli.js install --with-deps chromium \
     && npm run build:evaluator --workspace=@jsilvanus/graphics-render-service \
     && rm -rf /var/lib/apt/lists/*
