@@ -23,10 +23,13 @@ describe("mesh normals", () => {
 
   it("flips selected face winding and invalidates normals", () => {
     const source = mesh([0, 1, 2], [0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    source.geometry.faceUv = [0, 0, 1, 0, 0, 1];
     const withNormals = recalculateNormals(source);
     const result = flipFaces(withNormals, new Set([0]));
     expect(result.geometry.indices).toEqual([0, 2, 1]);
     expect(result.geometry.normals).toBeUndefined();
+    expect(result.geometry.faceUv).toEqual([0, 0, 0, 1, 1, 0]);
+    expect(source.geometry.faceUv).toEqual([0, 0, 1, 0, 0, 1]);
   });
 
   it("leaves geometry unchanged when no faces are selected", () => {

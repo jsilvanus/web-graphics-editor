@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Layer, Graphics3DView, Graphics3DWorld } from "../../types";
+import type { Layer, Graphics3DView, Graphics3DWorld, GraphicsAsset } from "../../types";
 import { ThreeGraphics3DRenderer } from "../../3d-renderer";
 import { create3DRenderCacheKey, get3DRenderCache, set3DRenderCache } from "../../3d-render-cache";
 import { get3DOutputSize } from "../../3d-render-resolution";
@@ -10,9 +10,10 @@ export interface ThreeDViewLayerProps {
   view: Graphics3DView;
   world: Graphics3DWorld;
   currentTime: number;
+  assets?: GraphicsAsset[];
 }
 
-export function ThreeDViewLayer({ layer, view, world, currentTime }: ThreeDViewLayerProps) {
+export function ThreeDViewLayer({ layer, view, world, currentTime, assets = [] }: ThreeDViewLayerProps) {
   const [cachedImage, setCachedImage] = useState<string | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<ThreeGraphics3DRenderer | null>(null);
@@ -33,6 +34,7 @@ export function ThreeDViewLayer({ layer, view, world, currentTime }: ThreeDViewL
     shadows: settings.shadows,
     environmentColor: settings.environmentColor,
     environmentIntensity: settings.environmentIntensity,
+    assets,
   };
   const renderWorld = {
     ...world,
@@ -41,7 +43,7 @@ export function ThreeDViewLayer({ layer, view, world, currentTime }: ThreeDViewL
     lights: mappedWorld.lights,
   };
   const renderKey = camera
-    ? `${create3DRenderCacheKey(renderWorld, camera, view, output.width, output.height, pixelRatio)}@${mappedWorld.worldTime}`
+    ? `${create3DRenderCacheKey(renderWorld, camera, view, output.width, output.height, pixelRatio, assets)}@${mappedWorld.worldTime}`
     : "";
   useEffect(() => {
     if (!live || !camera) return;
@@ -57,26 +59,41 @@ export function ThreeDViewLayer({ layer, view, world, currentTime }: ThreeDViewL
   }, [live, camera?.id, layer.id]);
   useEffect(() => {
     if (!camera) return;
-    if (live) {
-      rendererRef.current?.render(renderWorld, camera, view, renderOptions);
-      return;
-    }
-    const cached = get3DRenderCache(renderKey);
-    if (cached) {
-      setCachedImage(cached.image);
-      return;
-    }
-    const host = document.createElement("div"),
-      renderer = new ThreeGraphics3DRenderer();
-    renderer.mount(host, true);
-    renderer.render(renderWorld, camera, view, renderOptions);
-    const canvas = renderer.getCanvas();
-    if (canvas) {
-      const image = canvas.toDataURL("image/png");
-      set3DRenderCache(renderKey, image);
-      setCachedImage(image);
-    }
-    renderer.dispose();
+    let cancelled = false;
+    const render = async () => {
+      if (live) {
+        const renderer = rendererRef.current;
+        if (!renderer) return;
+        await renderer.preload(renderWorld, assets);
+        if (!cancelled) renderer.render(renderWorld, camera, view, renderOptions);
+        return;
+      }
+      const cached = get3DRenderCache(renderKey);
+      if (cached) {
+        if (!cancelled) setCachedImage(cached.image);
+        return;
+      }
+      const host = document.createElement("div");
+      const renderer = new ThreeGraphics3DRenderer();
+      renderer.mount(host, true);
+      try {
+        await renderer.preload(renderWorld, assets);
+        if (cancelled) return;
+        renderer.render(renderWorld, camera, view, renderOptions);
+        const canvas = renderer.getCanvas();
+        if (canvas) {
+          const image = canvas.toDataURL("image/png");
+          set3DRenderCache(renderKey, image);
+          setCachedImage(image);
+        }
+      } finally {
+        renderer.dispose();
+      }
+    };
+    void render().catch(error => console.error("Failed to render textured 3D view.", error));
+    return () => {
+      cancelled = true;
+    };
   }, [
     renderKey,
     live,
@@ -92,6 +109,7 @@ export function ThreeDViewLayer({ layer, view, world, currentTime }: ThreeDViewL
     settings.shadows,
     settings.environmentColor,
     settings.environmentIntensity,
+    assets,
   ]);
   if (!camera) return null;
   const opacity = Math.max(0, Math.min(1, Number(layer.style?.opacity ?? 1)));

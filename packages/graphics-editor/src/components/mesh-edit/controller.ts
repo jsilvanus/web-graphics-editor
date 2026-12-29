@@ -465,6 +465,24 @@ export function createMeshEditController(
       dragData = null;
       dragOrigin = null;
     },
+    assignSelectedFacesMaterial(slotIndex) {
+      if (
+        !state.data ||
+        state.mode !== "faces" ||
+        !selection.faces.size ||
+        !Number.isInteger(slotIndex) ||
+        slotIndex < 0 ||
+        slotIndex >= (state.data.materialSlots?.length ?? 0)
+      )
+        return;
+      const before = currentSnapshot();
+      const faceMaterials = Array.from(
+        { length: state.data.geometry.indices.length / 3 },
+        (_, index) => state.data!.geometry.faceMaterials?.[index] ?? 0,
+      );
+      for (const face of selection.faces) faceMaterials[face] = slotIndex;
+      updateGeometry({ ...state.data, geometry: { ...state.data.geometry, faceMaterials } }, before);
+    },
     dispose() {
       historyListeners.clear();
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);

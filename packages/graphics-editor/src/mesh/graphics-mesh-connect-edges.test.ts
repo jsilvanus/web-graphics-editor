@@ -14,6 +14,9 @@ function mesh(indices: number[], vertices: number[] = [0, 0, 0, 1, 0, 0, 0, 1, 0
 describe("connectGraphicsMeshEdges", () => {
   it("creates a cut path between edges across adjacent triangles", () => {
     const source = mesh([0, 1, 2, 1, 3, 2]);
+    source.geometry.uv = [0, 0, 1, 0, 0, 1, 1, 1];
+    source.geometry.faceUv = [0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1];
+    source.geometry.faceMaterials = [0, 1];
     const result = connectGraphicsMeshEdges(source, edgeKey(0, 1), edgeKey(2, 3));
 
     // Two edge midpoints plus the point where the cut crosses the diagonal.
@@ -22,6 +25,9 @@ describe("connectGraphicsMeshEdges", () => {
     // and (3·6 + 6) / 2 = 12 edges.
     expect(result.mesh.geometry.indices).toHaveLength(18);
     expect(result.mesh.geometry.normals).toBeUndefined();
+    expect(result.mesh.geometry.uv).toHaveLength((result.mesh.geometry.vertices.length / 3) * 2);
+    expect(result.mesh.geometry.faceUv).toHaveLength(result.mesh.geometry.indices.length * 2);
+    expect(result.mesh.geometry.faceMaterials).toHaveLength(result.mesh.geometry.indices.length / 3);
     expect(meshEdges(result.mesh)).toHaveLength(12);
   });
 

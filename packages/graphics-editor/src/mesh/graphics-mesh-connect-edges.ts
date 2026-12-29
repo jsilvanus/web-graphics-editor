@@ -1,4 +1,5 @@
 import type { Graphics3DMesh } from "../types";
+import { preserveFaceMaterials, preserveFaceUV, preserveUV } from "./uv";
 import { edgeFaces, edgeIdForVertices } from "./topology";
 import { splitEdge } from "./split-edge";
 import { splitFace } from "./split-face";
@@ -153,13 +154,17 @@ function buildTopology(mesh: Graphics3DMesh): HalfEdgeMesh {
 }
 
 function graphicsMeshFromTopology(source: Graphics3DMesh, topology: HalfEdgeMesh): Graphics3DMesh {
+  const geometry = {
+    ...source.geometry,
+    vertices: [...topology.positions],
+    indices: polygonsFromHalfEdges(topology).flat(),
+    normals: undefined,
+    uv: preserveUV(source.geometry, topology.positions),
+  };
+  geometry.faceMaterials = preserveFaceMaterials(source.geometry, geometry);
+  geometry.faceUv = preserveFaceUV(source.geometry, geometry);
   return {
     ...source,
-    geometry: {
-      ...source.geometry,
-      vertices: [...topology.positions],
-      indices: polygonsFromHalfEdges(topology).flat(),
-      normals: undefined,
-    },
+    geometry,
   };
 }

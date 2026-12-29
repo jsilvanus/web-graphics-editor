@@ -70,11 +70,22 @@ export function flipFaces(mesh: Graphics3DMesh, faceIds: Set<number>): Graphics3
   if (!faceIds.size) return mesh;
 
   const indices = [...mesh.geometry.indices];
+  const faceUv = mesh.geometry.faceUv ? [...mesh.geometry.faceUv] : undefined;
   for (const faceId of faceIds) {
     if (!Number.isInteger(faceId) || faceId < 0) continue;
     const offset = faceId * 3;
     if (offset + 2 >= indices.length) continue;
     [indices[offset + 1], indices[offset + 2]] = [indices[offset + 2], indices[offset + 1]];
+    if (faceUv) {
+      if (!faceUv.every(Number.isFinite)) continue;
+      const uvOffset = faceId * 6;
+      [faceUv[uvOffset + 2], faceUv[uvOffset + 3], faceUv[uvOffset + 4], faceUv[uvOffset + 5]] = [
+        faceUv[uvOffset + 4],
+        faceUv[uvOffset + 5],
+        faceUv[uvOffset + 2],
+        faceUv[uvOffset + 3],
+      ];
+    }
   }
 
   return {
@@ -83,6 +94,7 @@ export function flipFaces(mesh: Graphics3DMesh, faceIds: Set<number>): Graphics3
       ...mesh.geometry,
       indices,
       normals: undefined,
+      faceUv,
     },
   };
 }

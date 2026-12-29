@@ -1,4 +1,4 @@
-import type { Graphics3DCamera, Graphics3DView, Graphics3DWorld } from "./types";
+import type { Graphics3DCamera, Graphics3DView, Graphics3DWorld, GraphicsAsset } from "./types";
 
 export interface Graphics3DRenderCacheEntry {
   key: string;
@@ -40,6 +40,7 @@ export function create3DRenderCacheKey(
   width: number,
   height: number,
   pixelRatio: number,
+  assets: GraphicsAsset[] = [],
 ): string {
   return stable({
     world,
@@ -49,6 +50,7 @@ export function create3DRenderCacheKey(
     width,
     height,
     pixelRatio,
+    assets: assets.map(asset => [asset.id, asset.url]),
   });
 }
 

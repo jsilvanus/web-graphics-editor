@@ -50,5 +50,6 @@ export interface ThreeDMeshEditController {
   shrinkSelectedFaces: () => void;
   recalculateNormals: () => void;
   flipSelectedFaces: () => void;
+  assignSelectedFacesMaterial: (slotIndex: number) => void;
   dispose: () => void;
 }

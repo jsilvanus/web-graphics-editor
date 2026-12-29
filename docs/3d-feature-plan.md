@@ -34,9 +34,9 @@ This is the implementation roadmap for the 3D editor. Keep the architecture modu
 - [x] metalness
 - [x] opacity/transparency
 - [x] wireframe
-- [ ] textures/images
-- [ ] UV coordinates/editor
-- [ ] material assignment per face
+- [x] textures/images
+- [x] UV coordinates/editor
+- [x] material assignment per face
 - [x] proper lighting controls
 
 ## 3. Scene/world editing

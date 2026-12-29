@@ -9,6 +9,7 @@ import {
   createSphereMesh,
   defaultGraphicsDocument,
   type Graphics3DWorld,
+  type GraphicsAsset,
   type GraphicsDocument,
 } from "@jsilvanus/graphics-editor";
 import "./style.css";
@@ -66,6 +67,15 @@ const initialWorld: Graphics3DWorld = {
     { id: "key", type: "directional", position: [4, 7, 5], intensity: 2 },
   ],
 };
+const demo3dAssets: GraphicsAsset[] = [
+  {
+    id: "demo-grid-texture",
+    name: "Demo grid texture",
+    type: "image" as const,
+    mimeType: "image/svg+xml",
+    url: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Crect width='64' height='64' fill='%23e9e9e9'/%3E%3Cpath d='M0 0h64v64H0zM0 16h64M0 32h64M0 48h64M16 0v64M32 0v64M48 0v64' fill='none' stroke='%2388aaff' stroke-width='2'/%3E%3C/svg%3E",
+  },
+];
 
 type Tab = "2d" | "3d";
 
@@ -99,6 +109,7 @@ function App() {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [document, setDocument] = useState<GraphicsDocument>(defaultGraphicsDocument);
   const [world, setWorld] = useState<Graphics3DWorld>(initialWorld);
+  const [worldAssets, setWorldAssets] = useState(demo3dAssets);
   const [fillInValues, setFillInValues] = useState<Record<string, string>>({});
   const [previewValues, setPreviewValues] = useState(false);
   const [mediaLibraryAvailable, setMediaLibraryAvailable] = useState(true);
@@ -159,7 +170,17 @@ function App() {
         </ErrorBoundary>
       ) : (
         <ErrorBoundary key="3d">
-          <ThreeDWorkspace world={world} onChange={setWorld} className="demo-3d" />
+          <ThreeDWorkspace
+            world={world}
+            assets={worldAssets}
+            onUploadAsset={async file => {
+              const asset = await uploadDemoImage(file);
+              setWorldAssets(current => [...current.filter(item => item.id !== asset.id), asset]);
+              return asset;
+            }}
+            onChange={setWorld}
+            className="demo-3d"
+          />
           <details>
             <summary>3D world JSON</summary>
             <pre>{JSON.stringify(world, null, 2)}</pre>

@@ -28,7 +28,12 @@ export function weldVertices(mesh: Graphics3DMesh, vertexIds?: number[], toleran
         mesh.geometry.vertices[j * 3 + 1],
         mesh.geometry.vertices[j * 3 + 2],
       ];
-      if (distance(a, b) <= limit) {
+      const uvMatches =
+        mesh.geometry.faceUv ||
+        !mesh.geometry.uv ||
+        (mesh.geometry.uv[i * 2] === mesh.geometry.uv[j * 2] &&
+          mesh.geometry.uv[i * 2 + 1] === mesh.geometry.uv[j * 2 + 1]);
+      if (distance(a, b) <= limit && uvMatches) {
         representatives[i] = representatives[j];
         break;
       }
@@ -38,15 +43,32 @@ export function weldVertices(mesh: Graphics3DMesh, vertexIds?: number[], toleran
   const used = [...new Set(representatives)];
   const remap = new Map(used.map((old, next) => [old, next]));
   const vertices: number[] = [];
-  for (const old of used)
+  const uv: number[] = [];
+  const normals: number[] = [];
+  for (const old of used) {
     vertices.push(
       mesh.geometry.vertices[old * 3],
       mesh.geometry.vertices[old * 3 + 1],
       mesh.geometry.vertices[old * 3 + 2],
     );
+    if (mesh.geometry.uv) uv.push(mesh.geometry.uv[old * 2], mesh.geometry.uv[old * 2 + 1]);
+    if (mesh.geometry.normals)
+      normals.push(
+        mesh.geometry.normals[old * 3],
+        mesh.geometry.normals[old * 3 + 1],
+        mesh.geometry.normals[old * 3 + 2],
+      );
+  }
   const indexMap = representatives.map(old => remap.get(old)!);
   return {
     ...mesh,
-    geometry: { ...mesh.geometry, vertices, indices: mesh.geometry.indices.map(index => indexMap[index]) },
+    geometry: {
+      ...mesh.geometry,
+      vertices,
+      indices: mesh.geometry.indices.map(index => indexMap[index]),
+      uv: uv.length ? uv : undefined,
+      normals: normals.length ? normals : undefined,
+      faceUv: mesh.geometry.faceUv,
+    },
   };
 }

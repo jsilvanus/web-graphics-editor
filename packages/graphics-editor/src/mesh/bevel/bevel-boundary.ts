@@ -1,5 +1,6 @@
 import type { Graphics3DMesh } from "../../types";
 import { faceCornerForEdge, type BevelEdgeContext } from "./bevel-topology";
+import { preserveFaceMaterials, preserveFaceUV, preserveUV } from "../uv";
 
 type Vec3 = [number, number, number];
 
@@ -32,7 +33,19 @@ export function buildBoundaryBevel(
   indices[base + 2] = inner[2];
   const reversed = ids.includes(a) && ids.includes(b) && ids[(ids.indexOf(a) + 1) % 3] === b;
   indices.push(...(reversed ? [a, b, ibIndex, a, ibIndex, iaIndex] : [a, iaIndex, ibIndex, a, ibIndex, b]));
-  return { ...mesh, geometry: { ...mesh.geometry, vertices, indices, normals: undefined, uv: undefined } };
+  const geometry = {
+    ...mesh.geometry,
+    vertices,
+    indices,
+    normals: undefined,
+    uv: preserveUV(mesh.geometry, vertices),
+  };
+  geometry.faceMaterials = preserveFaceMaterials(mesh.geometry, geometry);
+  geometry.faceUv = preserveFaceUV(mesh.geometry, geometry);
+  return {
+    ...mesh,
+    geometry,
+  };
 }
 
 function point(mesh: Graphics3DMesh, i: number): Vec3 {

@@ -3,6 +3,9 @@ import type { Graphics3DCamera, Graphics3DView, Graphics3DWorld } from "./types"
 import { createThreeCamera } from "./3d-renderer-camera";
 import { createThreeGeometry } from "./3d-renderer-geometry";
 import { createThreeScene } from "./3d-renderer-scene";
+import { TextureCache, textureAssetsForMaterials } from "./3d-texture-cache";
+import { disposeThreeScene } from "./3d-renderer-scene";
+import type { GraphicsAsset } from "./types";
 
 export interface Graphics3DRenderOptions {
   background?: string | number;
@@ -13,6 +16,7 @@ export interface Graphics3DRenderOptions {
   shadows?: boolean;
   environmentColor?: string;
   environmentIntensity?: number;
+  assets?: GraphicsAsset[];
 }
 export interface Graphics3DRenderer {
   render(
@@ -31,6 +35,8 @@ export { createThreeCamera, createThreeGeometry, createThreeScene };
 export class ThreeGraphics3DRenderer implements Graphics3DRenderer {
   private renderer?: THREE.WebGLRenderer;
   private container?: HTMLElement;
+  private scene?: THREE.Scene;
+  private readonly textures = new TextureCache();
   mount(container: HTMLElement, preserveDrawingBuffer = false): void {
     this.container = container;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer });
@@ -49,7 +55,11 @@ export class ThreeGraphics3DRenderer implements Graphics3DRenderer {
       shadows: options.shadows,
       environmentColor: options.environmentColor,
       environmentIntensity: options.environmentIntensity,
+      assets: options.assets,
+      textureCache: this.textures,
     });
+    if (this.scene) disposeThreeScene(this.scene);
+    this.scene = scene;
     const backgroundOpacity = Math.max(0, Math.min(1, options.backgroundOpacity ?? 1));
     if (options.background !== undefined) scene.background = new THREE.Color(options.background);
     if (!this.renderer) return scene;
@@ -67,6 +77,17 @@ export class ThreeGraphics3DRenderer implements Graphics3DRenderer {
     this.renderer.render(scene, createThreeCamera(camera, width / height));
     return scene;
   }
+  async preload(world: Graphics3DWorld, assets: GraphicsAsset[] = []): Promise<void> {
+    const materialValues = [
+      ...(world.materials ?? []),
+      ...world.meshes.flatMap(mesh => (mesh.material ? [mesh.material] : [])),
+    ];
+    await Promise.all(
+      textureAssetsForMaterials(materialValues, assets).map(({ asset, purpose }) =>
+        this.textures.preload([asset], purpose),
+      ),
+    );
+  }
   resize(width = this.container?.clientWidth || 1, height = this.container?.clientHeight || 1): void {
     this.renderer?.setSize(Math.max(1, width), Math.max(1, height), false);
   }
@@ -74,6 +95,8 @@ export class ThreeGraphics3DRenderer implements Graphics3DRenderer {
     return this.renderer?.domElement;
   }
   dispose(): void {
+    if (this.scene) disposeThreeScene(this.scene);
+    this.textures.dispose();
     this.renderer?.dispose();
     this.renderer?.domElement.remove();
     this.renderer = undefined;

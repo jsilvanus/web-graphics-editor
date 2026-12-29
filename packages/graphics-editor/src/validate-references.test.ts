@@ -127,7 +127,7 @@ describe("document reference integrity", () => {
     expect(result.errors).toEqual(
       expect.arrayContaining([
         '3D view "view" cameraId references missing id "missing-camera"',
-        'world "world" mesh "mesh" textureAssetId references missing id "missing-texture"',
+        'world "world" mesh "mesh" material textureAssetId references missing id "missing-texture"',
       ]),
     );
   });
@@ -141,6 +141,24 @@ describe("document reference integrity", () => {
       expect.arrayContaining([
         'assets contains duplicate id "font"',
         'layer "title" fontAssetId "texture" is not a font asset',
+      ]),
+    );
+  });
+
+  it("validates material slots and per-face assignments", () => {
+    const d = base();
+    const world = d.worlds3d![0];
+    world.materials = [{ id: "red", textureAssetId: "texture" }];
+    world.meshes[0].materialSlots = ["red", "missing"];
+    world.meshes[0].geometry.faceMaterials = [2, 0];
+    world.meshes[0].geometry.faceUv = [0, 0];
+    const result = validateDocumentReferences(d);
+    expect(result.errors).toEqual(
+      expect.arrayContaining([
+        'world "world" mesh "mesh" materialSlots references missing id "missing"',
+        'world "world" mesh "mesh" faceMaterials length does not match face count',
+        'world "world" mesh "mesh" faceMaterials index "2" is out of range',
+        'world "world" mesh "mesh" faceUv length does not match index count',
       ]),
     );
   });

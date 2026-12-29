@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { Graphics3DCamera, Graphics3DLight, Graphics3DMesh, Graphics3DWorld } from "./types";
+import type {
+  Graphics3DMaterial,
+  Graphics3DCamera,
+  Graphics3DLight,
+  Graphics3DMesh,
+  Graphics3DWorld,
+  GraphicsAsset,
+} from "./types";
+import type { AssetUploadHost } from "./asset-upload";
 import {
   createBoxMesh,
   createConeMesh,
@@ -24,6 +32,8 @@ export interface ThreeDWorkspaceProps {
   onChange: (world: Graphics3DWorld) => void;
   history?: WorldHistory;
   onHistoryChange?: (history: WorldHistory) => void;
+  assets?: GraphicsAsset[];
+  onUploadAsset?: AssetUploadHost;
   className?: string;
 }
 
@@ -34,6 +44,8 @@ export function ThreeDWorkspace({
   onChange,
   history,
   onHistoryChange,
+  assets = [],
+  onUploadAsset,
   className,
 }: ThreeDWorkspaceProps) {
   const world = inputWorld.cameras.length ? inputWorld : { ...inputWorld, cameras: [DEFAULT_CAMERA] };
@@ -44,11 +56,15 @@ export function ThreeDWorkspace({
   const transactionRef = useRef<{ before: Graphics3DWorld; label: string } | null>(null);
   const [, refreshHistory] = useState(0);
   const operationId = useRef(0);
+  const [uploadedAssets, setUploadedAssets] = useState<GraphicsAsset[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(world.meshes[0]?.id ?? null);
   const [selectedLightId, setSelectedLightId] = useState<string | null>(null);
   const [cameraId, setCameraId] = useState(world.cameras[0]?.id ?? DEFAULT_CAMERA.id);
   const [mode, setMode] = useState<"translate" | "rotate" | "scale">("translate");
   const [editCamera, setEditCamera] = useState(false);
+  const availableAssets = [...assets, ...uploadedAssets].filter(
+    (asset, index, all) => all.findIndex(item => item.id === asset.id) === index,
+  );
 
   const publishHistory = useCallback(() => {
     refreshHistory(value => value + 1);
@@ -277,6 +293,49 @@ export function ThreeDWorkspace({
     setSelectedLightId(null);
   }, [changeWorld, selectedLightId]);
 
+  const addMaterial = useCallback(() => {
+    const current = worldRef.current;
+    const id = `material-${Date.now()}`;
+    const material: Graphics3DMaterial = {
+      id,
+      name: `Material ${(current.materials?.length ?? 0) + 1}`,
+      color: "#78a9ff",
+    };
+    const meshes = selectedId
+      ? current.meshes.map(mesh =>
+          mesh.id === selectedId ? { ...mesh, materialSlots: [...(mesh.materialSlots ?? []), id] } : mesh,
+        )
+      : current.meshes;
+    changeWorld({ ...current, materials: [...(current.materials ?? []), material], meshes }, "Add material");
+  }, [changeWorld, selectedId]);
+
+  const updateMaterial = useCallback(
+    (id: string, patch: Partial<Graphics3DMaterial>) => {
+      const current = worldRef.current;
+      changeWorld(
+        {
+          ...current,
+          materials: (current.materials ?? []).map(material =>
+            material.id === id ? { ...material, ...patch } : material,
+          ),
+        },
+        `Update material ${id}`,
+      );
+    },
+    [changeWorld],
+  );
+
+  const uploadAsset = useCallback(
+    async (file: File) => {
+      if (!onUploadAsset) throw new Error("No texture upload host is configured.");
+      const asset = await onUploadAsset(file);
+      if (asset.type !== "image") throw new Error("The upload host did not return an image asset.");
+      setUploadedAssets(current => [...current.filter(item => item.id !== asset.id), asset]);
+      return asset;
+    },
+    [onUploadAsset],
+  );
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     if (target.closest("input, textarea, select")) return;
@@ -326,6 +385,7 @@ export function ThreeDWorkspace({
           setEditCamera(false);
         }}
         onChange={changeWorld}
+        assets={availableAssets}
         onEditStart={beginEdit}
         onEditEnd={endEdit}
         onUndo={undo}
@@ -366,6 +426,10 @@ export function ThreeDWorkspace({
         onAddCamera={addCamera}
         onDeleteCamera={deleteCamera}
         onAddLight={addLight}
+        assets={availableAssets}
+        onUploadAsset={onUploadAsset ? uploadAsset : undefined}
+        onAddMaterial={addMaterial}
+        onUpdateMaterial={updateMaterial}
       />
     </div>
   );

@@ -115,7 +115,14 @@ export function recalculateMeshNormals(data: Graphics3DMesh): Graphics3DMesh {
       const offset = face * 3;
       [indices[offset + 1], indices[offset + 2]] = [indices[offset + 2], indices[offset + 1]];
     }
-  return recalculateNormals({ ...data, geometry: { ...data.geometry, indices } });
+  const faceUv = data.geometry.faceUv ? [...data.geometry.faceUv] : undefined;
+  for (const [face, flip] of flipped)
+    if (flip && faceUv) {
+      const offset = face * 6;
+      [faceUv[offset + 2], faceUv[offset + 4]] = [faceUv[offset + 4], faceUv[offset + 2]];
+      [faceUv[offset + 3], faceUv[offset + 5]] = [faceUv[offset + 5], faceUv[offset + 3]];
+    }
+  return recalculateNormals({ ...data, geometry: { ...data.geometry, indices, faceUv } });
 }
 
 export function flipMeshFaces(data: Graphics3DMesh, faces: Set<number>): Graphics3DMesh {
