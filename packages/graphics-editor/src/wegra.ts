@@ -259,7 +259,11 @@ export async function serializeWegra(project: WegraProject): Promise<Uint8Array>
     }
   }
   const worlds3d = project.document.worlds3d ?? [];
-  const { worlds3d: _inlineWorlds, ...withoutInlineWorlds } = project.document;
+  const {
+    worlds3d: _inlineWorlds,
+    worldHistories: documentWorldHistories,
+    ...withoutInlineWorlds
+  } = project.document;
   const document = { ...withoutInlineWorlds, assets: embedded };
   const manifest: WegraManifest = {
     format: WEGRA_FORMAT,
@@ -291,7 +295,9 @@ export async function serializeWegra(project: WegraProject): Promise<Uint8Array>
     const worldProject = {
       world,
       assets: assets,
-      history: project.worldHistories?.find(history => history.worldId === world.id),
+      history: (project.worldHistories ?? documentWorldHistories)?.find(
+        history => history.worldId === world.id,
+      ),
       provenance: world.provenance,
     };
     files.push(...(await createWegra3DFiles(worldProject, `worlds3d/${encodeURIComponent(world.id)}/`)));
@@ -330,6 +336,10 @@ export function deserializeWegra(bytes: Uint8Array): WegraProject {
       ...(document.assets ?? []).filter(asset => !embeddedAssets.some(item => item.id === asset.id)),
       ...embeddedAssets,
     ];
+    const histories = embeddedWorlds
+      .map(project => project.history)
+      .filter((history): history is WorldHistory => Boolean(history));
+    if (histories.length) document.worldHistories = histories;
   }
   return {
     document,

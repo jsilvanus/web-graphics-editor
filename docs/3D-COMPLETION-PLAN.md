@@ -199,14 +199,14 @@ flowchart LR
 
 **Goal:** Let users in `GraphicsEditor` and `apps/studio` create, model, animate, import, and export 3D worlds without leaving their project (depends on **D3D-2**).
 
-- [ ] **6.1 In-editor 3D World modal/mode** (`GraphicsEditor.tsx`):
+- [x] **6.1 In-editor 3D World modal/mode** (`GraphicsEditor.tsx`):
   - Clicking **"Edit 3D World"** on a selected `3d-view` opens `ThreeDWorkspace` (passing the document's `world`, `assets`, `mediaLibrary`, and `onUploadAsset` for textures) directly inside the editor; closing returns to the 2D canvas with live updated `ThreeDViewLayer`s and recorded history.
   - Support creating a new world, reusing an existing world across multiple views, or importing `.wegra3d` / `.glb` straight into a document.
-- [ ] **6.2 Studio & Demo integration** (`apps/studio/src/EditorScreen.tsx`, `apps/demo/src/main.tsx`):
+- [x] **6.2 Studio & Demo integration** (`apps/studio/src/EditorScreen.tsx`, `apps/demo/src/main.tsx`):
   - Enable 3D view insertion & world editing inside `apps/studio` (saving `worlds3d`/`views3d` cleanly through Postgres/versioning/provenance, and exporting `.wegra` v3 / `.wegra3d` / PNG / MP4).
-- [ ] **6.3 (Optional) 3D MCP tools** (`apps/studio/server/mcp.mjs`):
+- [x] **6.3 (Optional) 3D MCP tools** (`apps/studio/server/mcp.mjs`):
   - Add `list_3d_worlds`, `add_3d_view`, `add_3d_mesh`, `update_3d_transform`, and `set_3d_keyframe` with actor pseudonymization and provenance tracking.
-- [ ] **6.4 Documentation sync** (`docs/3d-feature-plan.md`, `README.md`, `docs/STATUS.md`):
+- [x] **6.4 Documentation sync** (`docs/3d-feature-plan.md`, `README.md`, `docs/STATUS.md`):
   - Update checklists and status documentation to reflect completed 3D capabilities.
 
 ---

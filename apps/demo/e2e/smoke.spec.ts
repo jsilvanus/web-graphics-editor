@@ -51,6 +51,39 @@ test("2D editor loads and edits a layer", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("2D editor opens and closes the embedded 3D workspace", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/?editor=2d");
+  await page.getByRole("button", { name: "＋ 3D View", exact: true }).click();
+  await page.getByRole("button", { name: "Edit 3D World", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "3D world editor" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("canvas")).toHaveCount(2);
+  await dialog.getByText("+ Add Mesh", { exact: true }).click();
+  await dialog.getByRole("button", { name: "Add sphere", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Sphere", exact: true })).toBeVisible();
+  await dialog.locator('input[type="file"][accept="image/*"]').setInputFiles({
+    name: "embedded-texture.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2'/>"),
+  });
+  await expect
+    .poll(async () =>
+      (await documentJson(page)).assets.some(
+        (asset: { name: string }) => asset.name === "embedded-texture.svg",
+      ),
+    )
+    .toBe(true);
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => (await documentJson(page)).worlds3d?.[0].meshes.length).toBe(2);
+  await page.getByRole("button", { name: "Create new 3D World", exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.poll(async () => (await documentJson(page)).worlds3d?.length).toBe(2);
+  expect(errors).toEqual([]);
+});
+
 test("3D workspace modeling and unified history work", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/?editor=3d");

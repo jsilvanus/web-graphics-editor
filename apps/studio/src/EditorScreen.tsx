@@ -1365,6 +1365,7 @@ export function EditorScreen({
               initialHistory={project.history ?? undefined}
               mediaLibrary={mediaLibrary}
               mode={isDeck ? "slides" : "design"}
+              enable3D={canEdit}
               onChange={updateDocument}
               onHistoryChange={(nextHistory, nextActors) => {
                 historyRef.current = nextHistory;

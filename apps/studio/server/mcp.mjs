@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   REDACTED_PII_PLACEHOLDER,
   filterPiiSafeLayerPatch,
@@ -102,6 +102,115 @@ export {
 };
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
 
+function mcpWorldProvenance(actorId, provider, model, parentId) {
+  return {
+    source: "ai",
+    createdBy: actorId,
+    createdAt: new Date().toISOString(),
+    aiProvider: provider,
+    aiModel: model,
+    reviewStatus: "unreviewed",
+    ...(parentId ? { parentIds: [parentId] } : {}),
+  };
+}
+
+function worldHash(world) {
+  return createHash("sha256").update(canonicalJson(world)).digest("hex");
+}
+
+function createMcpPrimitiveMesh(primitive, id, options = {}) {
+  const vertices = [];
+  const indices = [];
+  const segments = 24;
+  if (primitive === "box") {
+    vertices.push(
+      -1, -1, -1, 1, -1, -1, 1, 1, -1, -1, 1, -1,
+      -1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1,
+    );
+    indices.push(
+      0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
+      2, 3, 7, 2, 7, 6, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5,
+    );
+  } else if (primitive === "plane") {
+    vertices.push(-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1);
+    indices.push(0, 2, 1, 0, 3, 2);
+  } else if (primitive === "sphere") {
+    const rings = 12;
+    for (let y = 0; y <= rings; y++) {
+      const phi = (y / rings) * Math.PI;
+      for (let x = 0; x < segments; x++) {
+        const theta = (x / segments) * Math.PI * 2;
+        vertices.push(Math.sin(phi) * Math.cos(theta), Math.cos(phi), Math.sin(phi) * Math.sin(theta));
+      }
+    }
+    for (let y = 0; y < rings; y++)
+      for (let x = 0; x < segments; x++) {
+        const a = y * segments + x;
+        const b = y * segments + ((x + 1) % segments);
+        const c = (y + 1) * segments + x;
+        const d = (y + 1) * segments + ((x + 1) % segments);
+        if (y > 0) indices.push(a, c, b);
+        if (y < rings - 1) indices.push(b, c, d);
+      }
+  } else if (primitive === "torus") {
+    const radial = 12;
+    for (let ring = 0; ring < radial; ring++) {
+      const v = (ring / radial) * Math.PI * 2;
+      const distance = 1 + Math.cos(v) * 0.35;
+      for (let segment = 0; segment < segments; segment++) {
+        const u = (segment / segments) * Math.PI * 2;
+        vertices.push(Math.cos(u) * distance, Math.sin(v) * 0.35, Math.sin(u) * distance);
+      }
+    }
+    for (let ring = 0; ring < radial; ring++)
+      for (let segment = 0; segment < segments; segment++) {
+        const a = ring * segments + segment;
+        const b = ((ring + 1) % radial) * segments + segment;
+        const c = ((ring + 1) % radial) * segments + ((segment + 1) % segments);
+        const d = ring * segments + ((segment + 1) % segments);
+        indices.push(a, d, b, d, c, b);
+      }
+  } else {
+    const radiusTop = primitive === "cone" ? 0 : 1;
+    for (let y = 0; y < 2; y++)
+      for (let segment = 0; segment < segments; segment++) {
+        const angle = (segment / segments) * Math.PI * 2;
+        const radius = y === 0 ? 1 : radiusTop;
+        vertices.push(Math.cos(angle) * radius, y - 0.5, Math.sin(angle) * radius);
+      }
+    const bottom = vertices.length / 3;
+    vertices.push(0, -0.5, 0);
+    const top = vertices.length / 3;
+    vertices.push(0, 0.5, 0);
+    for (let segment = 0; segment < segments; segment++) {
+      const next = (segment + 1) % segments;
+      if (primitive === "cone") indices.push(segment, next, top);
+      else
+        indices.push(
+          segment,
+          next,
+          segments + segment,
+          next,
+          segments + next,
+          segments + segment,
+        );
+      indices.push(bottom, next, segment);
+      if (primitive !== "cone") indices.push(top, segments + segment, segments + next);
+    }
+  }
+  return {
+    id,
+    ...(options.name ? { name: options.name } : {}),
+    geometry: { vertices, indices },
+    transform: {
+      position: Array.isArray(options.position) ? options.position : [0, 1, 0],
+      rotation: Array.isArray(options.rotation) ? options.rotation : [0, 0, 0],
+      scale: Array.isArray(options.scale) ? options.scale : [1, 1, 1],
+    },
+    material: { color: options.color ?? "#78a9ff" },
+    ...(options.provenance ? { provenance: options.provenance } : {}),
+  };
+}
 export const MCP_TOOL_DEFINITIONS = [
   {
     name: "get_document",
@@ -342,6 +451,118 @@ export const MCP_TOOL_DEFINITIONS = [
           },
         },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_3d_worlds",
+    description:
+      "List reusable 3D worlds, cameras, meshes, and lights in the active or specified project.",
+    inputSchema: {
+      type: "object",
+      properties: { projectId: { type: "string" } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_3d_view",
+    description:
+      "Add a 3D view layer. Reuses an existing world by ID, or creates a new world when no world exists.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string" },
+        pageId: { type: "string" },
+        id: { type: "string" },
+        worldId: { type: "string" },
+        cameraId: { type: "string" },
+        name: { type: "string" },
+        x: { type: "number" },
+        y: { type: "number" },
+        width: { type: "number" },
+        height: { type: "number" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_3d_mesh",
+    description: "Add a box, sphere, cylinder, cone, plane, or torus mesh to a 3D world.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string" },
+        worldId: { type: "string" },
+        id: { type: "string" },
+        name: { type: "string" },
+        primitive: {
+          type: "string",
+          enum: ["box", "sphere", "cylinder", "cone", "plane", "torus"],
+        },
+        position: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+        rotation: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+        scale: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+        color: { type: "string" },
+      },
+      required: ["worldId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "update_3d_transform",
+    description: "Update a mesh transform in an existing 3D world.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string" },
+        worldId: { type: "string" },
+        meshId: { type: "string" },
+        position: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+        rotation: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+        scale: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+      },
+      required: ["worldId", "meshId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "set_3d_keyframe",
+    description:
+      "Create or update a world-local keyframe for a mesh, camera, or light property.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string" },
+        worldId: { type: "string" },
+        targetType: { type: "string", enum: ["mesh", "camera", "light"] },
+        targetId: { type: "string" },
+        property: {
+          type: "string",
+          enum: [
+            "positionX",
+            "positionY",
+            "positionZ",
+            "rotationX",
+            "rotationY",
+            "rotationZ",
+            "scaleX",
+            "scaleY",
+            "scaleZ",
+            "fov",
+            "opacity",
+            "visibility",
+            "materialColor",
+            "materialOpacity",
+            "intensity",
+            "distance",
+            "angle",
+            "penumbra",
+          ],
+        },
+        time: { type: "number" },
+        value: {},
+      },
+      required: ["worldId", "targetType", "targetId", "property", "time", "value"],
       additionalProperties: false,
     },
   },
@@ -660,6 +881,35 @@ export function createStudioMcpExecutor({
       projectId: project.id,
       revision: project.revision,
     });
+  };
+
+  const recordWorldProvenanceEvent = async (
+    projectId,
+    world,
+    eventType,
+    aiTool,
+    description,
+    metadata = {},
+  ) => {
+    await database.recordLayerProvenance(projectId, [
+      {
+        layerId: `world:${world.id}`,
+        eventType,
+        source: "ai",
+        contentHash: worldHash(world),
+        actorId: aiActorId,
+        userId: session.user?.id,
+        device: "mcp",
+        aiProvider,
+        aiModel,
+        aiSessionId,
+        aiTurnId,
+        aiPrompt,
+        aiTool,
+        description,
+        metadata: { kind: "3d-world", worldId: world.id, ...metadata },
+      },
+    ]);
   };
 
   const resolveProject = async (projectId, minRole = "viewer") => {
@@ -1276,6 +1526,392 @@ export function createStudioMcpExecutor({
             annoEnriched,
             created: createNew,
             revision: saved.revision,
+          });
+        }
+
+        case "list_3d_worlds": {
+          const project = await resolveProject(args.projectId, "viewer");
+          return asToolResult({
+            projectId: project.id,
+            worlds: (project.document.worlds3d ?? []).map(world => ({
+              id: world.id,
+              name: world.name,
+              meshes: (world.meshes ?? []).map(mesh => ({
+                id: mesh.id,
+                name: mesh.name,
+                transform: mesh.transform,
+              })),
+              cameras: world.cameras ?? [],
+              lights: world.lights ?? [],
+            })),
+            views: project.document.views3d ?? [],
+          });
+        }
+
+        case "add_3d_view": {
+          const project = await resolveProject(args.projectId, "editor");
+          const target = getTargetLayers(project.document, args.pageId);
+          const worldId =
+            typeof args.worldId === "string" && args.worldId.trim()
+              ? args.worldId.trim()
+              : project.document.worlds3d?.[0]?.id ?? `world-${randomUUID().slice(0, 8)}`;
+          let worlds = project.document.worlds3d ?? [];
+          let world = worlds.find(item => item.id === worldId);
+          if (!world) {
+            world = {
+              id: worldId,
+              name: `${args.name ?? "3D"} World`,
+              meshes: [
+                createMcpPrimitiveMesh("box", `mesh-${randomUUID().slice(0, 8)}`, {
+                  color: "#78a9ff",
+                }),
+              ],
+              lights: [{ id: `light-${randomUUID().slice(0, 8)}`, type: "ambient", intensity: 1.2 }],
+              cameras: [
+                {
+                  id: `camera-${randomUUID().slice(0, 8)}`,
+                  name: "Main camera",
+                  position: [5, 4, 8],
+                  rotation: [0, 0, 0],
+                  projection: "perspective",
+                  fov: 50,
+                },
+              ],
+              provenance: mcpWorldProvenance(aiActorId, aiProvider, aiModel),
+            };
+            worlds = [...worlds, world];
+          }
+          const camera =
+            world.cameras?.find(item => item.id === args.cameraId) ?? world.cameras?.[0];
+          if (!camera) throw new Error(`World "${worldId}" has no camera.`);
+          const viewId =
+            typeof args.id === "string" && args.id.trim()
+              ? args.id.trim()
+              : `view-${randomUUID().slice(0, 8)}`;
+          if (
+            target.layers.some(layer => layer.id === viewId) ||
+            (project.document.views3d ?? []).some(view => view.id === viewId)
+          )
+            throw new Error(`3D view "${viewId}" already exists.`);
+          const view = {
+            id: viewId,
+            name: typeof args.name === "string" ? args.name : "3D View",
+            worldId,
+            cameraId: camera.id,
+            x: Number(args.x ?? 200),
+            y: Number(args.y ?? 150),
+            width: Number(args.width ?? 800),
+            height: Number(args.height ?? 450),
+            rotation: 0,
+            opacity: 1,
+            visibility: { mode: "all", objects: [] },
+            renderMode: "auto",
+            provenance: mcpWorldProvenance(aiActorId, aiProvider, aiModel, worldId),
+          };
+          const layer = {
+            id: viewId,
+            type: "3d-view",
+            view3dId: viewId,
+            x: view.x,
+            y: view.y,
+            width: view.width,
+            height: view.height,
+            rotation: 0,
+            style: { opacity: 1 },
+            provenance: view.provenance,
+          };
+          const nextDoc = {
+            ...setTargetLayers(project.document, [...target.layers, layer], target.pageIndex),
+            worlds3d: worlds,
+            views3d: [...(project.document.views3d ?? []), view],
+          };
+          const saved = await database.updateProject(
+            project.id,
+            session.user,
+            { document: nextDoc },
+            {
+              autoSnapshot: true,
+              provenanceContext: aiProvenanceContext(
+                "add_3d_view",
+                `AI added 3D view ${viewId}`,
+                "ai-generation",
+              ),
+            },
+          );
+          latestUpdatedProject = saved;
+          await recordWorldProvenanceEvent(
+            saved.id,
+            world,
+            "ai-generation",
+            "add_3d_view",
+            `AI added a 3D view for world ${world.id}`,
+            { viewId },
+          );
+          broadcastProjectUpdate(saved);
+          return asToolResult({
+            projectId: saved.id,
+            revision: saved.revision,
+            layer,
+            view,
+            world,
+          });
+        }
+
+        case "add_3d_mesh": {
+          const project = await resolveProject(args.projectId, "editor");
+          const world = project.document.worlds3d?.find(item => item.id === args.worldId);
+          if (!world) throw new Error(`3D world "${args.worldId}" not found.`);
+          const mesh = createMcpPrimitiveMesh(
+            args.primitive ?? "box",
+            typeof args.id === "string" && args.id.trim()
+              ? args.id.trim()
+              : `mesh-${randomUUID().slice(0, 8)}`,
+            {
+              name: args.name,
+              position: args.position,
+              rotation: args.rotation,
+              scale: args.scale,
+              color: args.color,
+              provenance: mcpWorldProvenance(aiActorId, aiProvider, aiModel),
+            },
+          );
+          if (world.meshes.some(item => item.id === mesh.id))
+            throw new Error(`3D mesh "${mesh.id}" already exists in world "${world.id}".`);
+          const nextDoc = {
+            ...project.document,
+            worlds3d: project.document.worlds3d.map(item =>
+              item.id === world.id ? { ...item, meshes: [...item.meshes, mesh] } : item,
+            ),
+          };
+          const saved = await database.updateProject(
+            project.id,
+            session.user,
+            { document: nextDoc },
+            {
+              autoSnapshot: true,
+              provenanceContext: aiProvenanceContext(
+                "add_3d_mesh",
+                `AI added mesh ${mesh.id}`,
+                "ai-generation",
+              ),
+            },
+          );
+          latestUpdatedProject = saved;
+          const updatedWorld = nextDoc.worlds3d.find(item => item.id === world.id);
+          await recordWorldProvenanceEvent(
+            saved.id,
+            updatedWorld,
+            "ai-modification",
+            "add_3d_mesh",
+            `AI added mesh ${mesh.id}`,
+            { meshId: mesh.id },
+          );
+          broadcastProjectUpdate(saved);
+          return asToolResult({ projectId: saved.id, revision: saved.revision, mesh });
+        }
+
+        case "update_3d_transform": {
+          const project = await resolveProject(args.projectId, "editor");
+          const world = project.document.worlds3d?.find(item => item.id === args.worldId);
+          const mesh = world?.meshes?.find(item => item.id === args.meshId);
+          if (!world || !mesh) throw new Error(`3D mesh "${args.meshId}" not found.`);
+          const existingProvenance = mesh.provenance ?? {};
+          const updated = {
+            ...mesh,
+            transform: {
+              ...mesh.transform,
+              ...(Array.isArray(args.position) ? { position: args.position } : {}),
+              ...(Array.isArray(args.rotation) ? { rotation: args.rotation } : {}),
+              ...(Array.isArray(args.scale) ? { scale: args.scale } : {}),
+            },
+            provenance: {
+              ...existingProvenance,
+              source: existingProvenance.source ?? "ai",
+              lastModifiedBy: aiActorId,
+              lastModifiedAt: new Date().toISOString(),
+              aiProvider,
+              aiModel,
+              reviewStatus: "unreviewed",
+            },
+          };
+          const nextDoc = {
+            ...project.document,
+            worlds3d: project.document.worlds3d.map(item =>
+              item.id === world.id
+                ? {
+                    ...item,
+                    meshes: item.meshes.map(candidate => (candidate.id === mesh.id ? updated : candidate)),
+                  }
+                : item,
+            ),
+          };
+          const saved = await database.updateProject(
+            project.id,
+            session.user,
+            { document: nextDoc },
+            {
+              autoSnapshot: true,
+              provenanceContext: aiProvenanceContext(
+                "update_3d_transform",
+                `AI updated mesh ${mesh.id}`,
+                "ai-modification",
+              ),
+            },
+          );
+          latestUpdatedProject = saved;
+          const updatedWorld = nextDoc.worlds3d.find(item => item.id === world.id);
+          await recordWorldProvenanceEvent(
+            saved.id,
+            updatedWorld,
+            "ai-modification",
+            "update_3d_transform",
+            `AI updated mesh ${mesh.id}`,
+            { meshId: mesh.id },
+          );
+          broadcastProjectUpdate(saved);
+          return asToolResult({
+            projectId: saved.id,
+            revision: saved.revision,
+            mesh: updated,
+          });
+        }
+
+        case "set_3d_keyframe": {
+          const project = await resolveProject(args.projectId, "editor");
+          const world = project.document.worlds3d?.find(item => item.id === args.worldId);
+          if (!world) throw new Error(`3D world "${args.worldId}" not found.`);
+          const allowedProperties = {
+            mesh: new Set([
+              "positionX",
+              "positionY",
+              "positionZ",
+              "rotationX",
+              "rotationY",
+              "rotationZ",
+              "scaleX",
+              "scaleY",
+              "scaleZ",
+              "opacity",
+              "visibility",
+              "materialColor",
+              "materialOpacity",
+            ]),
+            camera: new Set([
+              "positionX",
+              "positionY",
+              "positionZ",
+              "rotationX",
+              "rotationY",
+              "rotationZ",
+              "fov",
+            ]),
+            light: new Set([
+              "positionX",
+              "positionY",
+              "positionZ",
+              "rotationX",
+              "rotationY",
+              "rotationZ",
+              "intensity",
+              "distance",
+              "angle",
+              "penumbra",
+              "materialColor",
+            ]),
+          };
+          if (!allowedProperties[args.targetType]?.has(args.property))
+            throw new Error(
+              `Property "${args.property}" is not valid for target type "${args.targetType}".`,
+            );
+          const expectedValueType =
+            args.property === "visibility"
+              ? "boolean"
+              : args.property === "materialColor"
+                ? "string"
+                : "number";
+          if (typeof args.value !== expectedValueType)
+            throw new Error(`Property "${args.property}" requires a ${expectedValueType} value.`);
+          const targets =
+            args.targetType === "mesh"
+              ? world.meshes ?? []
+              : args.targetType === "camera"
+                ? world.cameras ?? []
+                : world.lights ?? [];
+          if (!targets.some(target => target.id === args.targetId))
+            throw new Error(`${args.targetType} "${args.targetId}" not found.`);
+          const timeline = world.timeline ?? { tracks: [], duration: 10, loop: false };
+          let track = timeline.tracks.find(
+            item =>
+              item.targetType === args.targetType &&
+              item.targetId === args.targetId &&
+              item.property === args.property,
+          );
+          if (!track) {
+            track = {
+              id: `3d-track-${randomUUID()}`,
+              targetType: args.targetType,
+              targetId: args.targetId,
+              property: args.property,
+              keyframes: [],
+            };
+          }
+          const existing = track.keyframes.find(item => Math.abs(item.time - args.time) < 0.0001);
+          const keyframe = {
+            id: existing?.id ?? `3d-keyframe-${randomUUID()}`,
+            time: Math.max(0, Number(args.time)),
+            value: args.value,
+          };
+          const nextTrack = {
+            ...track,
+            keyframes: [...track.keyframes.filter(item => item.id !== keyframe.id), keyframe].sort(
+              (a, b) => a.time - b.time,
+            ),
+          };
+          const nextWorld = {
+            ...world,
+            timeline: {
+              ...timeline,
+              tracks: timeline.tracks.some(item => item.id === track.id)
+                ? timeline.tracks.map(item => (item.id === track.id ? nextTrack : item))
+                : [...timeline.tracks, nextTrack],
+            },
+          };
+          const nextDoc = {
+            ...project.document,
+            worlds3d: project.document.worlds3d.map(item => (item.id === world.id ? nextWorld : item)),
+          };
+          const saved = await database.updateProject(
+            project.id,
+            session.user,
+            { document: nextDoc },
+            {
+              autoSnapshot: true,
+              provenanceContext: aiProvenanceContext(
+                "set_3d_keyframe",
+                `AI keyed ${args.targetType} ${args.targetId}`,
+                "ai-animation",
+              ),
+            },
+          );
+          latestUpdatedProject = saved;
+          await recordWorldProvenanceEvent(
+            saved.id,
+            nextWorld,
+            "ai-modification",
+            "set_3d_keyframe",
+            `AI keyed ${args.targetType} ${args.targetId}`,
+            {
+              targetType: args.targetType,
+              targetId: args.targetId,
+              property: args.property,
+            },
+          );
+          broadcastProjectUpdate(saved);
+          return asToolResult({
+            projectId: saved.id,
+            revision: saved.revision,
+            track: nextTrack,
+            keyframe,
           });
         }
 
