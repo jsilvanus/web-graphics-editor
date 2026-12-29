@@ -92,6 +92,7 @@ export function CanvasLayerContent({
         selectedIds={selectedIds}
         worlds3d={worlds3d}
         views3d={views3d}
+        assets={assets}
         currentTime={currentTime}
         zoom={zoom}
         brandColors={brandColors}
@@ -120,6 +121,7 @@ export function CanvasLayerContent({
         selectedIds={selectedIds}
         worlds3d={worlds3d}
         views3d={views3d}
+        assets={assets}
         currentTime={currentTime}
         zoom={zoom}
         brandColors={brandColors}
@@ -137,7 +139,7 @@ export function CanvasLayerContent({
     const view = views3d.find(item => item.id === layer.view3dId);
     const world = view && worlds3d.find(item => item.id === view.worldId);
     return view && world ? (
-      <ThreeDViewLayer layer={layer} view={view} world={world} currentTime={currentTime} />
+      <ThreeDViewLayer layer={layer} view={view} world={world} currentTime={currentTime} assets={assets} />
     ) : null;
   }
   if (layer.type === "line" || layer.type === "path")

@@ -328,6 +328,17 @@ export function summarizeLayerRecord(record) {
 
 export function summarizeProjectProvenance({ document, rows, actors = { actors: {} } }) {
   const activeEntries = collectDocumentLayers(document);
+  for (const world of document?.worlds3d ?? []) {
+    if (!world?.id) continue;
+    activeEntries.push({
+      layer: {
+        id: `world:${world.id}`,
+        name: world.name ?? world.id,
+        type: "3d-world",
+      },
+      pageId: undefined,
+    });
+  }
   const activeMap = new Map(activeEntries.map(e => [e.layer.id, e]));
   const grouped = new Map();
 

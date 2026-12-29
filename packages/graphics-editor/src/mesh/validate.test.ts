@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fromPolygons } from "./from-polygons";
-import { validateHalfEdgeMesh } from "./validate";
+import { inspectGraphicsMeshHealth, validateHalfEdgeMesh } from "./validate";
 
 describe("half-edge mesh validation", () => {
   it("accepts valid meshes with sparse source face ids", () => {
@@ -121,5 +121,25 @@ describe("half-edge mesh validation", () => {
     const result = validateHalfEdgeMesh(mesh);
     expect(result.valid).toBe(false);
     expect(result.errors.some(error => error.includes("boundary cycle"))).toBe(true);
+  });
+
+  it("summarizes graphics mesh manifold, winding and degenerate issues", () => {
+    const mesh = {
+      id: "broken",
+      transform: {
+        position: [0, 0, 0] as [number, number, number],
+        rotation: [0, 0, 0] as [number, number, number],
+        scale: [1, 1, 1] as [number, number, number],
+      },
+      geometry: {
+        vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, 1, 0, 1],
+        indices: [0, 1, 2, 0, 1, 3, 0, 1, 4, 2, 3, 4, 2, 3, 5, 0, 0, 0],
+      },
+    };
+    const health = inspectGraphicsMeshHealth(mesh);
+    expect(health.valid).toBe(false);
+    expect(health.manifoldEdges).toBe(1);
+    expect(health.windingEdges).toBeGreaterThan(0);
+    expect(health.degenerateFaces).toBe(1);
   });
 });

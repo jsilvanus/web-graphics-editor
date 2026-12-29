@@ -144,7 +144,7 @@ export async function renderImage(
   const context = await browser.newContext({
     viewport: { width, height },
     deviceScaleFactor: 1,
-    javaScriptEnabled: false,
+    javaScriptEnabled: true,
   });
   try {
     await blockNetwork(context);
@@ -152,6 +152,7 @@ export async function renderImage(
     page.setDefaultTimeout(timeoutMs);
     await page.setContent(html, { waitUntil: "load", timeout: timeoutMs });
     await page.evaluate(() => document.fonts.ready);
+    await renderThreeDViews(page, timeoutMs);
     const missing = await findMissingFonts(page, families);
     if (missing.length) throw new MissingFontError(missing);
     await fitTextLayers(page);
@@ -170,13 +171,47 @@ export async function renderPng(browser, html, options) {
  * One JPEG frame of an already-open page: the same font check as renderPng, then a
  * JPEG screenshot of the stage. Used for video frames.
  */
-export async function renderJpegFrame(page, html, { families = [], timeoutMs = 15000 }) {
-  await page.setContent(html, { waitUntil: "load", timeout: timeoutMs });
+export async function renderJpegFrame(
+  page,
+  html,
+  { families = [], timeoutMs = 15000, reusePage = false },
+) {
+  if (reusePage && (await page.locator("#stage").count())) {
+    await page.evaluate(nextHtml => {
+      const next = new DOMParser().parseFromString(nextHtml, "text/html");
+      const stage = next.querySelector("#stage");
+      const state = next.querySelector("#wegra-3d-state");
+      if (!stage || !state) throw new Error("render HTML is missing stage or 3D state");
+      document.querySelector("#stage")?.replaceWith(stage);
+      const target = document.querySelector("#wegra-3d-state");
+      if (target) target.textContent = state.textContent;
+    }, html);
+  } else await page.setContent(html, { waitUntil: "load", timeout: timeoutMs });
   await page.evaluate(() => document.fonts.ready);
+  await renderThreeDViews(page, timeoutMs);
   if (families.length) {
     const missing = await findMissingFonts(page, families);
     if (missing.length) throw new MissingFontError(missing);
   }
   await fitTextLayers(page);
   return page.locator("#stage").screenshot({ type: "jpeg", quality: 92, timeout: timeoutMs });
+}
+
+export async function renderThreeDViews(page, timeoutMs = 15000) {
+  await page.evaluate(
+    async timeout => {
+      const state = document.querySelector("#wegra-3d-state")?.textContent;
+      if (!state || typeof window.renderWegra3D !== "function") return;
+      const decoded = new TextDecoder().decode(
+        Uint8Array.from(atob(state), character => character.charCodeAt(0)),
+      );
+      await Promise.race([
+        window.renderWegra3D(JSON.parse(decoded)),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("3D view rendering timed out")), timeout),
+        ),
+      ]);
+    },
+    timeoutMs,
+  );
 }

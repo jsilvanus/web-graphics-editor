@@ -2,7 +2,13 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } f
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
-import type { Graphics3DCamera, Graphics3DLight, Graphics3DMesh, Graphics3DWorld } from "../types";
+import type {
+  Graphics3DCamera,
+  Graphics3DLight,
+  Graphics3DMesh,
+  Graphics3DWorld,
+  GraphicsAsset,
+} from "../types";
 import { createThreeGeometry } from "../3d-renderer";
 import { makeWorkspaceCamera } from "../3d-workspace-camera";
 import { updateWorldCamera, updateWorldMesh } from "../3d-workspace-model";
@@ -12,25 +18,39 @@ import {
   type ThreeDMeshEditController,
 } from "./ThreeDMeshEditOverlay";
 import { ThreeDMeshEditControls } from "./ThreeDMeshEditControls";
+import { TextureCache } from "../3d-texture-cache";
+import { createThreeMaterial } from "../3d-renderer-material";
+import { resolveMeshMaterials } from "../3d-renderer-scene";
 
 type TransformMode = "translate" | "rotate" | "scale";
 type Vec3 = [number, number, number];
 
 export interface ThreeDWorkspaceViewportProps {
   world: Graphics3DWorld;
+  assets: GraphicsAsset[];
   cameraId: string;
   selectedId: string | null;
+  selectedLightId: string | null;
   mode: TransformMode;
   editCamera: boolean;
   onModeChange: (mode: TransformMode) => void;
   onSelect: (id: string | null) => void;
   onChange: (world: Graphics3DWorld) => void;
+  onEditStart: (label: string) => void;
+  onEditEnd: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
 }
 
 /** Everything the imperative Three.js scene needs from the latest React render. */
 interface ViewportInputs extends ThreeDWorkspaceViewportProps {
   meshEditMode: MeshEditMode;
   lookThrough: boolean;
+  showGrid: boolean;
+  showAxes: boolean;
+  shadows: boolean;
 }
 
 /** Imperative handle to the scene created once per mount. */
@@ -40,6 +60,7 @@ interface ViewportScene {
   meshEdit: ThreeDMeshEditController;
   transform: TransformControls;
   meshObject: (id: string) => THREE.Mesh | undefined;
+  setViewPreset: (preset: "front" | "top" | "right" | "perspective") => void;
 }
 
 const DEFAULT_MESH_COLOR = "#78a9ff";
@@ -59,9 +80,19 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
   const [meshEditController, setMeshEditController] = useState<ThreeDMeshEditController | null>(null);
   const [meshEditMode, setMeshEditModeState] = useState<MeshEditMode>("object");
   const [lookThrough, setLookThrough] = useState(false);
+  const [showGrid, setShowGrid] = useState(true);
+  const [showAxes, setShowAxes] = useState(true);
+  const [shadows, setShadows] = useState(true);
 
-  const inputsRef = useRef<ViewportInputs>({ ...props, meshEditMode, lookThrough });
-  inputsRef.current = { ...props, meshEditMode, lookThrough };
+  const inputsRef = useRef<ViewportInputs>({
+    ...props,
+    meshEditMode,
+    lookThrough,
+    showGrid,
+    showAxes,
+    shadows,
+  });
+  inputsRef.current = { ...props, meshEditMode, lookThrough, showGrid, showAxes, shadows };
 
   // Build the Three.js scene once per mount. Everything that changes later is read from inputsRef.
   useEffect(() => {
@@ -72,6 +103,8 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = "block";
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";
@@ -79,7 +112,9 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#15171b");
-    scene.add(new THREE.GridHelper(20, 20, 0x555555, 0x333333), new THREE.AxesHelper(2));
+    const grid = new THREE.GridHelper(20, 20, 0x555555, 0x333333);
+    const axes = new THREE.AxesHelper(2);
+    scene.add(grid, axes);
 
     const editorCamera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
     editorCamera.position.set(9, 7, 11);
@@ -92,7 +127,9 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
     scene.add(transform.getHelper());
 
     const meshObjects = new Map<string, THREE.Mesh>();
+    const textures = new TextureCache();
     const lightObjects = new Map<string, THREE.Light>();
+    const lightHelpers = new Map<string, THREE.Object3D>();
     // Each stored camera has a real camera (used for "camera view") and a short-range child copy that the
     // gizmo draws, so the frustum stays readable instead of stretching out to the far plane.
     const cameraObjects = new Map<
@@ -115,19 +152,26 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
         if (!id || !world.meshes.some(item => item.id === id)) return;
         onChange(updateWorldMesh(world, id, { geometry }));
       },
-      extracted => {
+      (extracted, sourceGeometry) => {
         const { world, selectedId: sourceId, onChange, onSelect } = inputs();
         if (!sourceId) return;
         const id = `${sourceId}-extract-${Date.now()}`;
         onChange({
           ...world,
-          meshes: [...world.meshes, { ...extracted, id, name: `${extracted.name ?? "Mesh"} extract` }],
+          meshes: [
+            ...world.meshes.map(mesh =>
+              mesh.id === sourceId ? { ...mesh, geometry: sourceGeometry } : mesh,
+            ),
+            { ...extracted, id, name: `${extracted.name ?? "Mesh"} extract` },
+          ],
         });
         onSelect(id);
       },
       dragging => {
         meshEditDragging = dragging;
         orbit.enabled = !dragging;
+        if (dragging) inputs().onEditStart("Edit mesh geometry");
+        else inputs().onEditEnd();
       },
     );
     setMeshEditController(meshEdit);
@@ -137,6 +181,8 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
         let object = lightObjects.get(light.id);
         if (object && object.userData.lightType !== light.type) {
           scene.remove(object);
+          if (object instanceof THREE.SpotLight || object instanceof THREE.DirectionalLight)
+            scene.remove(object.target);
           object.dispose();
           object = undefined;
         }
@@ -152,12 +198,20 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
         object.intensity = light.intensity ?? 1;
         if (light.position) object.position.set(...light.position);
         if (light.rotation) object.rotation.set(...light.rotation);
+        object.castShadow = light.type !== "ambient";
         if (object instanceof THREE.PointLight || object instanceof THREE.SpotLight)
           object.distance = light.distance ?? 0;
         if (object instanceof THREE.SpotLight) {
           object.angle = light.angle ?? 0.5;
           object.penumbra = light.penumbra ?? 0;
         }
+        if (object instanceof THREE.DirectionalLight || object instanceof THREE.SpotLight) {
+          const direction = new THREE.Vector3(0, 0, -1).applyEuler(object.rotation);
+          object.target.position.copy(object.position).add(direction);
+          object.target.updateMatrixWorld();
+        }
+        const helper = syncLightHelper(light, object, lightHelpers, scene);
+        if (helper) helper.userData.graphics3DLightId = light.id;
       }
       for (const [id, object] of lightObjects)
         if (!lights.some(light => light.id === id)) {
@@ -166,6 +220,12 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
             scene.remove(object.target);
           object.dispose();
           lightObjects.delete(id);
+          const helper = lightHelpers.get(id);
+          if (helper) {
+            scene.remove(helper);
+            disposeLightHelper(helper);
+            lightHelpers.delete(id);
+          }
         }
       for (const fallback of fallbackLights) {
         if (lights.length) scene.remove(fallback);
@@ -173,8 +233,12 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
       }
     };
 
-    const syncMeshes = (meshes: Graphics3DMesh[]) => {
-      for (const mesh of meshes) {
+    const syncMeshes = (world: Graphics3DWorld) => {
+      const materials = new Map(
+        (world.materials ?? []).flatMap(material => (material.id ? [[material.id, material] as const] : [])),
+      );
+      const assets = new Map(inputs().assets.map(asset => [asset.id, asset]));
+      for (const mesh of world.meshes) {
         let object = meshObjects.get(mesh.id);
         if (!object) {
           object = new THREE.Mesh(createThreeGeometry(mesh), new THREE.MeshStandardMaterial());
@@ -192,25 +256,35 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
         object.rotation.set(...mesh.transform.rotation);
         object.scale.set(...mesh.transform.scale);
         object.visible = mesh.visible !== false;
-        const material = object.material as THREE.MeshStandardMaterial;
-        material.color.set(mesh.material?.color ?? DEFAULT_MESH_COLOR);
-        material.roughness = mesh.material?.roughness ?? 0.75;
-        material.metalness = mesh.material?.metalness ?? 0;
-        material.wireframe = mesh.material?.wireframe ?? false;
-        const flatShading = !mesh.material?.smoothShading;
-        if (material.flatShading !== flatShading) {
-          material.flatShading = flatShading;
-          material.needsUpdate = true;
+        object.castShadow = true;
+        object.receiveShadow = true;
+        const materialSource = JSON.stringify({
+          direct: mesh.material,
+          opacity: mesh.opacity,
+          slots: mesh.materialSlots,
+          materials: mesh.materialSlots?.map(id => materials.get(id)),
+          assets: inputs().assets.map(asset => [asset.id, asset.url]),
+        });
+        if (object.userData.materialSource !== materialSource) {
+          if (Array.isArray(object.material)) object.material.forEach(material => material.dispose());
+          else object.material.dispose();
+          const materialObjects = resolveMeshMaterials(mesh, materials).map(material =>
+            createThreeMaterial(material.color ? material : { ...material, color: DEFAULT_MESH_COLOR }, {
+              cache: textures,
+              assets,
+            }),
+          );
+          object.material = materialObjects.length === 1 ? materialObjects[0] : materialObjects;
+          object.userData.materialSource = materialSource;
         }
-        material.opacity = mesh.material?.opacity ?? mesh.opacity ?? 1;
-        material.transparent = material.opacity < 1;
       }
       for (const [id, object] of meshObjects)
-        if (!meshes.some(mesh => mesh.id === id)) {
+        if (!world.meshes.some(mesh => mesh.id === id)) {
           if (transform.object === object) transform.detach();
           scene.remove(object);
           object.geometry.dispose();
-          (object.material as THREE.Material).dispose();
+          if (Array.isArray(object.material)) object.material.forEach(material => material.dispose());
+          else object.material.dispose();
           meshObjects.delete(id);
         }
     };
@@ -244,10 +318,17 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
         }
         if (entry.camera instanceof THREE.PerspectiveCamera) {
           entry.camera.fov = data.fov ?? 50;
+        }
+        if (
+          entry.camera instanceof THREE.PerspectiveCamera ||
+          entry.camera instanceof THREE.OrthographicCamera
+        ) {
           entry.camera.near = data.near ?? 0.1;
           entry.camera.far = data.far ?? 2000;
         }
+        if (entry.camera instanceof THREE.OrthographicCamera) entry.camera.zoom = data.zoom ?? 1;
         if (entry.gizmoCamera instanceof THREE.PerspectiveCamera) entry.gizmoCamera.fov = data.fov ?? 50;
+        if (entry.gizmoCamera instanceof THREE.OrthographicCamera) entry.gizmoCamera.zoom = data.zoom ?? 1;
         updateProjection(entry.camera, aspect());
         updateProjection(entry.gizmoCamera, aspect());
         entry.camera.updateMatrixWorld();
@@ -265,13 +346,26 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
     };
 
     const syncTransformAttachment = () => {
-      const { selectedId: id, editCamera: editingCamera, cameraId, meshEditMode: editMode, mode } = inputs();
-      transform.setMode(editingCamera && mode === "scale" ? "translate" : mode);
+      const {
+        selectedId: id,
+        selectedLightId: lightId,
+        editCamera: editingCamera,
+        cameraId,
+        meshEditMode: editMode,
+        mode,
+      } = inputs();
+      transform.setMode((editingCamera || lightId) && mode === "scale" ? "translate" : mode);
       const target = editingCamera
         ? cameraObjects.get(cameraId)?.camera
-        : editMode === "object" && id
-          ? meshObjects.get(id)
-          : undefined;
+        : lightId
+          ? lightObjects.get(lightId)
+          : editMode === "object" && id
+            ? meshObjects.get(id)
+            : undefined;
+      if (target instanceof THREE.AmbientLight) {
+        transform.detach();
+        return;
+      }
       if (target) {
         if (transform.object !== target) transform.attach(target);
       } else if (transform.object) transform.detach();
@@ -286,8 +380,11 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
 
     const sync = () => {
       const { world, cameraId, selectedId: id, meshEditMode: editMode } = inputs();
+      grid.visible = inputs().showGrid;
+      axes.visible = inputs().showAxes;
+      renderer.shadowMap.enabled = inputs().shadows;
       syncLights(world.lights ?? []);
-      syncMeshes(world.meshes);
+      syncMeshes(world);
       syncCameras(world.cameras, cameraId);
       syncTransformAttachment();
       syncSelectionHelper();
@@ -333,13 +430,17 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
     };
 
     const onGizmoDragging = (event: { value: unknown }) => {
-      orbit.enabled = event.value !== true;
+      const dragging = event.value === true;
+      orbit.enabled = !dragging;
+      if (dragging) inputs().onEditStart(inputs().editCamera ? "Move camera" : "Move scene object");
+      else inputs().onEditEnd();
     };
     const onGizmoChange = () => {
       const {
         world,
         cameraId,
         selectedId: id,
+        selectedLightId: lightId,
         editCamera: editingCamera,
         meshEditMode: editMode,
         onChange,
@@ -354,6 +455,22 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
             rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
           }),
         );
+        return;
+      }
+      if (lightId && object instanceof THREE.Light) {
+        if (!world.lights?.some(light => light.id === lightId)) return;
+        onChange({
+          ...world,
+          lights: world.lights.map(light =>
+            light.id === lightId
+              ? {
+                  ...light,
+                  position: object.position.toArray() as Vec3,
+                  rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
+                }
+              : light,
+          ),
+        });
         return;
       }
       if (editMode !== "object" || !id || !world.meshes.some(mesh => mesh.id === id)) return;
@@ -404,6 +521,18 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
       meshEdit,
       transform,
       meshObject: id => meshObjects.get(id),
+      setViewPreset: preset => {
+        const target = orbit.target.clone();
+        const distance = Math.max(editorCamera.position.distanceTo(target), 8);
+        if (preset === "front") editorCamera.position.copy(target).add(new THREE.Vector3(0, 0, distance));
+        else if (preset === "top")
+          editorCamera.position.copy(target).add(new THREE.Vector3(0, distance, 0.001));
+        else if (preset === "right")
+          editorCamera.position.copy(target).add(new THREE.Vector3(distance, 0, 0));
+        else editorCamera.position.copy(target).add(new THREE.Vector3(distance, distance, distance));
+        editorCamera.lookAt(target);
+        orbit.update();
+      },
     };
     sync();
 
@@ -423,9 +552,12 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
       selectionHelper.dispose();
       for (const object of meshObjects.values()) {
         object.geometry.dispose();
-        (object.material as THREE.Material).dispose();
+        if (Array.isArray(object.material)) object.material.forEach(material => material.dispose());
+        else object.material.dispose();
       }
+      textures.dispose();
       for (const light of lightObjects.values()) light.dispose();
+      for (const helper of lightHelpers.values()) disposeLightHelper(helper);
       for (const entry of cameraObjects.values()) entry.helper.dispose();
       renderer.dispose();
       renderer.domElement.remove();
@@ -461,10 +593,11 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
     const viewport = sceneRef.current;
     const key = event.key.toLowerCase();
     const modifier = event.metaKey || event.ctrlKey;
-    if (modifier && meshEditMode !== "object" && (key === "z" || key === "y")) {
+    if (modifier && (key === "z" || key === "y")) {
       event.preventDefault();
-      if (key === "y" || event.shiftKey) viewport?.meshEdit.redo();
-      else viewport?.meshEdit.undo();
+      event.stopPropagation();
+      if (key === "y" || event.shiftKey) props.onRedo();
+      else props.onUndo();
       return;
     }
     if (modifier) return;
@@ -500,6 +633,18 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
       style={{ minHeight: 520, height: "100%", position: "relative", outline: "none", overflow: "hidden" }}
     >
       <div style={toolbarStyle}>
+        <button type="button" disabled={!props.canUndo} onClick={props.onUndo} title="Undo (Ctrl/Cmd+Z)">
+          Undo
+        </button>
+        <button
+          type="button"
+          disabled={!props.canRedo}
+          onClick={props.onRedo}
+          title="Redo (Ctrl/Cmd+Shift+Z)"
+        >
+          Redo
+        </button>
+        <span style={{ width: 8 }} />
         {(["object", "vertices", "edges", "faces"] as const).map((item, index) => (
           <button
             key={item}
@@ -524,7 +669,10 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
             key={value}
             type="button"
             onClick={() => onModeChange(value)}
-            disabled={meshEditMode !== "object" || (editCamera && value === "scale")}
+            disabled={
+              meshEditMode !== "object" ||
+              ((editCamera || Boolean(props.selectedLightId)) && value === "scale")
+            }
             aria-pressed={mode === value}
             title={`${label} (${key})`}
           >
@@ -548,6 +696,20 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
         >
           {lookThrough ? "Editor view" : "Camera view"}
         </button>
+        <button type="button" onClick={() => setShadows(value => !value)} aria-pressed={shadows}>
+          Shadows
+        </button>
+        <button type="button" onClick={() => setShowGrid(value => !value)} aria-pressed={showGrid}>
+          Grid
+        </button>
+        <button type="button" onClick={() => setShowAxes(value => !value)} aria-pressed={showAxes}>
+          Axes
+        </button>
+        {(["front", "top", "right", "perspective"] as const).map(preset => (
+          <button key={preset} type="button" onClick={() => sceneRef.current?.setViewPreset(preset)}>
+            {preset[0].toUpperCase() + preset.slice(1)}
+          </button>
+        ))}
       </div>
       <div style={hintStyle}>
         Drag: orbit · Right-drag: pan · Wheel: zoom · W/E/R · F frame · 1–4 modes · Del remove · Esc
@@ -555,6 +717,8 @@ export function ThreeDWorkspaceViewport(props: ThreeDWorkspaceViewportProps) {
       <ThreeDMeshEditControls
         mode={meshEditMode}
         controller={meshEditController}
+        mesh={selectedId ? props.world.meshes.find(mesh => mesh.id === selectedId) : undefined}
+        materials={props.world.materials}
         disabled={subObjectDisabled}
       />
     </div>
@@ -566,6 +730,52 @@ function createLight(type: Graphics3DLight["type"]): THREE.Light {
   if (type === "point") return new THREE.PointLight();
   if (type === "spot") return new THREE.SpotLight();
   return new THREE.DirectionalLight();
+}
+
+function createLightHelper(object: THREE.Light) {
+  if (object instanceof THREE.DirectionalLight) return new THREE.DirectionalLightHelper(object, 1);
+  if (object instanceof THREE.PointLight) return new THREE.PointLightHelper(object, 0.5);
+  if (object instanceof THREE.SpotLight) return new THREE.SpotLightHelper(object);
+  return null;
+}
+
+function syncLightHelper(
+  light: Graphics3DLight,
+  object: THREE.Light,
+  helpers: Map<string, THREE.Object3D>,
+  scene: THREE.Scene,
+) {
+  let helper = helpers.get(light.id);
+  if (helper && helper.userData.lightType !== light.type) {
+    scene.remove(helper);
+    disposeLightHelper(helper);
+    helpers.delete(light.id);
+    helper = undefined;
+  }
+  if (!helper) {
+    helper = createLightHelper(object) ?? undefined;
+    if (helper) {
+      helper.userData.lightType = light.type;
+      scene.add(helper);
+      helpers.set(light.id, helper);
+    }
+  }
+  if (
+    helper instanceof THREE.DirectionalLightHelper ||
+    helper instanceof THREE.PointLightHelper ||
+    helper instanceof THREE.SpotLightHelper
+  )
+    helper.update();
+  return helper;
+}
+
+function disposeLightHelper(helper: THREE.Object3D) {
+  if (
+    helper instanceof THREE.DirectionalLightHelper ||
+    helper instanceof THREE.PointLightHelper ||
+    helper instanceof THREE.SpotLightHelper
+  )
+    helper.dispose();
 }
 
 function updateProjection(camera: THREE.Camera, aspect: number) {

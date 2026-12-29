@@ -56,7 +56,16 @@ describe("composition evaluation boundary", () => {
     const nested: GraphicsDocument = {
       ...document,
       layers: [
-        { id: "outer", type: "composition", compositionId: "child", x: 0, y: 0, width: 800, height: 600 },
+        {
+          id: "outer",
+          type: "composition",
+          compositionId: "child",
+          x: 0,
+          y: 0,
+          width: 800,
+          height: 600,
+          timeOffset: 1,
+        },
         { id: "child-title", type: "text", x: 10, y: 20, width: 100, height: 40, text: "Child" },
       ],
       compositions: [
@@ -67,6 +76,73 @@ describe("composition evaluation boundary", () => {
     const result = evaluateComposition(nested, "main", 2);
     expect(result?.renderTree[0]?.layer.id).toBe("outer");
     expect(result?.renderTree[0]?.children[0]?.layer.id).toBe("child-title");
+  });
+
+  it("keeps nested 3D views in evaluated frame metadata", () => {
+    const nested: GraphicsDocument = {
+      ...document,
+      layers: [
+        { id: "outer", type: "composition", compositionId: "child", x: 0, y: 0, width: 800, height: 600 },
+        {
+          id: "view-layer",
+          type: "3d-view",
+          view3dId: "view",
+          x: 0,
+          y: 0,
+          width: 300,
+          height: 200,
+        },
+      ],
+      compositions: [
+        { id: "main", name: "Main", layerIds: ["outer"], duration: 10 },
+        { id: "child", name: "Child", layerIds: ["view-layer"], duration: 4 },
+      ],
+      worlds3d: [
+        {
+          id: "world",
+          meshes: [],
+          cameras: [
+            {
+              id: "camera",
+              position: [0, 0, 5],
+              rotation: [0, 0, 0],
+              projection: "perspective",
+            },
+          ],
+        },
+      ],
+      views3d: [
+        {
+          id: "view",
+          worldId: "world",
+          cameraId: "camera",
+          x: 0,
+          y: 0,
+          width: 300,
+          height: 200,
+        },
+      ],
+      timeline: {
+        ...document.timeline!,
+        tracks3d: [
+          {
+            id: "nested-view-opacity",
+            targetType: "view",
+            targetId: "view",
+            property: "opacity",
+            keyframes: [
+              { id: "start", time: 0, value: 0 },
+              { id: "end", time: 2, value: 1 },
+            ],
+          },
+        ],
+      },
+    };
+    const result = evaluateComposition(nested, "main", 2);
+    expect(result?.renderTree[0]?.children[0]?.layer.id).toBe("view-layer");
+    expect(result?.views3d.map(view => view.id)).toEqual(["view"]);
+    expect(result?.views3d[0].opacity).toBe(1);
+    expect(result?.renderTree[0]?.children[0]?.layer.opacity).toBe(1);
   });
 
   it("prevents recursive composition cycles", () => {
@@ -172,5 +248,103 @@ describe("composition evaluation boundary", () => {
     const result = evaluateComposition(animated, "main", 0.5);
     expect(result?.layers[0].style?.color).toBe("#808080ff");
     expect(original.style?.color).toBeUndefined();
+  });
+
+  it("evaluates 3D view presentation on main time and leaves world time mapping for the world", () => {
+    const animated: GraphicsDocument = {
+      ...document,
+      layers: [
+        ...document.layers,
+        {
+          id: "view-layer",
+          type: "3d-view",
+          view3dId: "view",
+          x: 10,
+          y: 20,
+          width: 200,
+          height: 100,
+        },
+      ],
+      compositions: [
+        {
+          ...document.compositions![0],
+          layerIds: [...document.compositions![0].layerIds, "view-layer"],
+        },
+      ],
+      worlds3d: [
+        {
+          id: "world",
+          meshes: [],
+          cameras: [
+            {
+              id: "camera",
+              position: [0, 0, 5],
+              rotation: [0, 0, 0],
+              projection: "perspective",
+            },
+          ],
+          timeline: { tracks: [], duration: 10 },
+        },
+      ],
+      views3d: [
+        {
+          id: "view",
+          worldId: "world",
+          cameraId: "camera",
+          x: 10,
+          y: 20,
+          width: 200,
+          height: 100,
+          worldTime: { offset: 4, rate: 0.5 },
+        },
+      ],
+      timeline: {
+        ...document.timeline!,
+        tracks: [
+          {
+            id: "view-width",
+            layerId: "view",
+            targetId: "view",
+            property: "width",
+            keyframes: [
+              { id: "a", time: 0, value: 200 },
+              { id: "b", time: 2, value: 400 },
+            ],
+          },
+        ],
+        tracks3d: [
+          {
+            id: "view-opacity",
+            targetType: "view",
+            targetId: "view",
+            property: "opacity",
+            keyframes: [
+              { id: "a", time: 0, value: 1 },
+              { id: "b", time: 2, value: 0 },
+            ],
+          },
+          {
+            id: "view-offset",
+            targetType: "view",
+            targetId: "view",
+            property: "worldTimeOffset",
+            keyframes: [
+              { id: "a", time: 0, value: 4 },
+              { id: "b", time: 2, value: 8 },
+            ],
+          },
+        ],
+      },
+    };
+    const result = evaluateComposition(animated, "main", 1);
+    expect(result?.views3d[0]).toMatchObject({
+      width: 300,
+      opacity: 0.5,
+      worldTime: { offset: 6, rate: 0.5 },
+    });
+    expect(result?.layers.find(layer => layer.id === "view-layer")).toMatchObject({
+      width: 300,
+      opacity: 0.5,
+    });
   });
 });

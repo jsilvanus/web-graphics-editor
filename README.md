@@ -33,14 +33,13 @@ The project is built around a serializable graphics document rather than a canva
 
 ### 3D
 
-- Structured 3D worlds containing cameras, lights and meshes
-- Editable mesh topology and geometry operations
-- Materials and transforms
-- Three.js-based 3D rendering
-- 3D animation data and world-time mapping
-- Dedicated 3D workspace and inspector
-
-The 3D system is under active development. In particular, the modelling UX and complete animated-3D rendering pipeline are not yet considered finished.
+- Structured 3D worlds containing cameras, lights, meshes, PBR materials, textures, and per-face materials
+- Vertex/edge/face modeling, six primitives, gizmos, topology validation, and reversible world history
+- UV generation/projection, texture upload/picking, and a UV island preview
+- Two-clock animation: main-timeline 3D-view presentation plus world-local mesh/camera/light tracks
+- Seamless in-editor 3D workspace, including world creation/import/export and `.wegra3d` / GLB workflows
+- One-context cached 3D rendering in the 2D editor and textured 3D PNG/PDF/MP4 render-service export
+- Studio 3D editing, persistence, provenance, and focused 3D MCP tools
 
 ### Outputs
 
@@ -147,6 +146,6 @@ Typecheck, workspace unit/integration tests, builds, and browser E2E tests pass 
 
 Ongoing priorities include:
 
-1. Hardening and expanding 3D modeling UX and animated 3D rendering workflows.
+1. Expanding advanced 3D lighting, interchange consumers, and production render workflows.
 2. Expanding Studio collaboration, provenance/C2PA, and print/export workflows.
 3. Continuing to strengthen project-format and editor invariants.

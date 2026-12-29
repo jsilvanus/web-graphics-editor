@@ -24,6 +24,7 @@ This is the implementation roadmap for the 3D editor. Keep the architecture modu
 - [x] duplicate/extract faces
 - [x] normals/recalculate/flip normals
 - [x] basic topology validation
+- [x] vertex/edge/face gizmo interactions, numeric bevel/inset, and topology health
 
 ## 2. Materials & appearance
 
@@ -33,9 +34,9 @@ This is the implementation roadmap for the 3D editor. Keep the architecture modu
 - [x] metalness
 - [x] opacity/transparency
 - [x] wireframe
-- [ ] textures/images
-- [ ] UV coordinates/editor
-- [ ] material assignment per face
+- [x] textures/images
+- [x] UV coordinates/editor
+- [x] material assignment per face
 - [x] proper lighting controls
 
 ## 3. Scene/world editing
@@ -47,6 +48,8 @@ This is the implementation roadmap for the 3D editor. Keep the architecture modu
 - [x] object visibility
 - [x] View object-selection/render selection
 - [x] View selection connected to rendering
+- [x] six primitive presets, duplicate/delete, complete camera/light controls, and viewport helpers
+- [x] unified reversible object and mesh-edit history
 
 ## 4. 3D animation
 
@@ -54,10 +57,10 @@ This is the implementation roadmap for the 3D editor. Keep the architecture modu
 - [x] animate mesh transforms
 - [x] animate cameras
 - [x] animate lights
-- [ ] animate View properties
+- [x] animate View properties
 - [x] visibility animation
 - [x] interpolation/easing
-- [ ] 3D timeline UI cleanup
+- [x] 3D timeline UI cleanup
 - [x] connect animated 3D state to renderer
 - [x] world-local time mapping and looping
 
@@ -76,5 +79,5 @@ This is the implementation roadmap for the 3D editor. Keep the architecture modu
 
 ## 6. Import/export
 
-- [ ] `.wegra` serialization of 3D worlds
-- [ ] Blender import/export
+- [x] `.wegra` serialization of 3D worlds
+- [x] Blender import/export

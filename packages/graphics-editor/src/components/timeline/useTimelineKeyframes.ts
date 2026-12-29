@@ -1,5 +1,7 @@
 import { useCallback, useState } from "react";
 import type {
+  AnimationKeyframe,
+  AnimationValue,
   AnimatedProperty,
   Graphics3DAnimatedProperty,
   Graphics3DAnimationTarget,
@@ -72,7 +74,7 @@ export const useTimelineKeyframes = (timeline: Timeline, onChange: (timeline: Ti
       targetType: Graphics3DAnimationTarget,
       targetId: string,
       property: Graphics3DAnimatedProperty,
-      base = 0,
+      base: AnimationValue = 0,
     ) => {
       let next = timeline;
       let track = timeline.tracks3d?.find(
@@ -85,7 +87,11 @@ export const useTimelineKeyframes = (timeline: Timeline, onChange: (timeline: Ti
         );
       }
       if (!track) return;
-      const key = createKeyframe(next.currentTime, base);
+      const key = {
+        id: `3d-keyframe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        time: next.currentTime,
+        value: base,
+      };
       next = upsertScene3DKeyframe(next, track.id, key);
       onChange(next);
       setSelectedKey({ kind: "3d", trackId: track.id, keyId: key.id });
@@ -123,7 +129,7 @@ export const useTimelineKeyframes = (timeline: Timeline, onChange: (timeline: Ti
       kind: SelectedKey["kind"],
       trackId: string,
       keyId: string,
-      changes: Partial<Pick<Keyframe, "value" | "interpolation">>,
+      changes: Partial<Pick<AnimationKeyframe, "value" | "interpolation">>,
     ) =>
       onChange(
         kind === "2d"
@@ -131,7 +137,14 @@ export const useTimelineKeyframes = (timeline: Timeline, onChange: (timeline: Ti
               ...timeline,
               tracks: timeline.tracks.map(t =>
                 t.id === trackId
-                  ? { ...t, keyframes: t.keyframes.map(k => (k.id === keyId ? { ...k, ...changes } : k)) }
+                  ? {
+                      ...t,
+                      keyframes: t.keyframes.map(k =>
+                        k.id === keyId
+                          ? { ...k, ...(changes as Partial<Pick<Keyframe, "value" | "interpolation">>) }
+                          : k,
+                      ),
+                    }
                   : t,
               ),
             }

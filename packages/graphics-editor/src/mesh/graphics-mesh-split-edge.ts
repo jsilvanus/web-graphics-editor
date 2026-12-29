@@ -3,6 +3,7 @@ import { edgeIdForVertices, faceVertices } from "./topology";
 import { splitEdge } from "./split-edge";
 import { fromPolygons } from "./from-polygons";
 import type { HalfEdgeMesh } from "./half-edge";
+import { preserveFaceMaterials, preserveFaceUV, preserveUV } from "./uv";
 
 /** Split one or more selected mesh edges at their midpoint. */
 export function splitGraphicsMeshEdges(mesh: Graphics3DMesh, keys: Set<string>): Graphics3DMesh {
@@ -46,13 +47,17 @@ function graphicsMeshFromTopology(source: Graphics3DMesh, topology: HalfEdgeMesh
     indices.push(vertices[0], vertices[1], vertices[2]);
   }
 
+  const geometry = {
+    ...source.geometry,
+    vertices: [...topology.positions],
+    indices,
+    normals: undefined,
+    uv: preserveUV(source.geometry, topology.positions),
+  };
+  geometry.faceMaterials = preserveFaceMaterials(source.geometry, geometry);
+  geometry.faceUv = preserveFaceUV(source.geometry, geometry);
   return {
     ...source,
-    geometry: {
-      ...source.geometry,
-      vertices: [...topology.positions],
-      indices,
-      normals: undefined,
-    },
+    geometry,
   };
 }

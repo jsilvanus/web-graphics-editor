@@ -1,4 +1,4 @@
-import type { Graphics3DCamera, Graphics3DView, Graphics3DWorld } from "./types";
+import type { Graphics3DCamera, Graphics3DView, Graphics3DWorld, GraphicsAsset } from "./types";
 
 export interface Graphics3DRenderCacheEntry {
   key: string;
@@ -9,6 +9,38 @@ export interface Graphics3DRenderCacheEntry {
 const DEFAULT_MAX_ENTRIES = 120;
 let maxEntries = DEFAULT_MAX_ENTRIES;
 const cache = new Map<string, Graphics3DRenderCacheEntry>();
+function hashArray(values: unknown[]): string {
+  let hash = 2166136261;
+  for (const value of values) {
+    const text = String(value);
+    for (let index = 0; index < text.length; index++) {
+      hash ^= text.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    hash ^= 44;
+    hash = Math.imul(hash, 16777619);
+  }
+  const result = (hash >>> 0).toString(16).padStart(8, "0");
+  return result;
+}
+
+function compactWorld(world: Graphics3DWorld): unknown {
+  return {
+    ...world,
+    meshes: world.meshes.map(mesh => ({
+      ...mesh,
+      geometry: {
+        ...mesh.geometry,
+        vertices: hashArray(mesh.geometry.vertices),
+        indices: hashArray(mesh.geometry.indices),
+        normals: mesh.geometry.normals ? hashArray(mesh.geometry.normals) : undefined,
+        uv: mesh.geometry.uv ? hashArray(mesh.geometry.uv) : undefined,
+        faceUv: mesh.geometry.faceUv ? hashArray(mesh.geometry.faceUv) : undefined,
+        faceMaterials: mesh.geometry.faceMaterials ? hashArray(mesh.geometry.faceMaterials) : undefined,
+      },
+    })),
+  };
+}
 
 function stable(value: unknown): string {
   return JSON.stringify(value, (key, val) => {
@@ -40,15 +72,17 @@ export function create3DRenderCacheKey(
   width: number,
   height: number,
   pixelRatio: number,
+  assets: GraphicsAsset[] = [],
 ): string {
   return stable({
-    world,
+    world: compactWorld(world),
     camera,
     visibility: view.visibility,
     renderSettings: view.renderSettings,
     width,
     height,
     pixelRatio,
+    assets: assets.map(asset => [asset.id, asset.url]),
   });
 }
 

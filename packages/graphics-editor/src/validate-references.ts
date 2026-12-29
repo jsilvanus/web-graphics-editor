@@ -24,6 +24,28 @@ function requireReference(map: Map<string, unknown>, id: string, path: string, e
   if (!map.has(id)) errors.push(`${path} references missing id "${id}"`);
 }
 
+function validateMaterialAssets(
+  material: import("./types").Graphics3DMaterial,
+  path: string,
+  assets: Map<string, import("./types").GraphicsAsset>,
+  document: GraphicsDocument,
+  errors: string[],
+) {
+  for (const property of [
+    "textureAssetId",
+    "normalAssetId",
+    "roughnessAssetId",
+    "emissiveAssetId",
+  ] as const) {
+    const assetId = material[property];
+    if (!assetId) continue;
+    requireReference(assets, assetId, `${path} ${property}`, errors);
+    const asset = document.assets?.find(item => item.id === assetId);
+    if (asset && asset.type !== "image" && asset.type !== "video")
+      errors.push(`${path} ${property} "${assetId}" is not an image or video asset`);
+  }
+}
+
 export function validateDocumentReferences(document: GraphicsDocument): DocumentValidationResult {
   const errors: string[] = [];
   const layers = ids(document.layers);
@@ -101,10 +123,32 @@ export function validateDocumentReferences(document: GraphicsDocument): Document
     duplicateIds(world.meshes, `world "${world.id}" meshes`, errors);
     duplicateIds(world.cameras, `world "${world.id}" cameras`, errors);
     duplicateIds(world.lights, `world "${world.id}" lights`, errors);
+    const materialIds = new Set<string>();
+    for (const material of world.materials ?? []) {
+      if (!material.id)
+        errors.push(
+          `world "${world.id}" materials contains an unnamed material "${material.name ?? "unnamed"}"`,
+        );
+      if (material.id && materialIds.has(material.id))
+        errors.push(`world "${world.id}" materials contains duplicate id "${material.id}"`);
+      if (material.id) materialIds.add(material.id);
+      validateMaterialAssets(
+        material,
+        `world "${world.id}" material "${material.id ?? material.name ?? "unnamed"}"`,
+        assets,
+        document,
+        errors,
+      );
+    }
     const meshIds = ids(world.meshes);
     const cameraIds = ids(world.cameras);
     for (const track of world.timeline?.tracks ?? []) {
-      const targetMap = track.targetType === "mesh" ? meshIds : cameraIds;
+      if (track.targetType === "view") {
+        errors.push(`world "${world.id}" track "${track.id}" cannot target a view on the world timeline`);
+        continue;
+      }
+      const targetMap =
+        track.targetType === "mesh" ? meshIds : track.targetType === "camera" ? cameraIds : ids(world.lights);
       requireReference(
         targetMap,
         track.targetId,
@@ -113,20 +157,31 @@ export function validateDocumentReferences(document: GraphicsDocument): Document
       );
     }
     for (const mesh of world.meshes) {
-      const textureAssetId = mesh.material?.textureAssetId;
-      if (textureAssetId) {
-        requireReference(
+      if (mesh.material)
+        validateMaterialAssets(
+          mesh.material,
+          `world "${world.id}" mesh "${mesh.id}" material`,
           assets,
-          textureAssetId,
-          `world "${world.id}" mesh "${mesh.id}" textureAssetId`,
+          document,
           errors,
         );
-        const asset = document.assets?.find(item => item.id === textureAssetId);
-        if (asset && asset.type !== "image" && asset.type !== "video")
+      for (const slot of mesh.materialSlots ?? [])
+        if (!materialIds.has(slot))
+          errors.push(`world "${world.id}" mesh "${mesh.id}" materialSlots references missing id "${slot}"`);
+      const faceCount = mesh.geometry.indices.length / 3;
+      if (mesh.geometry.faceMaterials && mesh.geometry.faceMaterials.length !== faceCount)
+        errors.push(`world "${world.id}" mesh "${mesh.id}" faceMaterials length does not match face count`);
+      if (mesh.geometry.faceUv && mesh.geometry.faceUv.length !== mesh.geometry.indices.length * 2)
+        errors.push(`world "${world.id}" mesh "${mesh.id}" faceUv length does not match index count`);
+      for (const materialIndex of mesh.geometry.faceMaterials ?? [])
+        if (
+          !Number.isInteger(materialIndex) ||
+          materialIndex < 0 ||
+          materialIndex >= (mesh.materialSlots?.length ?? 0)
+        )
           errors.push(
-            `world "${world.id}" mesh "${mesh.id}" textureAssetId "${textureAssetId}" is not an image or video asset`,
+            `world "${world.id}" mesh "${mesh.id}" faceMaterials index "${materialIndex}" is out of range`,
           );
-      }
     }
   }
 

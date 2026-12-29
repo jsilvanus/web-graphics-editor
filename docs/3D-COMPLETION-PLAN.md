@@ -82,14 +82,14 @@ flowchart LR
 
 **Goal:** Make `ThreeDWorkspace` rock-solid for daily 3D modeling without losing work or hitting broken gizmos.
 
-- [ ] **1.1 Fix sub-object gizmo attachment & vertex/edge editing** (`components/mesh-edit/controller.ts`, `handles.ts`, `ThreeDMeshEditControls.tsx`):
+- [x] **1.1 Fix sub-object gizmo attachment & vertex/edge editing** (`components/mesh-edit/controller.ts`, `handles.ts`, `ThreeDMeshEditControls.tsx`):
   - Fix `syncTransform()` to attach `TransformControls` when `selection.vertices.size > 0` (vertex translate/scale), `selection.edges.size > 0` (edge translate/scale/bevel), or `selection.faces.size > 0` (face translate/extrude/scale/inset).
   - Add interactive numeric inputs for bevel amount, inset amount, and vertex XYZ position; place added vertices at pivot/selection midpoint instead of hardcoded `[0, 0, 0]`.
   - Surface topology health from `mesh/validate.ts` (manifold/winding/degenerate count badge + "Fix normals" action).
-- [ ] **1.2 Wire object-level Undo/Redo via `history/worldOperations.ts`** (`ThreeDWorkspace.tsx`, `history/worldOperations.ts`):
+- [x] **1.2 Wire object-level Undo/Redo via `history/worldOperations.ts`** (`ThreeDWorkspace.tsx`, `history/worldOperations.ts`):
   - Wrap mesh/light/camera/geometry/material mutations in reversible `WorldOperation` entries so `Ctrl/Cmd+Z` and `Ctrl/Cmd+Shift+Z` work across both object mode and sub-object modeling (coalescing drags into a single entry).
   - Expose optional `history` / `onHistoryChange` props on `ThreeDWorkspace` so hosts and `.wegra3d` serialization can persist world history.
-- [ ] **1.3 Complete scene creation & viewport helpers** (`3d-primitives.ts`, `ThreeDWorkspaceViewport.tsx`, `ThreeDWorkspaceInspector.tsx`):
+- [x] **1.3 Complete scene creation & viewport helpers** (`3d-primitives.ts`, `ThreeDWorkspaceViewport.tsx`, `ThreeDWorkspaceInspector.tsx`):
   - Expose Box, Sphere, Cylinder, Cone, plus add **Plane** and **Torus** primitives in an `+ Add Mesh` menu.
   - Add Duplicate Mesh, Delete Light, Delete Camera (guarding the last camera), and Camera **rotation / near / far / orthographic zoom** fields in the inspector.
   - Render light gizmos/helpers in the viewport (`DirectionalLightHelper`, `PointLightHelper`, `SpotLightHelper`) and attach `TransformControls` when a light is selected; sync directional/spot light target from `rotation`.
@@ -106,15 +106,15 @@ flowchart LR
 
 **Goal:** Close every unchecked item in [`3d-feature-plan.md`](./3d-feature-plan.md) §2 (`textures/images`, `UV coordinates/editor`, `material assignment per face`).
 
-- [ ] **2.1 UV generation & preservation** (`3d-primitives.ts`, new `src/mesh/uv.ts`):
+- [x] **2.1 UV generation & preservation** (`3d-primitives.ts`, new `src/mesh/uv.ts`):
   - Generate proper `[u, v]` arrays on all primitives (Box, Sphere, Cylinder, Cone, Plane, Torus).
   - Create pure UV projection utilities (`projectBoxUV`, `projectPlanarUV`, `projectCylindricalUV`, `projectSphericalUV`, `transformUV`) for arbitrary edited meshes, and preserve/interpolate UVs during `split-edge`, `extrude`, `inset`, and `bevel` (with safe fallback regeneration).
-- [ ] **2.2 Texture loading & PBR material pipeline** (`types.ts`, `3d-renderer-material.ts`, new `src/3d-texture-cache.ts`, `ThreeDWorkspaceViewport.tsx`):
+- [x] **2.2 Texture loading & PBR material pipeline** (`types.ts`, `3d-renderer-material.ts`, new `src/3d-texture-cache.ts`, `ThreeDWorkspaceViewport.tsx`):
   - Extend `Graphics3DMaterial` (backward-compatibly) with optional `id`, `name`, `uvScale`, `uvOffset`, `uvRotation`, and optional PBR map asset IDs (`normalAssetId`, `roughnessAssetId`, `emissiveAssetId`, `emissiveColor`, `emissiveIntensity`) alongside existing `textureAssetId`.
   - Build a reference-counted `TextureCache` resolving `GraphicsAsset` URLs/data URLs to `THREE.Texture` (`SRGBColorSpace` for color maps, `RepeatWrapping`, clean `.dispose()`).
   - Pass `assets?: GraphicsAsset[]` into `createThreeScene` / `ThreeGraphics3DRenderer` / `ThreeDWorkspace` / `ThreeDViewLayer` so textures render identically in both the 3D workspace and 2D composition views.
   - Add texture picker / upload / clear + UV projection & tiling controls in `ThreeDWorkspaceInspector`, plus a lightweight 2D UV Inspector/Preview canvas visualizing UV islands over the selected texture.
-- [ ] **2.3 Per-face materials** (`types.ts`, `3d-renderer-geometry.ts`, `3d-renderer-scene.ts`, `ThreeDMeshEditControls.tsx`):
+- [x] **2.3 Per-face materials** (`types.ts`, `3d-renderer-geometry.ts`, `3d-renderer-scene.ts`, `ThreeDMeshEditControls.tsx`):
   - Add world-level `materials?: Graphics3DMaterial[]` (aligning with `WEGRA3D_FORMAT.md` §6) and mesh-level `materialSlots?: string[]` + `geometry.faceMaterials?: number[]` (defaulting to single `mesh.material` for backward compatibility).
   - Convert `faceMaterials` into Three.js `BufferGeometry` groups (`addGroup`) with an array of `MeshStandardMaterial`s in both `ThreeDWorkspaceViewport` and `3d-renderer-scene.ts`.
   - In Face edit mode, add "Assign material slot" to apply a material to selected faces.
@@ -130,16 +130,16 @@ flowchart LR
 
 **Goal:** Close every unchecked item in [`3d-feature-plan.md`](./3d-feature-plan.md) §4 (`animate View properties`, `3D timeline UI cleanup`) and enforce the two-timeline separation in [`WORLD-TIME-MODEL.md`](./WORLD-TIME-MODEL.md).
 
-- [ ] **3.1 Unify animation evaluators & wire `tracks3d` View animation** (`world-animation.ts`, `3d-animation.ts`, `composition-evaluator.ts`, `CanvasLayerContent.tsx`):
+- [x] **3.1 Unify animation evaluators & wire `tracks3d` View animation** (`world-animation.ts`, `3d-animation.ts`, `composition-evaluator.ts`, `CanvasLayerContent.tsx`):
   - Fix `evaluate3DViewAtTime()` to evaluate **both** 2D transform tracks (`x`, `y`, `width`, `height`, `rotation`, `opacity`) AND `timeline.tracks3d` entries where `targetType === "view"` (`opacity`, `visibility`, plus view `worldTime` offset/rate if keyframed).
   - Fix `composition-evaluator.ts` to evaluate the View at **main timeline `time`** (not `worldTime`), and evaluate the World separately at `mapWorldTime(time, evaluatedView.worldTime)`.
   - Unify `evaluate3DWorldAtTime` onto `evaluateWorldAtTime` so lights, meshes, and cameras always follow one code path.
   - Pass evaluated view state (`opacity`, `visibility`, `worldTime`) into `ThreeDViewLayer` on the 2D canvas.
-- [ ] **3.2 Clean up & power up `WorldTimelinePanel` and mount it in `ThreeDWorkspace`** (`WorldTimelinePanel.tsx`, `world-keyframe-edit.ts`, `ThreeDWorkspace.tsx`):
+- [x] **3.2 Clean up & power up `WorldTimelinePanel` and mount it in `ThreeDWorkspace`** (`WorldTimelinePanel.tsx`, `world-keyframe-edit.ts`, `ThreeDWorkspace.tsx`):
   - Add collapsible bottom World Timeline drawer inside `ThreeDWorkspace` with Play/Pause (`requestAnimationFrame`), scrubbable ruler, loop toggle, and duration control.
   - Evaluate `world` at `worldTime` for live viewport preview while playing/scrubbing; wire keyframe diamond (`◆`) buttons next to inspector fields calling `editWorldPropertyAtTime()` (extended to support `"light"` targets).
   - Fix `WorldTimelinePanel`: support `mesh`, `camera`, and `light` tracks; allow adding/removing tracks; seed new keyframes from the actual current evaluated value (not `0`); wire `TimelineKeyframeEditor` for value, time, easing, and delete.
-- [ ] **3.3 Clean up `ThreeDTimelineTree` & consolidate `Graphics3DViewInspector`** (`ThreeDTimelineTree.tsx`, `Graphics3DViewInspector.tsx`, `GraphicsEditor.tsx`):
+- [x] **3.3 Clean up `ThreeDTimelineTree` & consolidate `Graphics3DViewInspector`** (`ThreeDTimelineTree.tsx`, `Graphics3DViewInspector.tsx`, `GraphicsEditor.tsx`):
   - On the main `SceneTimeline`, show only **View presentation tracks** (`opacity`, `visibility`, plus a `+ Add track` picker) with a clear "Edit World Timeline →" button for world-local tracks.
   - Replace the duplicated inline inspector in `GraphicsEditor.tsx` with the consolidated `Graphics3DViewInspector` containing: World/Camera selectors, **Object Visibility filter** (`all` / `include` / `exclude` with mesh checkboxes), **World Time mapping** (offset, rate, loop, inPoint, outPoint), Render mode & `Graphics3DRenderSettingsPanel`, and buttons for **"Edit 3D World"** and **"Edit World Animation"**.
   - Remove dead `SceneTimeline.tsx.old`.
@@ -155,14 +155,14 @@ flowchart LR
 
 **Goal:** Eliminate WebGL context leaks/jank and close [`3d-feature-plan.md`](./3d-feature-plan.md) §6 (`.wegra serialization of 3D worlds` and `Blender import/export`).
 
-- [ ] **4.1 Shared offscreen WebGL renderer & fast cache keys** (`ThreeDViewLayer.tsx`, `3d-render-cache.ts`, new `src/3d-offscreen-renderer.ts`):
+- [x] **4.1 Shared offscreen WebGL renderer & fast cache keys** (`ThreeDViewLayer.tsx`, `3d-render-cache.ts`, new `src/3d-offscreen-renderer.ts`):
   - Replace per-render `new ThreeGraphics3DRenderer()` with a shared lazy singleton offscreen renderer (with `webglcontextlost` recovery and geometry/material disposal after each snapshot).
   - Stabilize `useEffect` dependencies in `ThreeDViewLayer` and replace full-array `JSON.stringify` in `create3DRenderCacheKey` with a fast `WeakMap`-memoized structural hash for `Graphics3DMeshGeometry` arrays.
-- [ ] **4.2 Standalone `.wegra3d` & embedded `.wegra` v3 serialization** (new `src/wegra3d.ts`, `wegra.ts`):
+- [x] **4.2 Standalone `.wegra3d` & embedded `.wegra` v3 serialization** (new `src/wegra3d.ts`, `wegra.ts`):
   - Implement `serializeWegra3D(world, { assets, history, provenance })` and `deserializeWegra3D(bytes)` conforming to [`WEGRA3D_FORMAT.md`](./WEGRA3D_FORMAT.md): `manifest.json`, `world.json`, `objects/<id>.json`, `materials/<id>.json`, `cameras/<id>.json`, `lights/<id>.json`, `assets/...`, `history/operations.jsonl`, `provenance/provenance.json`.
   - Upgrade `.wegra` (`WEGRA_VERSION = 3` with automatic v1 → v2 → v3 migration) to embed `worlds3d/<worldId>/...` while preserving backward compatibility for v1/v2 inline `worlds3d` in `document.json`.
   - Keep canonical JSON sorting and deterministic ZIP ordering ([`WEGRA-CANONICALIZATION.md`](./WEGRA-CANONICALIZATION.md)).
-- [ ] **4.3 Blender-ready glTF 2.0 / GLB import & export** (`3d-interchange.ts`, new `src/3d-interchange.test.ts`):
+- [x] **4.3 Blender-ready glTF 2.0 / GLB import & export** (`3d-interchange.ts`, new `src/3d-interchange.test.ts`):
   - **Hierarchy & transforms:** Compose `matrixWorld` cleanly on import (so parented Blender empties/collections land in exact world position) and preserve mesh names/IDs in `extras`.
   - **Materials & textures:** Embed texture assets into GLB on export (`map`, `normalMap`, `roughnessMap`, `emissiveMap`) and extract embedded GLB images back into `GraphicsAsset`s on import; preserve multi-material face groups (`geometry.groups`) and `smoothShading`.
   - **Animations:** Export `world.timeline` tracks as `THREE.AnimationClip` and import glTF `animations[]` into `Graphics3DWorldTimeline`.
@@ -180,14 +180,14 @@ flowchart LR
 
 **Goal:** Ensure every export format (`POST /render`, `POST /pdf`, `POST /video`) renders `3d-view` layers with visual parity to the editor (depends on **D3D-1**).
 
-- [ ] **5.1 Bundle 3D headless renderer into `render-service`** (`apps/render-service/scripts/build-evaluator.mjs`, new `apps/render-service/src/three-bridge.mjs`, `packages/graphics-editor/src/png-export.ts`, `video-export.ts`):
+- [x] **5.1 Bundle 3D headless renderer into `render-service`** (`apps/render-service/scripts/build-evaluator.mjs`, new `apps/render-service/src/three-bridge.mjs`, `packages/graphics-editor/src/png-export.ts`, `video-export.ts`):
   - Bundle `@jsilvanus/graphics-editor`'s pure 3D scene builder + `evaluateWorldAtTime` + Three.js into a local vendored script loaded inside the offline Chromium page (zero network requests).
   - Resolve media-library texture assets in `png-export.ts` and `video-export.ts` just like 2D image layers.
-- [ ] **5.2 Add `case "3d-view"` to HTML/PDF/Video rendering** (`apps/render-service/src/html.mjs`, `render.mjs`, `pdf.mjs`, `video.mjs`):
+- [x] **5.2 Add `case "3d-view"` to HTML/PDF/Video rendering** (`apps/render-service/src/html.mjs`, `render.mjs`, `pdf.mjs`, `video.mjs`):
   - Emit `<canvas class="layer layer-3d-view" data-id="..." data-view3d-id="...">` with evaluated 2D geometry, opacity, and visibility.
   - Before taking a screenshot (PNG/PDF) or capturing each frame `t` (MP4 video), invoke the injected in-page 3D renderer for all visible `3d-view` layers at timestamp `t` (reusing one WebGL context across video frames).
   - Respect `renderSettings` (`shadows`, `background`, `backgroundOpacity`, `environmentColor`, `environmentIntensity`, `resolutionScale`, `maxPixelRatio`) and enforce safe vertex/texture limits.
-- [ ] **5.3 Export parity tests** (`apps/render-service/test/3d-view.test.mjs`, `apps/demo/e2e/export-compare.spec.ts`):
+- [x] **5.3 Export parity tests** (`apps/render-service/test/3d-view.test.mjs`, `apps/demo/e2e/export-compare.spec.ts`):
   - Test static 3D view PNG export, transparent compositing over 2D layers, textured 3D mesh export, PDF export, and animated 3D MP4 video export (confirming frames differ across time as the mesh rotates).
 
 **Done when:**
@@ -199,14 +199,14 @@ flowchart LR
 
 **Goal:** Let users in `GraphicsEditor` and `apps/studio` create, model, animate, import, and export 3D worlds without leaving their project (depends on **D3D-2**).
 
-- [ ] **6.1 In-editor 3D World modal/mode** (`GraphicsEditor.tsx`):
+- [x] **6.1 In-editor 3D World modal/mode** (`GraphicsEditor.tsx`):
   - Clicking **"Edit 3D World"** on a selected `3d-view` opens `ThreeDWorkspace` (passing the document's `world`, `assets`, `mediaLibrary`, and `onUploadAsset` for textures) directly inside the editor; closing returns to the 2D canvas with live updated `ThreeDViewLayer`s and recorded history.
   - Support creating a new world, reusing an existing world across multiple views, or importing `.wegra3d` / `.glb` straight into a document.
-- [ ] **6.2 Studio & Demo integration** (`apps/studio/src/EditorScreen.tsx`, `apps/demo/src/main.tsx`):
+- [x] **6.2 Studio & Demo integration** (`apps/studio/src/EditorScreen.tsx`, `apps/demo/src/main.tsx`):
   - Enable 3D view insertion & world editing inside `apps/studio` (saving `worlds3d`/`views3d` cleanly through Postgres/versioning/provenance, and exporting `.wegra` v3 / `.wegra3d` / PNG / MP4).
-- [ ] **6.3 (Optional) 3D MCP tools** (`apps/studio/server/mcp.mjs`):
+- [x] **6.3 (Optional) 3D MCP tools** (`apps/studio/server/mcp.mjs`):
   - Add `list_3d_worlds`, `add_3d_view`, `add_3d_mesh`, `update_3d_transform`, and `set_3d_keyframe` with actor pseudonymization and provenance tracking.
-- [ ] **6.4 Documentation sync** (`docs/3d-feature-plan.md`, `README.md`, `docs/STATUS.md`):
+- [x] **6.4 Documentation sync** (`docs/3d-feature-plan.md`, `README.md`, `docs/STATUS.md`):
   - Update checklists and status documentation to reflect completed 3D capabilities.
 
 ---

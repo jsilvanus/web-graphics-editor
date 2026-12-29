@@ -7,7 +7,10 @@ import { WorldTimelinePanel } from "./components/WorldTimelinePanel";
 import { LayerList } from "./components/LayerList";
 import { LayerProperties } from "./components/properties/LayerProperties";
 import { CompositionProperties } from "./components/properties/CompositionProperties";
-import { Graphics3DRenderSettingsPanel } from "./components/Graphics3DRenderSettingsPanel";
+import { Graphics3DViewInspector } from "./components/Graphics3DViewInspector";
+import { ThreeDWorkspace } from "./ThreeDWorkspace";
+import { createBoxMesh } from "./3d-primitives";
+import { DEFAULT_CAMERA } from "./3d-workspace-camera";
 import { AssetBrowserPanel } from "./components/studio/AssetBrowserPanel";
 import { BrandKitPanel, MEDIA_LIBRARY_ASSET_DRAG_TYPE } from "./components/studio/BrandKitPanel";
 import { DocumentSettingsPanel } from "./components/studio/DocumentSettingsPanel";
@@ -71,8 +74,6 @@ import type {
   GraphicsAsset,
   GraphicsEditorProps,
   GraphicsDocument,
-  Graphics3DView,
-  Graphics3DCamera,
   ImageCrop,
   Layer,
   LayerType,
@@ -81,6 +82,7 @@ import type {
   TextRun,
   Viewport,
 } from "./types";
+import type { WorldHistory } from "./history/worldOperations";
 
 function elementLayer(type: LayerType): Layer {
   const id = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -261,6 +263,7 @@ export function GraphicsEditor({
   onMediaLibraryStatusChange,
   onUploadAsset,
   backgroundRemovalUrl,
+  enable3D = false,
   actor,
   initialHistory,
   initialActors,
@@ -271,6 +274,9 @@ export function GraphicsEditor({
   annoClient?: EventsPanelAnnoClient;
 }) {
   const showMotionControls = mode === "motion";
+  const show3DControls = showMotionControls || enable3D;
+  const [editingWorldId, setEditingWorldId] = useState<string | null>(null);
+  const worldIdAliasRef = useRef(new Map<string, string>());
   const resolvedActor = useMemo(
     () => upsertActor(initialActors, actor ?? { type: "human", source: "ui", name: "Local User" }),
     [initialActors, actor],
@@ -654,7 +660,7 @@ export function GraphicsEditor({
       const current = getDocument();
       setDocument(
         reconcileCompositionMembership(current, ungroupLayer(current, id), activeCompositionId),
-        true,
+        false,
       );
     },
     [activeCompositionId, commands, getDocument, setDocument],
@@ -721,6 +727,9 @@ export function GraphicsEditor({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [clear, drawing, duplicateLayers, removeLayers, select, selectedIds, viewport]);
   const { add3DView, update3DView } = use3DViews(document, commit, select);
+  const [worldHistories, setWorldHistories] = useState<WorldHistory[]>(
+    document.worldHistories ?? (document.worlds3d ?? []).map(world => ({ worldId: world.id, entries: [] })),
+  );
   const { saveWegra, openWegra } = useWegraIO(
     document,
     timeline,
@@ -728,6 +737,11 @@ export function GraphicsEditor({
     resetHistory,
     clear,
     actorsRef.current,
+    worldHistories,
+    histories => {
+      setWorldHistories(histories);
+      setDocument(current => ({ ...current, worldHistories: histories }), false);
+    },
   );
   const transientSeek = useCallback(
     (next: typeof timeline) => setDocument(current => ({ ...current, timeline: next }), false),
@@ -810,7 +824,7 @@ export function GraphicsEditor({
         compositions: [...(document.compositions ?? []), composition],
         layers: [...document.layers, instance],
       },
-      true,
+      false,
     );
     select(instance.id);
   }, [selectedIds, document, setDocument, select]);
@@ -869,7 +883,7 @@ export function GraphicsEditor({
               : layer,
           ),
         }),
-        true,
+        false,
       );
     },
     [primaryId, setDocument],
@@ -965,7 +979,7 @@ export function GraphicsEditor({
               : composition,
           ),
         }),
-        true,
+        false,
       );
       select(layer.id);
     },
@@ -1298,10 +1312,6 @@ export function GraphicsEditor({
           : composeDocumentAtTime(document, timeline.currentTime);
       })()
     : composeDocumentAtTime(document, timeline.currentTime);
-  const selectedCamera =
-    selected3DView && selected3DWorld
-      ? selected3DWorld.cameras.find((camera: Graphics3DCamera) => camera.id === selected3DView.cameraId)
-      : undefined;
   const editSelectedWorld = useCallback(() => {
     if (selected3DWorld) enterWorld(selected3DWorld.id);
   }, [enterWorld, selected3DWorld]);
@@ -1361,9 +1371,26 @@ export function GraphicsEditor({
   const baseCanvasLayers = activeComposition
     ? animatedLayers.filter(layer => activeComposition.layerIds.includes(layer.id))
     : animatedLayers;
+  const evaluatedViews = new Map((compositorFrame?.views3d ?? []).map(view => [view.id, view]));
+  const presentedCanvasLayers = baseCanvasLayers.map(layer => {
+    if (layer.type !== "3d-view") return layer;
+    const view = evaluatedViews.get(layer.view3dId ?? layer.id);
+    return view
+      ? {
+          ...layer,
+          x: view.x,
+          y: view.y,
+          width: view.width,
+          height: view.height,
+          rotation: view.rotation ?? 0,
+          opacity: view.opacity ?? 1,
+          visible: view.visible ?? true,
+        }
+      : layer;
+  });
   const canvasLayers = activeViewport
-    ? baseCanvasLayers.map(layer => ({ ...layer, ...viewportOverride(layer, activeViewport.id) }))
-    : baseCanvasLayers;
+    ? presentedCanvasLayers.map(layer => ({ ...layer, ...viewportOverride(layer, activeViewport.id) }))
+    : presentedCanvasLayers;
   const canvasWidth = activeViewport ? activeViewport.width : document.width;
   const canvasHeight = activeViewport ? activeViewport.height : document.height;
   const canvasBackground = document.background ?? "#111";
@@ -1382,7 +1409,7 @@ export function GraphicsEditor({
         onAdd={type => (activeCompositionId ? addElementLayer(type) : commands.addLayer(type))}
         onAddTextPairing={addTextPairing}
         onAdd3DView={add3DView}
-        show3DControls={showMotionControls}
+        show3DControls={show3DControls}
         onDuplicate={() => {
           const copies = duplicateLayers(selectedIds);
           if (copies[0]) select(copies[0]);
@@ -1750,7 +1777,7 @@ export function GraphicsEditor({
               print={rawDocument.print}
               guideKind={isSlideMode ? "slide" : undefined}
               worlds3d={document.worlds3d ?? []}
-              views3d={document.views3d ?? []}
+              views3d={compositorFrame?.views3d ?? document.views3d ?? []}
               assets={projectAssets}
               currentTime={editorTime}
               onSelectLayer={select}
@@ -1903,72 +1930,56 @@ export function GraphicsEditor({
               }}
               onEnter={() => selectedLayer.compositionId && enterComposition(selectedLayer.compositionId)}
             />
-          ) : showMotionControls && selected3DView && selected3DWorld ? (
-            <div className="ge-section">
-              <strong>{selected3DView.name ?? "3D View"}</strong>
-              <label style={{ display: "block", marginTop: 8 }}>
-                World{" "}
-                <select
-                  value={selected3DView.worldId}
-                  onChange={event => {
-                    const selectedWorld = document.worlds3d?.find(item => item.id === event.target.value);
-                    update3DView(selected3DView.id, {
-                      worldId: event.target.value,
-                      cameraId: selectedWorld?.cameras[0]?.id ?? selected3DView.cameraId,
-                    });
-                  }}
-                >
-                  {(document.worlds3d ?? []).map(item => (
-                    <option key={item.id} value={item.id}>
-                      {item.name ?? item.id}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label style={{ display: "block", marginTop: 8 }}>
-                Camera{" "}
-                <select
-                  value={selected3DView.cameraId}
-                  onChange={event => update3DView(selected3DView.id, { cameraId: event.target.value })}
-                >
-                  {selected3DWorld.cameras.map((camera: Graphics3DCamera) => (
-                    <option key={camera.id} value={camera.id}>
-                      {camera.name ?? camera.id}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label style={{ display: "block", marginTop: 8 }}>
-                Render{" "}
-                <select
-                  value={selected3DView.renderMode ?? "auto"}
-                  onChange={event =>
-                    update3DView(selected3DView.id, {
-                      renderMode: event.target.value as Graphics3DView["renderMode"],
-                    })
-                  }
-                >
-                  <option value="auto">Auto / prerender in 2D</option>
-                  <option value="prerender">Prerender</option>
-                  <option value="live">Live</option>
-                </select>
-              </label>
-              <Graphics3DRenderSettingsPanel
-                settings={selected3DView.renderSettings}
-                onChange={renderSettings => update3DView(selected3DView.id, { renderSettings })}
-              />
-              <button type="button" style={{ marginTop: 10, width: "100%" }} onClick={editSelectedWorld}>
-                Edit World Animation
-              </button>
-              <div style={{ marginTop: 10, fontSize: 12, opacity: 0.75 }}>
-                World objects: {selected3DWorld.meshes.length}
-              </div>
-              {selectedCamera && (
-                <div style={{ marginTop: 6, fontSize: 12, opacity: 0.65 }}>
-                  Camera FOV: {selectedCamera.fov}°
-                </div>
-              )}
-            </div>
+          ) : show3DControls && selected3DView && selected3DWorld ? (
+            <Graphics3DViewInspector
+              view={selected3DView}
+              worlds={document.worlds3d ?? []}
+              onChange={patch => update3DView(selected3DView.id, patch)}
+              onEditWorld={id => setEditingWorldId(id)}
+              onCreateWorld={() => {
+                const usedWorldIds = new Set((document.worlds3d ?? []).map(world => world.id));
+                let suffix = 0;
+                let id = `world-${Date.now()}`;
+                while (usedWorldIds.has(id)) id = `world-${Date.now()}-${++suffix}`;
+                const cameraId = `camera-${Date.now()}`;
+                setDocument(current => {
+                  const world = {
+                    id,
+                    name: "New 3D World",
+                    meshes: [
+                      createBoxMesh(`box-${Date.now()}`, 2, 2, 2, {
+                        position: [0, 1, 0],
+                        rotation: [0, 0, 0],
+                        scale: [1, 1, 1],
+                      }),
+                    ],
+                    lights: [{ id: `light-${Date.now()}`, type: "ambient" as const, intensity: 1.2 }],
+                    cameras: [
+                      {
+                        id: cameraId,
+                        name: "Main camera",
+                        position: [5, 4, 8] as [number, number, number],
+                        rotation: [0, 0, 0] as [number, number, number],
+                        projection: "perspective" as const,
+                        fov: 50,
+                      },
+                    ],
+                    provenance: { source: "user" as const, createdAt: new Date().toISOString() },
+                  };
+                  return {
+                    ...current,
+                    worlds3d: [...(current.worlds3d ?? []), world],
+                    views3d: (current.views3d ?? []).map(view =>
+                      view.id === selected3DView.id ? { ...view, worldId: id, cameraId } : view,
+                    ),
+                  };
+                }, false);
+                setEditingWorldId(id);
+              }}
+              onEditWorldAnimation={id => {
+                if (id === selected3DWorld.id) editSelectedWorld();
+              }}
+            />
           ) : selectedLayer ? (
             <LayerProperties
               layer={selectedLayer}
@@ -2054,7 +2065,7 @@ export function GraphicsEditor({
           )}
         </aside>
       </div>
-      {showMotionControls ? (
+      {show3DControls ? (
         <>
           {context.kind === "world" && world ? (
             <WorldTimelinePanel
@@ -2103,6 +2114,7 @@ export function GraphicsEditor({
               onTogglePlay={() => setPlaying(v => !v)}
               onChange={changeTimeline}
               onSeek={seek}
+              onEditWorldAnimation={enterWorld}
             />
           )}
           <div className="ge-playback">
@@ -2296,6 +2308,111 @@ export function GraphicsEditor({
           clear();
         }}
       />
+      {editingWorldId && document.worlds3d?.some(world => world.id === editingWorldId) && (
+        <div
+          role="dialog"
+          aria-label="3D world editor"
+          style={{
+            position: "fixed",
+            inset: 24,
+            zIndex: 2000,
+            display: "grid",
+            gridTemplateRows: "auto minmax(0, 1fr)",
+            overflow: "hidden",
+            background: "#101216",
+            border: "1px solid #4b5563",
+            borderRadius: 8,
+            boxShadow: "0 20px 60px rgba(0,0,0,.6)",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              padding: "8px 12px",
+              color: "#eee",
+              borderBottom: "1px solid #30343b",
+            }}
+          >
+            <strong>
+              Edit 3D World ·{" "}
+              {document.worlds3d.find(world => world.id === editingWorldId)?.name ?? editingWorldId}
+            </strong>
+            <button type="button" onClick={() => setEditingWorldId(null)}>
+              Close
+            </button>
+          </div>
+          <ThreeDWorkspace
+            world={document.worlds3d.find(world => world.id === editingWorldId)!}
+            history={worldHistories.find(history => history.worldId === editingWorldId)}
+            assets={projectAssets}
+            onUploadAsset={onUploadAsset}
+            onAssetsChange={items =>
+              setDocument(current => {
+                return {
+                  ...current,
+                  assets: [
+                    ...(current.assets ?? []).filter(asset => !items.some(item => item.id === asset.id)),
+                    ...items,
+                  ],
+                };
+              }, false)
+            }
+            onChange={nextWorld => {
+              let resolvedWorld = nextWorld;
+              if (
+                resolvedWorld.id !== editingWorldId &&
+                document.worlds3d?.some(world => world.id === resolvedWorld.id)
+              ) {
+                let suffix = 0;
+                let id = `${resolvedWorld.id}-${++suffix}`;
+                const used = new Set((document.worlds3d ?? []).map(world => world.id));
+                while (used.has(id)) id = `${resolvedWorld.id}-${++suffix}`;
+                worldIdAliasRef.current.set(resolvedWorld.id, id);
+                resolvedWorld = { ...resolvedWorld, id };
+              }
+              if (!resolvedWorld.cameras.length) {
+                resolvedWorld = {
+                  ...resolvedWorld,
+                  cameras: [{ ...DEFAULT_CAMERA, id: `camera-${Date.now()}` }],
+                };
+              }
+              if (resolvedWorld.id !== editingWorldId) setEditingWorldId(resolvedWorld.id);
+              setDocument(
+                current => ({
+                  ...current,
+                  worlds3d: (current.worlds3d ?? []).map(world =>
+                    world.id === editingWorldId ? resolvedWorld : world,
+                  ),
+                  views3d: (current.views3d ?? []).map(view =>
+                    view.worldId === editingWorldId
+                      ? {
+                          ...view,
+                          worldId: resolvedWorld.id,
+                          cameraId: resolvedWorld.cameras.some(camera => camera.id === view.cameraId)
+                            ? view.cameraId
+                            : (resolvedWorld.cameras[0]?.id ?? view.cameraId),
+                        }
+                      : view,
+                  ),
+                }),
+                false,
+              );
+            }}
+            onHistoryChange={history => {
+              const worldId = worldIdAliasRef.current.get(history.worldId) ?? history.worldId;
+              const normalized = { ...history, worldId };
+              const next = [
+                ...worldHistories.filter(item => item.worldId !== normalized.worldId),
+                normalized,
+              ];
+              setWorldHistories(next);
+              setDocument(current => ({ ...current, worldHistories: next }), false);
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

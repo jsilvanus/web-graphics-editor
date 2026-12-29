@@ -115,6 +115,28 @@ export async function embedLibraryImages(
       )
       .map(asset => [asset.id, asset]),
   );
+  const textureAssetIds = new Set(
+    (document.worlds3d ?? [])
+      .flatMap(world => [
+        ...(world.materials ?? []).flatMap(material => [
+          material.textureAssetId,
+          material.normalAssetId,
+          material.roughnessAssetId,
+          material.emissiveAssetId,
+        ]),
+        ...world.meshes.flatMap(mesh =>
+          mesh.material
+            ? [
+                mesh.material.textureAssetId,
+                mesh.material.normalAssetId,
+                mesh.material.roughnessAssetId,
+                mesh.material.emissiveAssetId,
+              ]
+            : [],
+        ),
+      ])
+      .filter((id): id is string => Boolean(id)),
+  );
   const libraryLayers = document.layers.filter(layer => {
     if (layer.type !== "image" || layer.src?.startsWith("data:")) return false;
     return Boolean(
@@ -122,7 +144,10 @@ export async function embedLibraryImages(
       [...libraryAssets.values()].some(asset => asset.url === layer.src),
     );
   });
-  if (!libraryLayers.length) return document;
+  const textureAssets = [...textureAssetIds]
+    .map(id => libraryAssets.get(id))
+    .filter((asset): asset is NonNullable<typeof asset> => Boolean(asset));
+  if (!libraryLayers.length && !textureAssets.length) return document;
   if (!options.mediaLibrary) {
     throw new Error("The media library is unavailable. Reconnect it before exporting library images.");
   }
@@ -132,6 +157,7 @@ export async function embedLibraryImages(
   const blobs = new Map<string, Promise<Blob>>();
   const encoded = new Map<string, Promise<string>>();
   const layerSources = new Map<string, string>();
+  const assetSources = new Map<string, string>();
 
   for (const layer of libraryLayers) {
     const asset =
@@ -164,6 +190,38 @@ export async function embedLibraryImages(
     }
     layerSources.set(layer.id, await dataUrl);
   }
+  const max3DSize = Math.max(
+    1,
+    ...(document.views3d?.flatMap(view => {
+      const settings = view.renderSettings;
+      const width =
+        settings?.resolutionMode === "custom"
+          ? (settings.resolutionWidth ?? view.width)
+          : view.width * (settings?.resolutionScale ?? 1);
+      const height =
+        settings?.resolutionMode === "custom"
+          ? (settings.resolutionHeight ?? view.height)
+          : view.height * (settings?.resolutionScale ?? 1);
+      const pixelRatio = Math.max(0.25, Math.min(2, settings?.maxPixelRatio ?? 2));
+      return [Math.round(width * scale * pixelRatio), Math.round(height * scale * pixelRatio)];
+    }) ?? [1]),
+  );
+  for (const asset of textureAssets) {
+    const libraryId = asset.metadata?.mediaLibraryAssetId;
+    if (typeof libraryId !== "string") continue;
+    let blob = blobs.get(libraryId);
+    if (!blob) {
+      blob = options.mediaLibrary.fetchAsset(libraryId);
+      blobs.set(libraryId, blob);
+    }
+    const key = `${libraryId}:${max3DSize}x${max3DSize}`;
+    let dataUrl = encoded.get(key);
+    if (!dataUrl) {
+      dataUrl = blob.then(image => encode(image, { width: max3DSize, height: max3DSize }, maxBytes));
+      encoded.set(key, dataUrl);
+    }
+    assetSources.set(asset.id, await dataUrl);
+  }
 
   return {
     ...document,
@@ -174,12 +232,14 @@ export async function embedLibraryImages(
     assets: document.assets?.map(asset => {
       const source = [...libraryAssets.entries()].find(([id]) => id === asset.id)?.[0];
       if (!source) return asset;
-      const dataUrl = [...libraryLayers]
-        .map(layer => {
-          const matches = layer.assetId === asset.id || layer.src === asset.url;
-          return matches ? layerSources.get(layer.id) : undefined;
-        })
-        .find(Boolean);
+      const dataUrl =
+        assetSources.get(asset.id) ??
+        [...libraryLayers]
+          .map(layer => {
+            const matches = layer.assetId === asset.id || layer.src === asset.url;
+            return matches ? layerSources.get(layer.id) : undefined;
+          })
+          .find(Boolean);
       return dataUrl ? { ...asset, url: dataUrl } : asset;
     }),
   };

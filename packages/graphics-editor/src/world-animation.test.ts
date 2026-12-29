@@ -12,6 +12,7 @@ const world: Graphics3DWorld = {
     },
   ],
   cameras: [{ id: "camera", position: [0, 0, 5], rotation: [0, 0, 0], projection: "perspective", fov: 60 }],
+  lights: [{ id: "key", type: "point", intensity: 1 }],
   timeline: {
     duration: 10,
     tracks: [
@@ -23,6 +24,16 @@ const world: Graphics3DWorld = {
         keyframes: [
           { id: "a", time: 0, value: 0 },
           { id: "b", time: 10, value: 360 },
+        ],
+      },
+      {
+        id: "light-intensity",
+        targetType: "light",
+        targetId: "key",
+        property: "intensity",
+        keyframes: [
+          { id: "l0", time: 0, value: 1 },
+          { id: "l1", time: 10, value: 11 },
         ],
       },
       {
@@ -55,6 +66,7 @@ describe("evaluateWorldAtTime", () => {
     expect(result.worldTime).toBe(2);
     expect(result.meshes[0].transform.rotation[1]).toBe(72);
     expect(result.cameras[0].fov).toBe(66);
+    expect(result.lights[0].intensity).toBe(3);
   });
   it("uses the view's offset and playback rate", () => {
     const result = evaluateWorldAtTime(world, 2, { offset: 1, rate: 2 });

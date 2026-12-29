@@ -45,7 +45,7 @@ export function createMeshEditController(
   camera: THREE.Camera,
   renderer: THREE.WebGLRenderer,
   onChange: (geometry: Graphics3DMesh["geometry"]) => void,
-  onExtract?: (mesh: Graphics3DMesh) => void,
+  onExtract?: (mesh: Graphics3DMesh, sourceGeometry: Graphics3DMesh["geometry"]) => void,
   onDraggingChanged?: (dragging: boolean) => void,
 ): ThreeDMeshEditController {
   const transform = new TransformControls(camera, renderer.domElement);
@@ -70,18 +70,26 @@ export function createMeshEditController(
   const rebuild = () => {
     handles.rebuild();
     syncTransform();
+    notifyHistory();
   };
   const syncTransform = () => {
     transform.detach();
-    if (state.mode === "faces" && ["translate", "extrude", "scale", "inset"].includes(state.faceAction)) {
+    if (state.mode === "vertices" && selection.vertices.size) {
+      transform.setMode(state.faceAction === "scale" ? "scale" : "translate");
+      transform.setSpace("world");
+    } else if (state.mode === "edges" && selection.edges.size) {
+      transform.setMode(state.faceAction === "scale" ? "scale" : "translate");
+      transform.setSpace(state.faceAction === "scale" ? "local" : "world");
+    } else if (
+      state.mode === "faces" &&
+      selection.faces.size &&
+      ["translate", "extrude", "scale", "inset"].includes(state.faceAction)
+    ) {
       transform.setMode(state.faceAction === "scale" ? "scale" : "translate");
       transform.setSpace(state.faceAction === "translate" ? "world" : "local");
-    } else if (state.mode === "edges" && state.faceAction === "bevel") {
-      transform.setMode("translate");
-      transform.setSpace("world");
     } else return;
     const pivot = handles.group.userData.pivot as THREE.Group | undefined;
-    if (pivot && selection.faces.size) transform.attach(pivot);
+    if (pivot) transform.attach(pivot);
   };
 
   const currentSnapshot = () =>
@@ -186,7 +194,7 @@ export function createMeshEditController(
       return;
     }
 
-    if (state.mode === "faces" && state.faceAction === "scale" && dragScaleOrigin) {
+    if (state.faceAction === "scale" && dragScaleOrigin) {
       const scale = new THREE.Vector3(
         pivot.scale.x / dragScaleOrigin.x,
         pivot.scale.y / dragScaleOrigin.y,
@@ -278,7 +286,7 @@ export function createMeshEditController(
         state.mode === "faces"
       )
         rebuild();
-      else if (action === "bevel" && state.mode === "edges") rebuild();
+      else if (state.mode === "vertices" || state.mode === "edges") rebuild();
       else transform.detach();
     },
     undo,
@@ -288,6 +296,22 @@ export function createMeshEditController(
     subscribeHistory(listener) {
       historyListeners.add(listener);
       return () => historyListeners.delete(listener);
+    },
+    getSelectionPivot() {
+      const pivot = handles.group.userData.pivot as THREE.Object3D | undefined;
+      return pivot ? (pivot.position.toArray() as [number, number, number]) : null;
+    },
+    setSelectedVertexPosition(position) {
+      if (!state.data || state.mode !== "vertices" || !selection.vertices.size) return;
+      const pivot = handles.group.userData.pivot as THREE.Object3D | undefined;
+      if (!pivot) return;
+      const delta: [number, number, number] = [
+        position[0] - pivot.position.x,
+        position[1] - pivot.position.y,
+        position[2] - pivot.position.z,
+      ];
+      const before = currentSnapshot();
+      updateGeometry(moveVertices(state.data, selection.vertices, delta), before);
     },
     addVertex(position) {
       if (!state.data || state.mode !== "vertices") return;
@@ -357,13 +381,17 @@ export function createMeshEditController(
       const extracted = extractFaces(state.data, selection.faces);
       if (!extracted || !onExtract) return;
       const before = currentSnapshot();
-      onExtract(extracted);
       let next = state.data;
       for (const faceId of [...selection.faces].sort((a, b) => b - a)) {
         next = deleteGraphicsMeshFace(next, faceId);
       }
       clearSelection(selection);
-      updateGeometry(next, before);
+      state.data = next;
+      pushHistory(before);
+      onExtract(extracted, next.geometry);
+      rebuild();
+      dragData = null;
+      dragOrigin = null;
     },
     extrudeSelectedFaces(distance) {
       if (!state.data || state.mode !== "faces" || !selection.faces.size) return;
@@ -436,6 +464,24 @@ export function createMeshEditController(
       updateGeometry(next, before);
       dragData = null;
       dragOrigin = null;
+    },
+    assignSelectedFacesMaterial(slotIndex) {
+      if (
+        !state.data ||
+        state.mode !== "faces" ||
+        !selection.faces.size ||
+        !Number.isInteger(slotIndex) ||
+        slotIndex < 0 ||
+        slotIndex >= (state.data.materialSlots?.length ?? 0)
+      )
+        return;
+      const before = currentSnapshot();
+      const faceMaterials = Array.from(
+        { length: state.data.geometry.indices.length / 3 },
+        (_, index) => state.data!.geometry.faceMaterials?.[index] ?? 0,
+      );
+      for (const face of selection.faces) faceMaterials[face] = slotIndex;
+      updateGeometry({ ...state.data, geometry: { ...state.data.geometry, faceMaterials } }, before);
     },
     dispose() {
       historyListeners.clear();

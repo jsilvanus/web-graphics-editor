@@ -12,3 +12,15 @@ const outfile = join(here, "../src/vendor/composition-evaluator.mjs");
 
 await build({ entryPoints: [entry], bundle: true, format: "esm", platform: "node", outfile, logLevel: "warning" });
 console.log(`bundled ${outfile}`);
+
+const threeEntry = join(here, "../src/three-bridge.ts");
+const threeOutfile = join(here, "../src/vendor/three-bridge.js");
+await build({
+  entryPoints: [threeEntry],
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  outfile: threeOutfile,
+  logLevel: "warning",
+});
+console.log(`bundled ${threeOutfile}`);

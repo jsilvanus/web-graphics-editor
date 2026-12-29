@@ -5,8 +5,10 @@ import {
   migrateWegraManifest,
   serializeWegra,
   WEGRA_VERSION,
+  readWegraZip,
 } from "./wegra";
 import { baseDocument } from "./test-fixtures";
+import { createBoxMesh } from "./3d-primitives";
 
 const legacyV1Fixture =
   "UEsDBBQAAAAAAOmiKV15IlJQVwAAAFcAAAANAAAAZG9jdW1lbnQuanNvbnsiaWQiOiJsZWdhY3ktdjEiLCJ3aWR0aCI6MTAwLCJoZWlnaHQiOjEwMCwiYmFja2dyb3VuZCI6IiNmZmYiLCJsYXllcnMiOltdLCJhc3NldHMiOltdfVBLAwQUAAAAAADpoildxkccAXsAAAB7AAAADQAAAG1hbmlmZXN0Lmpzb257ImZvcm1hdCI6IndlZ3JhIiwidmVyc2lvbiI6MSwiZG9jdW1lbnQiOiJkb2N1bWVudC5qc29uIiwiaGlzdG9yeSI6ZmFsc2UsInByb3ZlbmFuY2UiOiJwcm92ZW5hbmNlL2FjdG9ycy5qc29uIiwiYXNzZXRzIjpbXX1QSwMEFAAAAAAA6aIpXcBBGpcNAAAADQAAABYAAABwcm92ZW5hbmNlL2FjdG9ycy5qc29ueyJhY3RvcnMiOnt9fVBLAQIUAxQAAAAAAOmiKV15IlJQVwAAAFcAAAANAAAAAAAAAAAAAACAAQAAAABkb2N1bWVudC5qc29uUEsBAhQDFAAAAAAA6aIpXcZHHAF7AAAAewAAAA0AAAAAAAAAAAAAAIABggAAAG1hbmlmZXN0Lmpzb25QSwECFAMUAAAAAADpoildwEEalw0AAAANAAAAFgAAAAAAAAAAAAAAgAEoAQAAcHJvdmVuYW5jZS9hY3RvcnMuanNvblBLBQYAAAAAAwADALoAAABpAQAAAAA=";
@@ -70,5 +72,63 @@ describe("WEGRA serialization", () => {
     const a = await serializeWegra(project);
     const b = await serializeWegra(project);
     expect(a).toEqual(b);
+  });
+
+  it("embeds v3 worlds under worlds3d and round-trips their histories", async () => {
+    const document = baseDocument();
+    document.worlds3d = [
+      {
+        id: "world-embedded",
+        meshes: [createBoxMesh("box")],
+        cameras: [
+          {
+            id: "camera",
+            position: [0, 0, 5],
+            rotation: [0, 0, 0],
+            projection: "perspective",
+          },
+        ],
+      },
+    ];
+    const history = {
+      worldId: "world-embedded",
+      entries: [
+        {
+          id: "op",
+          timestamp: 1,
+          actor: "editor",
+          label: "Add mesh",
+          operation: { type: "add-mesh", mesh: document.worlds3d[0].meshes[0] },
+        },
+      ],
+    } as const;
+    const bytes = await serializeWegra({ document, worldHistories: [history] as never });
+    const files = readWegraZip(bytes);
+    expect(JSON.parse(new TextDecoder().decode(files["manifest.json"])).worlds3d).toEqual([
+      "worlds3d/world-embedded/",
+    ]);
+    expect(files["worlds3d/world-embedded/objects/box.json"]).toBeDefined();
+    const restored = deserializeWegra(bytes);
+    expect(restored.document.worlds3d).toEqual(document.worlds3d);
+    expect(restored.worldHistories).toEqual([history]);
+    expect("worlds3d" in JSON.parse(new TextDecoder().decode(files["document.json"]))).toBe(false);
+  });
+
+  it("preserves semantic 3D world order in v3 manifests", async () => {
+    const document = baseDocument();
+    document.worlds3d = [
+      {
+        id: "z",
+        meshes: [],
+        cameras: [{ id: "z-camera", position: [0, 0, 0], rotation: [0, 0, 0], projection: "perspective" }],
+      },
+      {
+        id: "a",
+        meshes: [],
+        cameras: [{ id: "a-camera", position: [0, 0, 0], rotation: [0, 0, 0], projection: "perspective" }],
+      },
+    ];
+    const restored = deserializeWegra(await serializeWegra({ document }));
+    expect(restored.document.worlds3d?.map(world => world.id)).toEqual(["z", "a"]);
   });
 });

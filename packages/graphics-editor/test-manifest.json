@@ -35,7 +35,12 @@
         },
         {
           "id": "3d-core",
-          "files": ["src/3d.test.ts", "src/3d-animation.test.ts", "src/3d-mesh.test.ts"]
+          "files": [
+            "src/3d.test.ts",
+            "src/3d-animation.test.ts",
+            "src/3d-mesh.test.ts",
+            "src/3d-interchange.test.ts"
+          ]
         },
         {
           "id": "3d-rendering",
@@ -128,7 +133,12 @@
       "suites": [
         {
           "id": "serialization",
-          "files": ["src/serialization.test.ts", "src/serialization.edge.test.ts", "src/wegra.test.ts"]
+          "files": [
+            "src/serialization.test.ts",
+            "src/serialization.edge.test.ts",
+            "src/wegra.test.ts",
+            "src/wegra3d.test.ts"
+          ]
         },
         {
           "id": "history",

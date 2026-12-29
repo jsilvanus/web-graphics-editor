@@ -12,6 +12,7 @@ const world: Graphics3DWorld = {
     },
   ],
   cameras: [],
+  lights: [{ id: "l", type: "point", intensity: 2, position: [1, 2, 3] }],
 };
 
 describe("editWorldPropertyAtTime", () => {
@@ -32,5 +33,14 @@ describe("editWorldPropertyAtTime", () => {
     const a = editWorldPropertyAtTime(world, "mesh", "m", "rotationY", 2, 90);
     const b = editWorldPropertyAtTime(a.world, "mesh", "m", "rotationY", 4, 180);
     expect(b.world.timeline?.tracks[0].keyframes.map(k => k.time)).toEqual([2, 4]);
+  });
+  it("keyframes light properties", () => {
+    const result = editWorldPropertyAtTime(world, "light", "l", "intensity", 1, 4);
+    expect(result.world.timeline?.tracks[0]).toMatchObject({
+      targetType: "light",
+      targetId: "l",
+      property: "intensity",
+    });
+    expect(result.world.timeline?.tracks[0].keyframes[0].value).toBe(4);
   });
 });

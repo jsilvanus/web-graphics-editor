@@ -25,6 +25,7 @@ import {
 } from "./index";
 import { CanvasLayerContent } from "./components/canvas/CanvasLayerContent";
 import { LayerProperties } from "./components/properties/LayerProperties";
+import { Graphics3DViewInspector } from "./components/Graphics3DViewInspector";
 
 const SAMPLE_EVENTS = [
   {
@@ -116,6 +117,52 @@ describe("G3 integration wiring", () => {
     expect(html).toContain("Linked next layer ID");
     expect(html).toContain("events-box-2");
     expect(html).toContain("2 visible / 3 total");
+  });
+
+  it("consolidates 3D view visibility, time mapping, rendering, and edit actions", () => {
+    const html = renderToStaticMarkup(
+      <Graphics3DViewInspector
+        view={{
+          id: "view",
+          worldId: "world",
+          cameraId: "camera",
+          x: 0,
+          y: 0,
+          width: 800,
+          height: 450,
+          visibility: { mode: "include", objects: ["mesh"] },
+        }}
+        worlds={[
+          {
+            id: "world",
+            meshes: [
+              {
+                id: "mesh",
+                name: "Hero",
+                geometry: { vertices: [], indices: [] },
+                transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+              },
+            ],
+            cameras: [
+              {
+                id: "camera",
+                position: [0, 0, 5],
+                rotation: [0, 0, 0],
+                projection: "perspective",
+              },
+            ],
+          },
+        ]}
+        onChange={vi.fn()}
+        onEditWorldAnimation={vi.fn()}
+      />,
+    );
+    expect(html).toContain("Object visibility");
+    expect(html).toContain("Hero");
+    expect(html).toContain("World Time");
+    expect(html).toContain("Render quality");
+    expect(html).toContain("Edit 3D World");
+    expect(html).toContain("Edit World Animation");
   });
 
   it("wires the Events left-rail tab and renders event-list layers in GraphicsEditor", () => {

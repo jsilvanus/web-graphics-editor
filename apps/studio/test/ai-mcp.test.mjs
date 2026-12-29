@@ -130,6 +130,11 @@ test("MCP JSON-RPC endpoint enforces auth, redacts PII layers, and allows safe P
     "update_layer",
     "delete_layer",
     "create_event_list_from_template",
+    "list_3d_worlds",
+    "add_3d_view",
+    "add_3d_mesh",
+    "update_3d_transform",
+    "set_3d_keyframe",
     "export_png",
     "export_pdf",
     "export_to_sissi",
@@ -290,6 +295,71 @@ test("MCP JSON-RPC endpoint enforces auth, redacts PII layers, and allows safe P
   const deleted = await mcpCall("delete_layer", { id: "ai-banner" });
   assert.equal(deleted.isError, false);
   assert.equal(deleted.structuredContent.deletedLayerId, "ai-banner");
+
+  const viewAdded = await mcpCall("add_3d_view", {
+    id: "mcp-view",
+    name: "MCP 3D",
+    x: 100,
+    y: 100,
+    width: 640,
+    height: 360,
+  });
+  assert.equal(viewAdded.isError, false, JSON.stringify(viewAdded));
+  assert.equal(viewAdded.structuredContent.view.id, "mcp-view");
+  const worldId = viewAdded.structuredContent.world.id;
+  const meshAdded = await mcpCall("add_3d_mesh", {
+    worldId,
+    id: "mcp-mesh",
+    primitive: "sphere",
+    position: [2, 1, 0],
+    color: "#00ff00",
+  });
+  assert.equal(meshAdded.isError, false);
+  assert.equal(meshAdded.structuredContent.mesh.id, "mcp-mesh");
+  const transformed = await mcpCall("update_3d_transform", {
+    worldId,
+    meshId: "mcp-mesh",
+    position: [3, 2, 1],
+  });
+  assert.deepEqual(transformed.structuredContent.mesh.transform.position, [3, 2, 1]);
+  assert.equal(
+    transformed.structuredContent.mesh.provenance.createdAt,
+    meshAdded.structuredContent.mesh.provenance.createdAt,
+  );
+  assert.equal(typeof transformed.structuredContent.mesh.provenance.lastModifiedAt, "string");
+  const keyed = await mcpCall("set_3d_keyframe", {
+    worldId,
+    targetType: "mesh",
+    targetId: "mcp-mesh",
+    property: "rotationY",
+    time: 2,
+    value: 1.57,
+  });
+  assert.equal(keyed.structuredContent.keyframe.value, 1.57);
+  const invalidKey = await mcpCall("set_3d_keyframe", {
+    worldId,
+    targetType: "camera",
+    targetId: viewAdded.structuredContent.view.cameraId,
+    property: "intensity",
+    time: 1,
+    value: 2,
+  });
+  assert.equal(invalidKey.isError, true);
+  const listed = await mcpCall("list_3d_worlds");
+  assert.equal(listed.structuredContent.worlds[0].id, worldId);
+  assert.ok(listed.structuredContent.views.some(view => view.id === "mcp-view"));
+  const worldProvenance = await mcpCall("get_provenance");
+  assert.ok(
+    worldProvenance.structuredContent.layers.some(
+      layer => layer.layerId === `world:${worldId}` && layer.events.length >= 4,
+    ),
+  );
+  const duplicateMesh = await mcpCall("add_3d_mesh", {
+    worldId,
+    id: "mcp-mesh",
+    primitive: "box",
+  });
+  assert.equal(duplicateMesh.isError, true);
 
   // fetch_events (SiEvE + Anno)
   const fetchedEvents = await mcpCall("fetch_events", { from: "2027-02-01", to: "2027-02-28" });

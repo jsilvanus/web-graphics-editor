@@ -1,5 +1,13 @@
 import type { FC, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
-import type { Graphics3DView, Graphics3DWorld, ImageCrop, Layer, PathNode, TextRun } from "../../../types";
+import type {
+  Graphics3DView,
+  Graphics3DWorld,
+  GraphicsAsset,
+  ImageCrop,
+  Layer,
+  PathNode,
+  TextRun,
+} from "../../../types";
 import type { RenderNode } from "../../../render-model";
 import { CanvasLayer } from "../CanvasLayer";
 
@@ -8,6 +16,7 @@ export interface CompositionLayerRendererProps {
   selectedIds: Set<string>;
   worlds3d: Graphics3DWorld[];
   views3d: Graphics3DView[];
+  assets: GraphicsAsset[];
   currentTime?: number;
   zoom?: number;
   brandColors?: readonly string[];
@@ -33,6 +42,7 @@ export const CompositionLayerRenderer: FC<CompositionLayerRendererProps> = ({
   selectedIds,
   worlds3d,
   views3d,
+  assets,
   currentTime = 0,
   zoom = 1,
   brandColors,
@@ -60,6 +70,7 @@ export const CompositionLayerRenderer: FC<CompositionLayerRendererProps> = ({
           multiSelected={selectedIds.size > 1}
           worlds3d={worlds3d}
           views3d={views3d}
+          assets={assets}
           currentTime={currentTime}
           zoom={zoom}
           brandColors={brandColors}

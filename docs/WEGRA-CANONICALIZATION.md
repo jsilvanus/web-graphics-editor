@@ -6,7 +6,7 @@ Implemented for the native `.wegra` package serializer.
 
 ## Canonical serialization
 
-The native WEGRA serializer emits schema version 2. Canonical JSON:
+The native WEGRA serializer emits schema version 3. Canonical JSON:
 
 - recursively sorts object keys;
 - preserves array order because arrays such as layers and keyframes are semantic;
@@ -23,7 +23,7 @@ Canonicalization is intentionally a domain-format concern. React state, renderer
 
 `WEGRA_VERSION` is the native package schema version. It is independent of the editor/application version.
 
-The current version is **2**. Version 1 packages remain readable.
+The current version is **3**. Version 1 and 2 packages remain readable.
 
 ```text
 v1 package
@@ -32,7 +32,7 @@ v1 package
 manifest migration registry
    │
    ▼
-v2 canonical domain model
+v3 canonical domain model with separately packaged 3D worlds
    │
    ▼
 current editor
@@ -42,13 +42,16 @@ current editor
 
 Migrations are registered explicitly in `WEGRA_MIGRATIONS` and applied sequentially by `migrateWegraManifest()`.
 
-The first migration is:
+The migrations are:
 
 ```text
 1 → 2
+2 → 3
 ```
 
-It upgrades the package schema version while preserving the v1 resource layout. The loader then exposes a normalized v2 manifest to the rest of the application.
+The first migration upgrades the package schema version while preserving the v1 resource layout.
+The second adds the `worlds3d` package index while retaining inline v2 `worlds3d` documents
+for backward-compatible reads. Re-saving writes v3 resource packages under `worlds3d/<id>/`.
 
 Future incompatible changes must add a new migration rather than scattering version checks through UI or renderer code. A migration should be deterministic, side-effect free, and limited to schema compatibility.
 

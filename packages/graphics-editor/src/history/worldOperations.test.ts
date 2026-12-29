@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { applyWorldOperation, invertWorldOperation, type WorldOperation } from "./worldOperations";
+import {
+  applyWorldOperation,
+  createWorldChangeOperation,
+  invertWorldOperation,
+  type WorldOperation,
+} from "./worldOperations";
 import type { Graphics3DWorld } from "../types";
 
 const world = (): Graphics3DWorld => ({
@@ -161,5 +166,41 @@ describe("3D world history operations", () => {
       track,
       index: 0,
     });
+  });
+  it("coalesces mesh, light and camera changes into one reversible operation", () => {
+    const initial = world();
+    const changed: Graphics3DWorld = {
+      ...initial,
+      meshes: [{ ...initial.meshes[0], name: "Renamed", geometry: { vertices: [1], indices: [] } }],
+      lights: [{ id: "l", type: "point", intensity: 2 }],
+      cameras: initial.cameras.map(camera => ({ ...camera, rotation: [0, 1, 0] })),
+    };
+    const operation = createWorldChangeOperation(initial, changed);
+    expect(operation?.type).toBe("batch");
+    expect(operation && applyWorldOperation(initial, operation)).toEqual(changed);
+    expect(operation && applyWorldOperation(changed, operation, true)).toEqual(initial);
+  });
+  it("restores optional fields removed by an edit", () => {
+    const initial = { ...world(), meshes: [{ ...world().meshes[0], name: "Named" }] };
+    const changed = { ...initial, meshes: [{ ...initial.meshes[0], name: undefined }] };
+    const operation = createWorldChangeOperation(initial, changed)!;
+    expect(applyWorldOperation(initial, operation)).toEqual(changed);
+    expect(applyWorldOperation(changed, operation, true)).toEqual(initial);
+  });
+  it("undoes world material creation and updates", () => {
+    const initial = world();
+    const changed: Graphics3DWorld = {
+      ...initial,
+      materials: [{ id: "mat", name: "Blue", color: "#0000ff" }],
+    };
+    const operation = createWorldChangeOperation(initial, changed)!;
+    expect(operation.type).toBe("add-world-material");
+    expect(applyWorldOperation(changed, operation, true)).toEqual(initial);
+    const updated = {
+      ...changed,
+      materials: [{ ...changed.materials![0], roughness: 0.2 }],
+    };
+    const update = createWorldChangeOperation(changed, updated)!;
+    expect(applyWorldOperation(updated, update, true)).toEqual(changed);
   });
 });
