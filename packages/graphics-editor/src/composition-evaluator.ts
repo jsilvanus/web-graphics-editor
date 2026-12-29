@@ -429,12 +429,27 @@ export function evaluateDocumentAtTime(
   const composition = document.compositions?.[0];
   if (composition) {
     const evaluated = evaluateComposition(document, composition.id, time);
-    if (evaluated) return { ...document, layers: evaluated.layers };
+    if (evaluated) {
+      const evaluatedViews = new Map(evaluated.views3d.map(view => [view.id, view]));
+      return {
+        ...document,
+        layers: evaluated.layers,
+        ...(document.views3d
+          ? { views3d: document.views3d.map(view => evaluatedViews.get(view.id) ?? view) }
+          : {}),
+      };
+    }
   }
   if (document.timeline) {
+    const layers = evaluateSceneTimelineLayers(document, document.timeline, time);
+    const views3d = evaluateViews3d(document, layers, time);
+    const evaluatedViews = new Map(views3d.map(view => [view.id, view]));
     return {
       ...document,
-      layers: evaluateSceneTimelineLayers(document, document.timeline, time),
+      layers: applyViewPresentation(layers, views3d),
+      ...(document.views3d
+        ? { views3d: document.views3d.map(view => evaluatedViews.get(view.id) ?? view) }
+        : {}),
     };
   }
   const duration = Math.max(0.1, fallbackDuration);

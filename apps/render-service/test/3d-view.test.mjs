@@ -234,13 +234,21 @@ test("animated 3D frames differ and the video path returns encoded output", { sk
   }
 
   const dir = await mkdtemp(join(tmpdir(), "render-3d-video-"));
-  const ffmpeg = join(dir, "fake-ffmpeg");
+  const isWin = process.platform === "win32";
+  const ffmpeg = join(dir, isWin ? "fake-ffmpeg.cmd" : "fake-ffmpeg");
   try {
-    await writeFile(
-      ffmpeg,
-      "#!/bin/sh\nout=\"\"\nwhile [ \"$#\" -gt 0 ]; do\n  if [ \"$1\" = \"+faststart\" ] && [ -n \"$2\" ]; then out=\"$2\"; fi\n  shift\ndone\nprintf 'mp4' > \"$out\"\n",
-    );
-    await chmod(ffmpeg, 0o755);
+    if (isWin) {
+      await writeFile(
+        ffmpeg,
+        "@echo off\r\nset \"out=\"\r\n:loop\r\nif \"%~1\"==\"\" goto done\r\nif \"%~1\"==\"+faststart\" if not \"%~2\"==\"\" set \"out=%~2\"\r\nshift\r\ngoto loop\r\n:done\r\n<nul set /p =mp4>\"%out%\"\r\n",
+      );
+    } else {
+      await writeFile(
+        ffmpeg,
+        "#!/bin/sh\nout=\"\"\nwhile [ \"$#\" -gt 0 ]; do\n  if [ \"$1\" = \"+faststart\" ] && [ -n \"$2\" ]; then out=\"$2\"; fi\n  shift\ndone\nprintf 'mp4' > \"$out\"\n",
+      );
+      await chmod(ffmpeg, 0o755);
+    }
     const mp4 = await renderVideo(browser, document, {
       fps: 2,
       seconds: 1,

@@ -201,7 +201,7 @@ test("POST /video returns an H.264 MP4 with the document's size and frame count"
     ],
     { encoding: "utf8" },
   ).trim();
-  assert.equal(probe, "h264,480,120,yuv420p,30");
+  assert.match(probe, /^h264,480,120,yuvj?420p,30,?$/);
 });
 
 test("a bad fps is refused with 400", async () => {

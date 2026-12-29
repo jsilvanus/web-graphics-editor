@@ -179,6 +179,58 @@ describe("2D basic animations (in, out, loop)", () => {
     expect(frameNearEnd.opacity).toBeCloseTo(0.5);
   });
 
+  it("evaluates tracks3d views3d on root SceneTimeline documents in evaluateDocumentAtTime", () => {
+    const doc: GraphicsDocument = {
+      width: 1280,
+      height: 720,
+      layers: [
+        {
+          id: "layer-3d",
+          type: "3d-view",
+          view3dId: "view-1",
+          x: 0,
+          y: 0,
+          width: 640,
+          height: 360,
+          opacity: 1,
+        },
+      ],
+      views3d: [
+        {
+          id: "view-1",
+          worldId: "world-1",
+          cameraId: "cam-1",
+          x: 0,
+          y: 0,
+          width: 640,
+          height: 360,
+          opacity: 1,
+        },
+      ],
+      timeline: {
+        scenes: [{ id: "s1", name: "Main", start: 0, duration: 4 }],
+        currentSceneId: "s1",
+        currentTime: 0,
+        tracks: [],
+        tracks3d: [
+          {
+            id: "tr-v-op",
+            targetType: "view",
+            targetId: "view-1",
+            property: "opacity",
+            keyframes: [
+              { id: "k0", time: 0, value: 0 },
+              { id: "k1", time: 2, value: 1 },
+            ],
+          },
+        ],
+      },
+    };
+    const atOne = evaluateDocumentAtTime(doc, 1);
+    expect(atOne.views3d?.[0].opacity).toBeCloseTo(0.5);
+    expect(atOne.layers[0].opacity).toBeCloseTo(0.5);
+  });
+
   it("reorders scenes cleanly and normalizes start times", () => {
     const timeline: SceneTimeline = {
       scenes: [

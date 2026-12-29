@@ -64,13 +64,13 @@ flowchart LR
 
 ## 3. Open Decisions
 
-- [ ] **D3D-1 — Headless 3D export strategy (`apps/render-service`):**
+- [x] **D3D-1 — Headless 3D export strategy (`apps/render-service`):** *(Decided: Option A — bundled Three.js + `three-bridge.ts` in `apps/render-service`, shipped in PR #46.)*
   - **Option A (Recommended):** Bundle Three.js + `createThreeScene` / `evaluateWorldAtTime` into `apps/render-service` so headless Chromium (via SwiftShader WebGL) renders `3d-view` layers natively for PNG, PDF, and frame-accurate MP4 video — works identically for Studio UI, API, and MCP exports.
   - **Option B:** Pre-bake `3d-view` layers to PNG data URLs in the client browser before posting to `/render` (faster to build for still PNGs, but breaks headless/MCP exports and frame-by-frame animated video exports).
-- [ ] **D3D-2 — Studio & MCP scope:**
+- [x] **D3D-2 — Studio & MCP scope:** *(Decided: Option A — in-editor 3D modal + Studio integration + 3D MCP tools, shipped in PR #47.)*
   - **Option A (Recommended):** Include an "Edit 3D World" modal/mode in `GraphicsEditor` and `apps/studio` in Phase 6, and add a focused set of 3D MCP tools (`list_3d_worlds`, `add_3d_view`, `add_3d_mesh`, `update_3d_transform`, `set_3d_keyframe`) as Phase 6b.
   - **Option B:** Keep `apps/studio` 2D-only for now and finish 3D inside `@jsilvanus/graphics-editor` + `apps/demo` + `apps/render-service` first.
-- [ ] **D3D-3 — Texture PBR scope:**
+- [x] **D3D-3 — Texture PBR scope:** *(Decided: Option A — PBR map slots, UV tiling, auto-projection, and 2D UV preview, shipped in PR #42.)*
   - **Option A (Recommended):** Support `baseColor` (`textureAssetId` / `map`), `normalMap`, `roughnessMap`, `emissiveMap`, plus UV tiling (`repeat`, `offset`, `rotation`), with a lightweight 2D UV preview & auto-projection (Box / Planar / Spherical / Cylindrical).
   - **Option B:** Base color texture (`textureAssetId`) + primitive/box UVs only (defer PBR map slots and UV editor UI).
 
