@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { documentToHtml, fontFamiliesOf, oversized3D } from "./html.mjs";
-import { evaluateComposition } from "./evaluator.mjs";
+import { documentAnimationDuration, evaluateComposition, evaluateDocumentAtTime } from "./evaluator.mjs";
 import { MissingFontError, blockNetwork, renderJpegFrame } from "./render.mjs";
 
 export const DEFAULT_FPS = 25;
@@ -17,24 +17,26 @@ export function frameTimes(fps, seconds) {
   return Array.from({ length: count }, (_, index) => index / fps);
 }
 
-/** The document as it looks at time t: the first composition's layers, evaluated at t. */
-export function documentAtTime(doc, t) {
+/** The document as it looks at time t: evaluates compositions[0] (layers + 3D views), else root document.timeline and layer in/out/loop animations. */
+export function documentAtTime(doc, t, duration = durationOf(doc)) {
   const composition = doc.compositions?.[0];
-  if (!composition) return doc;
-  const evaluated = evaluateComposition(doc, composition.id, t);
-  if (!evaluated) return doc;
-  const evaluatedViews = new Map(evaluated.views3d.map(view => [view.id, view]));
-  return {
-    ...doc,
-    layers: evaluated.layers,
-    views3d: (doc.views3d ?? []).map(view => evaluatedViews.get(view.id) ?? view),
-  };
+  if (composition) {
+    const evaluated = evaluateComposition(doc, composition.id, t);
+    if (!evaluated) return doc;
+    const evaluatedViews = new Map(evaluated.views3d.map(view => [view.id, view]));
+    return {
+      ...doc,
+      layers: evaluated.layers,
+      views3d: (doc.views3d ?? []).map(view => evaluatedViews.get(view.id) ?? view),
+    };
+  }
+  return evaluateDocumentAtTime(doc, t, duration);
 }
 
-/** Seconds of video for a document: the first composition's duration, else the requested length. */
+/** Seconds of video for a document: first composition's duration, else root timeline duration, else requested length. */
 export function durationOf(doc, requestedSeconds) {
-  const composition = doc.compositions?.[0];
-  if (composition?.duration && composition.duration > 0) return composition.duration;
+  const fromDoc = documentAnimationDuration(doc, 0);
+  if (fromDoc > 0) return fromDoc;
   return requestedSeconds ?? DEFAULT_SECONDS;
 }
 
@@ -71,7 +73,8 @@ export async function renderVideo(
 ) {
   const width = Number(doc.width);
   const height = Number(doc.height);
-  const times = frameTimes(fps, durationOf(doc, seconds));
+  const duration = durationOf(doc, seconds);
+  const times = frameTimes(fps, duration);
   const families = fontFamiliesOf(doc);
   const dir = await mkdtemp(join(tmpdir(), "render-video-"));
   try {
@@ -86,7 +89,7 @@ export async function renderVideo(
       page.setDefaultTimeout(timeoutMs);
       let checkedFonts = false;
       for (let index = 0; index < times.length; index++) {
-        const frameDoc = documentAtTime(doc, times[index]);
+        const frameDoc = documentAtTime(doc, times[index], duration);
         const tooComplex3D = oversized3D(frameDoc, max3DVertices, max3DViewPixels);
         if (tooComplex3D) throw new Error(tooComplex3D);
         const html = documentToHtml(frameDoc, {

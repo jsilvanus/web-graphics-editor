@@ -87,6 +87,63 @@ test("documentAtTime applies the first composition's layers at that time", () =>
   assert.equal(durationOf(animatedSample), 3);
 });
 
+test("documentAtTime and durationOf evaluate root SceneTimeline tracks, clips, and In/Out animations", () => {
+  const sceneTimelineDoc = {
+    width: 640,
+    height: 360,
+    background: "#0f172a",
+    timeline: {
+      scenes: [{ id: "s1", name: "Intro", start: 0, duration: 4 }],
+      currentSceneId: "s1",
+      currentTime: 0,
+      tracks: [
+        {
+          id: "move-x",
+          targetId: "headline",
+          layerId: "headline",
+          property: "x",
+          keyframes: [
+            { id: "k0", time: 0, value: 20 },
+            { id: "k1", time: 4, value: 220 },
+          ],
+        },
+      ],
+      clips: [{ id: "clip-1", layerId: "headline", start: 1, duration: 2 }],
+    },
+    layers: [
+      {
+        id: "headline",
+        type: "text",
+        x: 20,
+        y: 80,
+        width: 300,
+        height: 60,
+        text: "Welcome",
+        animations: {
+          in: { preset: "fade", duration: 0.5, easing: "linear" },
+          out: { preset: "zoom-out", duration: 0.5, easing: "linear" },
+        },
+      },
+    ],
+  };
+
+  assert.equal(durationOf(sceneTimelineDoc), 4);
+
+  const beforeClip = documentAtTime(sceneTimelineDoc, 0.5).layers[0];
+  assert.equal(beforeClip.opacity, 0);
+
+  const midIn = documentAtTime(sceneTimelineDoc, 1.25).layers[0];
+  assert.ok(midIn.opacity > 0.4 && midIn.opacity < 0.6);
+
+  const steady = documentAtTime(sceneTimelineDoc, 2).layers[0];
+  assert.equal(steady.x, 120);
+  assert.equal(steady.opacity, 1);
+
+  const midOut = documentAtTime(sceneTimelineDoc, 2.75).layers[0];
+  assert.ok(midOut.scaleX < 0.8);
+  assert.ok(midOut.opacity < 0.7);
+});
+
 const ffmpegAvailable = (() => {
   try {
     execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });

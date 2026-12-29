@@ -48,6 +48,10 @@ export type {
   PersonalInfoMarker,
   PhotoFramePreset,
   ImageCrop,
+  BasicAnimationPreset,
+  LayerAnimationPhase,
+  LayerAnimationEffect,
+  LayerAnimations,
 } from "./types";
 export { REDACTED_PERSONAL_INFO, isPersonalInfoLayer, redactLayerForAi, redactDocumentForAi } from "./pii";
 export { generateQrMatrix, generateQrSvg, generateQrDataUrl, createQrLayer } from "./qr";
@@ -91,9 +95,21 @@ export {
   evaluateComposition,
   evaluateCompositionAtTime,
   evaluateScene,
+  evaluateDocumentAtTime,
+  evaluateSceneTimelineLayers,
+  documentAnimationDuration,
   compositionForEvaluation,
   sceneForEvaluation,
 } from "./composition-evaluator";
+export {
+  BASIC_ANIMATION_PRESETS,
+  getAnimationPresetDefinition,
+  createLayerAnimationEffect,
+  resolveLayerAnimations,
+  evaluateLayerAnimations,
+  hasDocumentAnimations,
+} from "./layer-animations";
+export type { BasicAnimationDefinition } from "./layer-animations";
 export type { CompositionEvaluation, SceneEvaluation } from "./composition-evaluator";
 export { composeDocumentAtTime, composeOutput } from "./compositor";
 export type { CompositorFrame } from "./compositor";

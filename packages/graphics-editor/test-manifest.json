@@ -17,7 +17,8 @@
             "src/animation.test.ts",
             "src/animation.edge.test.ts",
             "src/animation-comprehensive.test.ts",
-            "src/animation-engine.test.ts"
+            "src/animation-engine.test.ts",
+            "src/layer-animations.test.tsx"
           ]
         },
         {

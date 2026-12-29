@@ -153,6 +153,8 @@ export interface Layer {
   children?: string[];
   parentId?: string;
   animation?: string;
+  /** Structured timeline-evaluated 2D animations (in, out, and continuous loop/emphasis). */
+  animations?: LayerAnimations;
   style?: Record<string, string | number>;
   gradient?: Gradient;
   textStyle?: {
@@ -245,6 +247,39 @@ export interface DocumentPage {
   transition?: SceneTransition;
 }
 export type AnimationValue = number | string | boolean | AnimationTuple;
+export type BasicAnimationPreset =
+  | "fade"
+  | "slide-left"
+  | "slide-right"
+  | "slide-up"
+  | "slide-down"
+  | "zoom-in"
+  | "zoom-out"
+  | "pop"
+  | "spin"
+  | "blur"
+  | "wipe-left"
+  | "wipe-right"
+  | "bounce"
+  | "pulse"
+  | "float"
+  | "shake";
+export type LayerAnimationPhase = "in" | "out" | "loop";
+export interface LayerAnimationEffect {
+  preset: BasicAnimationPreset;
+  /** Duration in seconds for in/out transitions, or cycle period in seconds for loop effects. */
+  duration: number;
+  /** Delay in seconds from clip start (in/loop) or offset before clip end (out). */
+  delay?: number;
+  easing?: Easing;
+  /** Relative distance or amplitude multiplier (default 1). */
+  intensity?: number;
+}
+export interface LayerAnimations {
+  in?: LayerAnimationEffect;
+  out?: LayerAnimationEffect;
+  loop?: LayerAnimationEffect;
+}
 export type Easing =
   "linear" | "ease-in" | "ease-out" | "ease-in-out" | "step-start" | "step-end" | "cubic-bezier";
 export type InterpolationMode = "linear" | "discrete" | "cubic-bezier";

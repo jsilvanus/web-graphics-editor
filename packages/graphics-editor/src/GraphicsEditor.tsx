@@ -2046,6 +2046,16 @@ export function GraphicsEditor({
               brandFonts={brandKit?.fonts.filter(font => !unavailableBrandFonts.has(font.family))}
               showMotionControls={showMotionControls}
               onStartCrop={startImageCrop}
+              onPreviewAnimation={layerId => {
+                const clip = timeline.clips?.find(c => c.layerId === layerId);
+                if (activeCompositionId) {
+                  setCompositionTime(0);
+                  setCompositionPlaying(true);
+                } else {
+                  seek(clip ? clip.start : 0);
+                  setPlaying(true);
+                }
+              }}
               onOffset={(_id, distance) => commands.applyOffset(distance)}
             />
           ) : (
@@ -2100,6 +2110,8 @@ export function GraphicsEditor({
               layers={document.layers}
               worlds3d={document.worlds3d ?? []}
               views3d={document.views3d ?? []}
+              playing={playing}
+              onTogglePlay={() => setPlaying(v => !v)}
               onChange={changeTimeline}
               onSeek={seek}
               onEditWorldAnimation={enterWorld}
