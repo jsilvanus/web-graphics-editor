@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import fastifyStatic from "@fastify/static";
 import { buildApp } from "./app.mjs";
@@ -28,10 +29,18 @@ const app = buildApp({
 
 const dist = fileURLToPath(new URL("../dist", import.meta.url));
 if (existsSync(dist)) {
-  await app.register(fastifyStatic, { root: dist });
+  const indexPath = join(dist, "index.html");
+  const basePrefix = config.basePath || "";
+  const indexHtml = existsSync(indexPath)
+    ? readFileSync(indexPath, "utf8").replaceAll('="./assets/', `="${basePrefix}/assets/`)
+    : "";
+  await app.register(fastifyStatic, { root: dist, index: false });
+  const sendSpa = (_request, reply) =>
+    indexHtml ? reply.type("text/html; charset=utf-8").send(indexHtml) : reply.sendFile("index.html");
+  app.get("/", sendSpa);
   app.setNotFoundHandler((request, reply) => {
     if (request.method === "GET" && !request.url.startsWith("/api") && !request.url.startsWith("/assets/")) {
-      return reply.sendFile("index.html");
+      return sendSpa(request, reply);
     }
     return reply.code(404).send({ error: "Not found" });
   });
