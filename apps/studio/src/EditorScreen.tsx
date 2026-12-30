@@ -794,6 +794,7 @@ export function EditorScreen({
   const [drawer, setDrawer] = useState<EditorDrawer | undefined>();
   const [motionMode, setMotionMode] = useState(false);
   const [exportingVideo, setExportingVideo] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
   const [presentation, setPresentation] = useState<Blob[]>();
   const [collaborators, setCollaborators] = useState<CollaboratorPresence[]>([]);
   const [versions, setVersions] = useState<DesignVersion[]>([]);
@@ -963,42 +964,46 @@ export function EditorScreen({
       });
 
       source.addEventListener("project.updated", event => {
-        try {
-          const data = JSON.parse((event as MessageEvent<string>).data) as {
-            revision?: number;
-            name?: string;
-            updatedAt?: string;
-            updatedBy?: { id: string; name: string };
-            clientId?: string | null;
-            document?: Record<string, unknown>;
-          };
-          if (data.clientId && data.clientId === clientId) return;
-          const current = projectRef.current;
-          if (!current) return;
-          if (typeof data.revision === "number" && (current.revision ?? 0) >= data.revision) return;
+        void (async () => {
+          try {
+            const data = JSON.parse((event as MessageEvent<string>).data) as {
+              revision?: number;
+              name?: string;
+              updatedAt?: string;
+              updatedBy?: { id: string; name: string };
+              clientId?: string | null;
+              document?: Record<string, unknown>;
+            };
+            if (data.clientId && data.clientId === clientId) return;
+            const current = projectRef.current;
+            if (!current) return;
+            if (typeof data.revision === "number" && (current.revision ?? 0) >= data.revision) return;
 
-          const latestProject: DesignRecord = {
-            ...current,
-            name: data.name ?? current.name,
-            revision: data.revision ?? (current.revision ?? 1) + 1,
-            updatedAt: data.updatedAt ?? new Date().toISOString(),
-            document: data.document ?? current.document,
-          };
+            const latestProject: DesignRecord = data.document
+              ? {
+                  ...current,
+                  name: data.name ?? current.name,
+                  revision: data.revision ?? (current.revision ?? 1) + 1,
+                  updatedAt: data.updatedAt ?? new Date().toISOString(),
+                  document: data.document,
+                }
+              : await studioApi.getProject(projectId);
 
-          if (saveStateRef.current === "saved") {
-            applyServerProject(
-              latestProject,
-              data.updatedBy?.name
-                ? `Synced changes from ${data.updatedBy.name}`
-                : "Synced latest collaborator changes",
-            );
-          } else {
-            setConflict({ latest: latestProject, updatedBy: data.updatedBy?.name });
-            setSaveState("conflict");
+            if (saveStateRef.current === "saved") {
+              applyServerProject(
+                latestProject,
+                data.updatedBy?.name
+                  ? `Synced changes from ${data.updatedBy.name}`
+                  : "Synced latest changes",
+              );
+            } else {
+              setConflict({ latest: latestProject, updatedBy: data.updatedBy?.name });
+              setSaveState("conflict");
+            }
+          } catch {
+            // ignore malformed payload or transient fetch failure
           }
-        } catch {
-          // ignore malformed payload
-        }
+        })();
       });
 
       source.addEventListener("version.created", () => {
@@ -1278,10 +1283,26 @@ export function EditorScreen({
         <header className="editor-toolbar">
           <div className="editor-title">
             <strong>{project?.name || "Loading project…"}</strong>
-            <span>
-              {project?.category}
-              {project?.revision ? ` · rev ${project.revision}` : ""}
-              {!canEdit ? " · View only" : ""}
+            <span className="editor-meta-row">
+              <span>
+                {project?.category}
+                {project?.revision ? ` · rev ${project.revision}` : ""}
+                {!canEdit ? " · View only" : ""}
+              </span>
+              {project?.id && (
+                <button
+                  className="mcp-id-pill"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(project.id);
+                    setCopiedId(true);
+                    window.setTimeout(() => setCopiedId(false), 1800);
+                  }}
+                  title={`Copy project ID for MCP: ${project.id}`}
+                  type="button"
+                >
+                  {copiedId ? "Copied MCP ID" : `MCP ID: ${project.id.slice(0, 8)}…`}
+                </button>
+              )}
             </span>
           </div>
           <div className="editor-actions">
@@ -1304,10 +1325,11 @@ export function EditorScreen({
             ) : (
               <span className="badge muted-badge">View only</span>
             )}
-            <button onClick={() => setDrawer("versions")} type="button">
+            <button className="mobile-rail-dup" onClick={() => setDrawer("versions")} type="button">
               History
             </button>
             <button
+              className="mobile-rail-dup"
               onClick={() => {
                 if (drawer !== "provenance") void refreshProvenance();
                 setDrawer(current => (current === "provenance" ? undefined : "provenance"));
@@ -1316,13 +1338,17 @@ export function EditorScreen({
             >
               Provenance{unreviewedAiCount > 0 ? ` (${unreviewedAiCount} AI)` : ""}
             </button>
-            <button onClick={() => setDrawer("comments")} type="button">
+            <button className="mobile-rail-dup" onClick={() => setDrawer("comments")} type="button">
               Comments{openCommentCount > 0 ? ` (${openCommentCount})` : ""}
             </button>
-            <button onClick={() => setDrawer(current => (current === "ai" ? undefined : "ai"))} type="button">
+            <button
+              className="mobile-rail-dup"
+              onClick={() => setDrawer(current => (current === "ai" ? undefined : "ai"))}
+              type="button"
+            >
               AI Assistant
             </button>
-            <button onClick={() => setModal("share")} type="button">
+            <button className="mobile-rail-dup" onClick={() => setModal("share")} type="button">
               Share
             </button>
             {project && document && (

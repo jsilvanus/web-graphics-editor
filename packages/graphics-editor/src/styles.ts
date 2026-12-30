@@ -462,6 +462,9 @@ export const EDITOR_STYLES = `
 
 @media (max-width: 850px) {
   .ge-layout { grid-template-columns: 1fr; }
+  .ge-viewport { height: clamp(260px, 44vh, 420px); }
+  .ge-toolbar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .ge-toolbar > * { flex-shrink: 0; }
   .ge-properties { border-left: 0; border-top: 1px solid var(--ge-border); max-height: none; }
 }
 `;
