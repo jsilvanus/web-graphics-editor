@@ -10,8 +10,8 @@ export interface Viewport {
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 8;
 /** Size of the rulers along the left and top edges; the artboard area starts after them. */
-export const RULER_LEFT = 28;
-export const RULER_TOP = 22;
+export const RULER_LEFT = 20;
+export const RULER_TOP = 16;
 const FIT_MARGIN = 24;
 
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));

@@ -345,12 +345,129 @@ a {
 
 .editor-toolbar {
   display: flex;
-  height: 64px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 26px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 18px;
   background: white;
   box-shadow: 0 1px 6px rgb(0 0 0 / 8%);
+}
+
+.editor-toolbar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.editor-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.editor-title-btn {
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 2px 6px;
+  background: transparent;
+  color: #16241d;
+  font-size: 1.02rem;
+  font-weight: 700;
+  text-align: left;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.editor-title-btn:hover:not(:disabled) {
+  border-color: #cbd9cf;
+  background: #f5f9f6;
+}
+
+.editor-title-input {
+  border: 1px solid #175b4c;
+  border-radius: 7px;
+  padding: 2px 7px;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  min-width: 140px;
+  max-width: 280px;
+}
+
+.export-menu-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.export-menu-trigger {
+  border: 1px solid #cbd9cf;
+  border-radius: 8px;
+  padding: 3px 9px;
+  background: #f8fbf9;
+  color: #175b4c;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.export-menu-dropdown {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 1400;
+  display: grid;
+  min-width: 175px;
+  padding: 4px;
+  border: 1px solid #cbd9cf;
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 12px 28px rgb(16 32 24 / 18%);
+}
+
+.export-menu-dropdown button {
+  border: 0;
+  border-radius: 7px;
+  padding: 7px 10px;
+  background: transparent;
+  color: #16241d;
+  font-size: 0.84rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.export-menu-dropdown button:hover:not(:disabled) {
+  background: #eef6f1;
+}
+
+.editor-profile-top {
+  flex-shrink: 0;
+}
+
+.editor-toolbar-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: #5b6d63;
+}
+
+.folder-chip,
+.folder-chip-select {
+  border: 1px solid #d5e0d8;
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: #f8fbf9;
+  color: #2c4338;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .graphics-editor-host {
@@ -423,7 +540,7 @@ a {
 
 .modal-backdrop {
   position: fixed;
-  z-index: 1000;
+  z-index: 1600;
   inset: 0;
   display: grid;
   place-items: center;
@@ -650,8 +767,19 @@ a {
   }
 
   .editor-shell {
-    grid-template-columns: 1fr;
-    padding-bottom: 56px;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+    padding-bottom: 48px;
+  }
+
+  .editor-stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
   }
 
   .editor-rail {
@@ -659,46 +787,40 @@ a {
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 40;
+    height: 48px;
+    z-index: 1100;
     flex-direction: row;
     align-items: center;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 6px 8px;
+    padding: 4px 8px;
     gap: 6px;
     box-shadow: 0 -2px 10px rgb(0 0 0 / 16%);
   }
 
   .editor-rail .brand-link {
-    padding: 6px 10px;
-    font-size: 0.85rem;
+    padding: 5px 9px;
+    font-size: 0.82rem;
     flex-shrink: 0;
     white-space: nowrap;
   }
 
   .rail-button {
-    padding: 6px 10px;
-    font-size: 0.8rem;
+    padding: 5px 9px;
+    font-size: 0.78rem;
     flex-shrink: 0;
     white-space: nowrap;
   }
 
   .editor-toolbar {
-    flex-direction: column;
-    height: auto;
-    min-height: 0;
-    align-items: stretch;
-    gap: 8px;
-    padding: 8px 12px;
+    gap: 4px;
+    padding: 6px 10px;
   }
 
   .editor-actions {
-    justify-content: flex-start;
+    justify-content: flex-end;
     flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
     gap: 6px;
-    padding-bottom: 2px;
   }
 
   .editor-actions > * {
@@ -710,7 +832,17 @@ a {
   }
 
   .graphics-editor-host {
-    padding: 6px;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+  }
+
+  .graphics-editor-host .graphics-editor {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
   }
 
   .side-drawer {
@@ -995,7 +1127,7 @@ a {
 
 .drawer-backdrop {
   position: fixed;
-  z-index: 950;
+  z-index: 1500;
   inset: 0;
   display: flex;
   justify-content: flex-end;

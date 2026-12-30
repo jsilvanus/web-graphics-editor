@@ -63,8 +63,28 @@ export const EDITOR_STYLES = `
 .ge-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
 
 .ge-canvas-wrap { background: var(--ge-bg-canvas); min-width: 0; }
-.ge-viewport { height: clamp(420px, 62vh, 900px); background: var(--ge-bg-canvas); }
+.ge-viewport { height: clamp(420px, 62vh, 900px); background: var(--ge-bg-canvas); isolation: isolate; }
 .ge-viewport-controls button { padding: 3px 8px; }
+.ge-workspace-grid { display: grid; grid-template-columns: 48px minmax(0, 1fr); min-width: 0; }
+.ge-left-rail { position: relative; border-right: 1px solid var(--ge-border); min-width: 0; background: var(--ge-bg); }
+.ge-left-nav { display: grid; grid-template-columns: 1fr; }
+.ge-left-drawer {
+  position: absolute;
+  z-index: 20;
+  left: 48px;
+  top: 0;
+  bottom: 0;
+  width: 260px;
+  overflow: auto;
+  padding: 0 10px 10px;
+  background: var(--ge-bg);
+  border-right: 1px solid var(--ge-border);
+  box-shadow: 6px 0 18px rgba(0, 0, 0, .2);
+}
+.ge-mobile-drawer-head { display: none; align-items: center; justify-content: space-between; padding: 8px 0 6px; border-bottom: 1px solid var(--ge-border); margin-bottom: 6px; }
+.ge-mobile-close { padding: 2px 8px; font-size: 16px; line-height: 1; }
+.ge-mobile-canvas-actions { display: none; }
+.ge-mobile-inspector-btn { display: none; }
 .ge-canvas { overflow: hidden; touch-action: none; }
 .ge-artboard {
   position: absolute;
@@ -461,10 +481,79 @@ export const EDITOR_STYLES = `
 }
 
 @media (max-width: 850px) {
-  .ge-layout { grid-template-columns: 1fr; }
-  .ge-viewport { height: clamp(260px, 44vh, 420px); }
-  .ge-toolbar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .graphics-editor { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .ge-layout { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
+  .ge-workspace-grid { grid-template-columns: 1fr; flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  .ge-left-rail { position: static; border-right: 0; }
+  .ge-left-nav { display: none; }
+  .ge-left-drawer {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    top: 86px;
+    bottom: 60px;
+    width: auto;
+    z-index: 1200;
+    border: 1px solid var(--ge-border);
+    border-radius: 10px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .55);
+  }
+  .ge-mobile-drawer-head { display: flex; }
+  .ge-canvas-column { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .ge-canvas-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .ge-viewport { flex: 1; height: 100%; min-height: 220px; }
+  .ge-mobile-canvas-actions {
+    display: block;
+    position: absolute;
+    left: 24px;
+    top: 20px;
+    z-index: 30;
+  }
+  .ge-mobile-hamburger {
+    padding: 4px 8px;
+    font-size: 15px;
+    line-height: 1.1;
+    background: rgba(17, 24, 39, .92);
+    border: 1px solid var(--ge-control-border);
+  }
+  .ge-mobile-rail-menu {
+    margin-top: 4px;
+    display: grid;
+    gap: 2px;
+    padding: 4px;
+    min-width: 120px;
+    background: var(--ge-bg);
+    border: 1px solid var(--ge-border);
+    border-radius: 8px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, .45);
+  }
+  .ge-mobile-rail-menu button { text-align: left; padding: 6px 10px; }
+  .ge-mobile-inspector-btn {
+    display: inline-flex;
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    z-index: 30;
+    padding: 5px 10px;
+    font-size: 11px;
+    background: rgba(17, 24, 39, .92);
+    border: 1px solid var(--ge-control-border);
+  }
+  .ge-toolbar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding: 6px; }
   .ge-toolbar > * { flex-shrink: 0; }
-  .ge-properties { border-left: 0; border-top: 1px solid var(--ge-border); max-height: none; }
+  .ge-properties {
+    display: none;
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    top: 86px;
+    bottom: 60px;
+    z-index: 1200;
+    border: 1px solid var(--ge-border);
+    border-radius: 10px;
+    max-height: none;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .55);
+  }
+  .ge-properties.ge-properties-open { display: block; }
 }
 `;

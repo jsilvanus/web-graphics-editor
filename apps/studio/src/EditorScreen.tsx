@@ -30,6 +30,7 @@ import type {
   DesignComment,
   DesignRecord,
   DesignVersion,
+  FolderRecord,
   ProjectProvenanceResponse,
   StudioUser,
 } from "./types";
@@ -795,6 +796,11 @@ export function EditorScreen({
   const [motionMode, setMotionMode] = useState(false);
   const [exportingVideo, setExportingVideo] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
+  const [folders, setFolders] = useState<FolderRecord[]>([]);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState("");
+  const [editingFolder, setEditingFolder] = useState(false);
   const [presentation, setPresentation] = useState<Blob[]>();
   const [collaborators, setCollaborators] = useState<CollaboratorPresence[]>([]);
   const [versions, setVersions] = useState<DesignVersion[]>([]);
@@ -839,6 +845,61 @@ export function EditorScreen({
       setProvenanceLoading(false);
     }
   }, [projectId]);
+
+  useEffect(() => {
+    void studioApi
+      .folders()
+      .then(setFolders)
+      .catch(() => setFolders([]));
+  }, []);
+
+  const renameProject = useCallback(
+    async (rawName: string) => {
+      setEditingName(false);
+      if (!project || !canEdit) return;
+      const trimmed = rawName.trim();
+      if (!trimmed || trimmed === project.name) return;
+      try {
+        const updated = await studioApi.updateProject(project.id, {
+          name: trimmed,
+          expectedRevision: project.revision,
+          clientId: clientIdRef.current,
+        });
+        setProject(updated);
+        projectRef.current = updated;
+        setStatus(`Renamed to ${updated.name}`);
+      } catch (cause) {
+        setStatus(message(cause, "Could not rename project"));
+      }
+    },
+    [project, canEdit],
+  );
+
+  const changeProjectFolder = useCallback(
+    async (folderId: string | null) => {
+      setEditingFolder(false);
+      if (!project || !canEdit) return;
+      try {
+        const updated = await studioApi.updateProject(project.id, {
+          folderId,
+          expectedRevision: project.revision,
+          clientId: clientIdRef.current,
+        });
+        setProject(updated);
+        projectRef.current = updated;
+        const folderName = folders.find(item => item.id === folderId)?.name ?? "Unfiled";
+        setStatus(`Moved to ${folderName}`);
+      } catch (cause) {
+        setStatus(message(cause, "Could not change folder"));
+      }
+    },
+    [project, canEdit, folders],
+  );
+
+  const activeFolderName = useMemo(() => {
+    if (!project?.folderId) return "Unfiled";
+    return folders.find(item => item.id === project.folderId)?.name ?? "Folder";
+  }, [project?.folderId, folders]);
 
   const mediaLibrary = useMemo(() => {
     if (!config.valopankkiUrl || !token) return undefined;
@@ -1281,8 +1342,189 @@ export function EditorScreen({
       </aside>
       <section className="editor-stage">
         <header className="editor-toolbar">
-          <div className="editor-title">
-            <strong>{project?.name || "Loading project…"}</strong>
+          <div className="editor-toolbar-top">
+            <div className="editor-title-row">
+              {editingName && canEdit ? (
+                <input
+                  aria-label="Project name"
+                  autoFocus
+                  className="editor-title-input"
+                  onBlur={() => void renameProject(draftName)}
+                  onChange={event => setDraftName(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void renameProject(draftName);
+                    } else if (event.key === "Escape") {
+                      setEditingName(false);
+                    }
+                  }}
+                  value={draftName}
+                />
+              ) : (
+                <button
+                  className="editor-title-btn"
+                  disabled={!canEdit}
+                  onClick={() => {
+                    if (!project) return;
+                    setDraftName(project.name);
+                    setEditingName(true);
+                  }}
+                  title={canEdit ? "Click to rename" : undefined}
+                  type="button"
+                >
+                  {project?.name || "Loading project…"}
+                </button>
+              )}
+              <div className="export-menu-wrap">
+                <button
+                  aria-expanded={exportMenuOpen}
+                  className="export-menu-trigger"
+                  onClick={() => setExportMenuOpen(open => !open)}
+                  type="button"
+                >
+                  Export ▾
+                </button>
+                {exportMenuOpen && (
+                  <div className="export-menu-dropdown" role="menu">
+                    {project && document && (
+                      <button
+                        role="menuitem"
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          setModal("template");
+                        }}
+                      >
+                        Save as template
+                      </button>
+                    )}
+                    {project && document && (
+                      <button
+                        role="menuitem"
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          setModal("valopankki");
+                        }}
+                      >
+                        Save to Valopankki
+                      </button>
+                    )}
+                    <button
+                      role="menuitem"
+                      type="button"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        setModal("social");
+                      }}
+                    >
+                      Social pack
+                    </button>
+                    {(motionMode || (document && hasDocumentAnimations(document))) && (
+                      <button
+                        disabled={exportingVideo}
+                        role="menuitem"
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          void exportMp4();
+                        }}
+                      >
+                        {exportingVideo ? "Exporting MP4…" : "Export MP4"}
+                      </button>
+                    )}
+                    {isDeck && (
+                      <>
+                        <button
+                          role="menuitem"
+                          type="button"
+                          onClick={() => {
+                            setExportMenuOpen(false);
+                            present();
+                          }}
+                        >
+                          Present
+                        </button>
+                        <button
+                          role="menuitem"
+                          type="button"
+                          onClick={() => {
+                            setExportMenuOpen(false);
+                            exportPdf();
+                          }}
+                        >
+                          PDF
+                        </button>
+                        <button
+                          role="menuitem"
+                          type="button"
+                          onClick={() => {
+                            setExportMenuOpen(false);
+                            exportPng();
+                          }}
+                        >
+                          PNG slides
+                        </button>
+                      </>
+                    )}
+                    {project?.category === "Church Projector Slides" && (
+                      <button
+                        role="menuitem"
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          setModal("projector");
+                        }}
+                      >
+                        PiGateway
+                      </button>
+                    )}
+                    {project?.category === "Infoscreen" && (
+                      <button
+                        role="menuitem"
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          setModal("sissi");
+                        }}
+                      >
+                        Publish SiSSi
+                      </button>
+                    )}
+                    {isPrint && (
+                      <button
+                        role="menuitem"
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          setModal("print");
+                        }}
+                      >
+                        Print PDF
+                      </button>
+                    )}
+                    {project?.category === "Poster / Leaflet" && (
+                      <button
+                        role="menuitem"
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          setModal("sipsi");
+                        }}
+                      >
+                        Publish SiPSi
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="editor-profile-top">
+              <PresenceBar collaborators={collaborators} currentUserId={currentUser?.id} />
+            </div>
+          </div>
+          <div className="editor-toolbar-meta">
             <span className="editor-meta-row">
               <span>
                 {project?.category}
@@ -1303,105 +1545,80 @@ export function EditorScreen({
                   {copiedId ? "Copied MCP ID" : `MCP ID: ${project.id.slice(0, 8)}…`}
                 </button>
               )}
+              {editingFolder && canEdit ? (
+                <select
+                  aria-label="Project folder"
+                  autoFocus
+                  className="folder-chip-select"
+                  onBlur={() => setEditingFolder(false)}
+                  onChange={event => void changeProjectFolder(event.target.value || null)}
+                  value={project?.folderId ?? ""}
+                >
+                  <option value="">Unfiled</option>
+                  {folders.map(folder => (
+                    <option key={folder.id} value={folder.id}>
+                      {folder.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <button
+                  className="folder-chip"
+                  disabled={!canEdit}
+                  onClick={() => setEditingFolder(true)}
+                  title={canEdit ? "Click to change folder" : undefined}
+                  type="button"
+                >
+                  📁 {activeFolderName}
+                </button>
+              )}
             </span>
-          </div>
-          <div className="editor-actions">
-            <PresenceBar collaborators={collaborators} currentUserId={currentUser?.id} />
-            {canEdit ? (
-              <>
-                <span className={`save-state ${saveState}`}>
-                  {saveState === "saving"
-                    ? "Saving…"
-                    : saveState === "error"
-                      ? "Save failed"
-                      : saveState === "conflict"
-                        ? "Conflict"
-                        : saveState}
-                </span>
-                <button disabled={saveState === "saving"} onClick={() => void save()} type="button">
-                  Save
-                </button>
-              </>
-            ) : (
-              <span className="badge muted-badge">View only</span>
-            )}
-            <button className="mobile-rail-dup" onClick={() => setDrawer("versions")} type="button">
-              History
-            </button>
-            <button
-              className="mobile-rail-dup"
-              onClick={() => {
-                if (drawer !== "provenance") void refreshProvenance();
-                setDrawer(current => (current === "provenance" ? undefined : "provenance"));
-              }}
-              type="button"
-            >
-              Provenance{unreviewedAiCount > 0 ? ` (${unreviewedAiCount} AI)` : ""}
-            </button>
-            <button className="mobile-rail-dup" onClick={() => setDrawer("comments")} type="button">
-              Comments{openCommentCount > 0 ? ` (${openCommentCount})` : ""}
-            </button>
-            <button
-              className="mobile-rail-dup"
-              onClick={() => setDrawer(current => (current === "ai" ? undefined : "ai"))}
-              type="button"
-            >
-              AI Assistant
-            </button>
-            <button className="mobile-rail-dup" onClick={() => setModal("share")} type="button">
-              Share
-            </button>
-            {project && document && (
-              <button onClick={() => setModal("template")} type="button">
-                Save as template
+            <div className="editor-actions">
+              {canEdit ? (
+                <>
+                  <span className={`save-state ${saveState}`}>
+                    {saveState === "saving"
+                      ? "Saving…"
+                      : saveState === "error"
+                        ? "Save failed"
+                        : saveState === "conflict"
+                          ? "Conflict"
+                          : saveState}
+                  </span>
+                  <button disabled={saveState === "saving"} onClick={() => void save()} type="button">
+                    Save
+                  </button>
+                </>
+              ) : (
+                <span className="badge muted-badge">View only</span>
+              )}
+              <button className="mobile-rail-dup" onClick={() => setDrawer("versions")} type="button">
+                History
               </button>
-            )}
-            {project && document && (
-              <button onClick={() => setModal("valopankki")} type="button">
-                Save to Valopankki
+              <button
+                className="mobile-rail-dup"
+                onClick={() => {
+                  if (drawer !== "provenance") void refreshProvenance();
+                  setDrawer(current => (current === "provenance" ? undefined : "provenance"));
+                }}
+                type="button"
+              >
+                Provenance{unreviewedAiCount > 0 ? ` (${unreviewedAiCount} AI)` : ""}
               </button>
-            )}
-            <button onClick={() => setModal("social")} type="button">
-              Social pack
-            </button>
-            {(motionMode || (document && hasDocumentAnimations(document))) && (
-              <button disabled={exportingVideo} onClick={() => void exportMp4()} type="button">
-                {exportingVideo ? "Exporting MP4…" : "Export MP4"}
+              <button className="mobile-rail-dup" onClick={() => setDrawer("comments")} type="button">
+                Comments{openCommentCount > 0 ? ` (${openCommentCount})` : ""}
               </button>
-            )}
-            {isDeck && (
-              <>
-                <button onClick={present} type="button">
-                  Present
-                </button>
-                <button onClick={exportPdf} type="button">
-                  PDF
-                </button>
-                <button onClick={exportPng} type="button">
-                  PNG slides
-                </button>
-              </>
-            )}
-            {project?.category === "Church Projector Slides" && (
-              <button onClick={() => setModal("projector")} type="button">
-                PiGateway
+              <button
+                className="mobile-rail-dup"
+                onClick={() => setDrawer(current => (current === "ai" ? undefined : "ai"))}
+                type="button"
+              >
+                AI Assistant
               </button>
-            )}
-            {project?.category === "Infoscreen" && (
-              <button onClick={() => setModal("sissi")} type="button">
-                Publish SiSSi
+              <button className="mobile-rail-dup" onClick={() => setModal("share")} type="button">
+                Share
               </button>
-            )}
-            {isPrint && (
-              <button onClick={() => setModal("print")} type="button">
-                Print PDF
-              </button>
-            )}
-            {project?.category === "Poster / Leaflet" && (
-              <button onClick={() => setModal("sipsi")} type="button">
-                Publish SiPSi
-              </button>
-            )}
+            </div>
           </div>
         </header>
         {syncNotice && (

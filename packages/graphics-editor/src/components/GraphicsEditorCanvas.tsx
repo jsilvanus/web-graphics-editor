@@ -166,16 +166,16 @@ export const GraphicsEditorCanvas: FC<{
           aria-hidden="true"
           style={{
             position: "absolute",
-            left: 28,
+            left: 20,
             right: 0,
             top: 0,
-            height: 22,
-            zIndex: 899,
+            height: 16,
+            zIndex: 15,
             overflow: "hidden",
             background: "#171717",
             borderBottom: "1px solid #444",
             color: "#aaa",
-            fontSize: 9,
+            fontSize: 8,
             pointerEvents: "none",
           }}
         >
@@ -184,8 +184,8 @@ export const GraphicsEditorCanvas: FC<{
               key={x}
               style={{
                 position: "absolute",
-                left: 28 + panX + x * zoom,
-                top: 4,
+                left: 20 + panX + x * zoom,
+                top: 2,
                 transform: "translateX(-50%)",
                 whiteSpace: "nowrap",
               }}
@@ -199,15 +199,15 @@ export const GraphicsEditorCanvas: FC<{
           style={{
             position: "absolute",
             left: 0,
-            top: 22,
+            top: 16,
             bottom: 0,
-            width: 28,
-            zIndex: 899,
+            width: 20,
+            zIndex: 15,
             overflow: "hidden",
             background: "#171717",
             borderRight: "1px solid #444",
             color: "#aaa",
-            fontSize: 9,
+            fontSize: 8,
             pointerEvents: "none",
           }}
         >
@@ -216,8 +216,8 @@ export const GraphicsEditorCanvas: FC<{
               key={y}
               style={{
                 position: "absolute",
-                left: 3,
-                top: 22 + panY + y * zoom,
+                left: 2,
+                top: 16 + panY + y * zoom,
                 transform: "translateY(-50%)",
                 whiteSpace: "nowrap",
               }}
@@ -228,7 +228,7 @@ export const GraphicsEditorCanvas: FC<{
         </div>
         <div
           className="ge-viewport-controls"
-          style={{ position: "absolute", right: 8, top: 8, zIndex: 1000, display: "flex", gap: 4 }}
+          style={{ position: "absolute", right: 6, top: 20, zIndex: 25, display: "flex", gap: 4 }}
         >
           <button onClick={onZoomOut} type="button" title="Zoom out">
             −
@@ -248,7 +248,7 @@ export const GraphicsEditorCanvas: FC<{
         </div>
         <div
           className="ge-canvas"
-          style={{ position: "absolute", inset: "22px 0 0 28px" }}
+          style={{ position: "absolute", inset: "16px 0 0 20px" }}
           onPointerMove={handleMove}
           onPointerUp={onPointerUp}
           onDoubleClick={() => {
@@ -383,9 +383,9 @@ export const GraphicsEditorCanvas: FC<{
           aria-live="polite"
           style={{
             position: "absolute",
-            left: 36,
+            left: 26,
             bottom: 8,
-            zIndex: 1001,
+            zIndex: 25,
             padding: "3px 7px",
             borderRadius: 3,
             background: "rgba(20,20,20,.85)",

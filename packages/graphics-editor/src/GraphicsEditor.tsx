@@ -355,6 +355,8 @@ export function GraphicsEditor({
     "brand" | "photos" | "elements" | "events" | "platforms" | "settings"
   >("brand");
   const [leftRailOpen, setLeftRailOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [brandKit, setBrandKit] = useState<MediaLibraryBrandKit | null>(null);
   const [unavailableBrandFonts, setUnavailableBrandFonts] = useState<ReadonlySet<string>>(new Set());
   const [compositionTime, setCompositionTime] = useState(0);
@@ -1469,17 +1471,9 @@ export function GraphicsEditor({
         onImportJson={importJson}
       />
       <div className="ge-layout">
-        <div style={{ display: "grid", gridTemplateColumns: "48px minmax(0, 1fr)", minWidth: 0 }}>
-          <aside
-            aria-label="Design library"
-            style={{
-              position: "relative",
-              borderRight: "1px solid var(--ge-border)",
-              minWidth: 0,
-              background: "var(--ge-bg)",
-            }}
-          >
-            <nav aria-label="Design rail" style={{ display: "grid", gridTemplateColumns: "1fr" }}>
+        <div className="ge-workspace-grid">
+          <aside aria-label="Design library" className="ge-left-rail">
+            <nav aria-label="Design rail" className="ge-left-nav">
               {(
                 [
                   ["brand", "Brand Kit"],
@@ -1507,21 +1501,32 @@ export function GraphicsEditor({
               ))}
             </nav>
             <div
+              className="ge-left-drawer"
               hidden={!leftRailOpen}
-              style={{
-                position: "absolute",
-                zIndex: 20,
-                left: 48,
-                top: 0,
-                bottom: 0,
-                width: 260,
-                overflow: "auto",
-                padding: "0 10px",
-                background: "var(--ge-bg)",
-                borderRight: "1px solid var(--ge-border)",
-                boxShadow: "6px 0 18px rgba(0,0,0,.2)",
-              }}
             >
+              <div className="ge-mobile-drawer-head">
+                <strong>
+                  {leftRailTab === "brand"
+                    ? "Brand Kit"
+                    : leftRailTab === "photos"
+                      ? "Photos"
+                      : leftRailTab === "elements"
+                        ? "Elements"
+                        : leftRailTab === "events"
+                          ? "Events"
+                          : leftRailTab === "platforms"
+                            ? "Platforms"
+                            : "Setup"}
+                </strong>
+                <button
+                  aria-label="Close panel"
+                  className="ge-mobile-close"
+                  onClick={() => setLeftRailOpen(false)}
+                  type="button"
+                >
+                  ×
+                </button>
+              </div>
               {leftRailTab === "brand" && mediaLibrary ? (
                 <BrandKitPanel
                   mediaLibrary={mediaLibrary}
@@ -1741,7 +1746,8 @@ export function GraphicsEditor({
             </div>
           </aside>
           <div
-            style={{ minWidth: 0 }}
+            className="ge-canvas-column"
+            style={{ minWidth: 0, position: "relative" }}
             onDragOver={event => {
               if (
                 event.dataTransfer.types.includes(MEDIA_LIBRARY_ASSET_DRAG_TYPE) ||
@@ -1752,6 +1758,52 @@ export function GraphicsEditor({
             }}
             onDrop={dropMediaAsset}
           >
+            <div className="ge-mobile-canvas-actions">
+              <button
+                aria-expanded={mobileMenuOpen}
+                aria-label="Open design tools menu"
+                className="ge-mobile-hamburger"
+                onClick={() => setMobileMenuOpen(open => !open)}
+                type="button"
+              >
+                ☰
+              </button>
+              {mobileMenuOpen && (
+                <div className="ge-mobile-rail-menu" role="menu">
+                  {(
+                    [
+                      ["brand", "Brand"],
+                      ["photos", "Photos"],
+                      ["elements", "Elements"],
+                      ["events", "Events"],
+                      ["platforms", "Platforms"],
+                      ["settings", "Setup"],
+                    ] as const
+                  ).map(([tab, label]) => (
+                    <button
+                      key={tab}
+                      role="menuitem"
+                      type="button"
+                      onClick={() => {
+                        setLeftRailTab(tab);
+                        setLeftRailOpen(true);
+                        setMobileMenuOpen(false);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <button
+              aria-expanded={mobileInspectorOpen}
+              className="ge-mobile-inspector-btn"
+              onClick={() => setMobileInspectorOpen(open => !open)}
+              type="button"
+            >
+              {mobileInspectorOpen ? "Close" : "Layers & Props"}
+            </button>
             <GraphicsEditorCanvas
               frame={compositorFrame}
               marquee={marquee ?? undefined}
@@ -1799,7 +1851,18 @@ export function GraphicsEditor({
             />
           </div>
         </div>
-        <aside className="ge-properties">
+        <aside className={`ge-properties${mobileInspectorOpen ? " ge-properties-open" : ""}`}>
+          <div className="ge-mobile-drawer-head">
+            <strong>Layers &amp; Properties</strong>
+            <button
+              aria-label="Close inspector"
+              className="ge-mobile-close"
+              onClick={() => setMobileInspectorOpen(false)}
+              type="button"
+            >
+              ×
+            </button>
+          </div>
           <TemplateLockBanner
             mode={mode}
             selectedLayer={selectedLayer ?? undefined}
