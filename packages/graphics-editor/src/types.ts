@@ -615,10 +615,18 @@ export interface GraphicsAsset {
   metadata?: Record<string, string | number>;
 }
 export type EditorMode = "design" | "slides" | "motion" | "template-fill";
+export type WorkspaceDimension = "2d" | "3d";
+export type WorkspaceMode = "2d" | "timeline" | "3d" | "3d-timeline";
 
 export interface GraphicsEditorProps {
   document: GraphicsDocument;
   mode?: EditorMode;
+  /** Controlled workspace mode (2d, timeline, 3d, 3d-timeline). */
+  workspaceMode?: WorkspaceMode;
+  /** Called when the user switches workspace mode from the editor toolbar. */
+  onWorkspaceModeChange?: (mode: WorkspaceMode) => void;
+  /** Whether 3D modes can be toggled by the user (defaults to true). */
+  allow3DModes?: boolean;
   assets?: GraphicsAsset[];
   mediaLibrary?: MediaLibrary;
   onMediaLibraryStatusChange?: (status: MediaLibraryStatus) => void;

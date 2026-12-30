@@ -7,6 +7,7 @@ import type {
   MediaLibraryStatus,
 } from "../../media-library";
 import { BrandColorPicker } from "./BrandColorPicker";
+import { MediaLibraryPreviewImage } from "./MediaLibraryPreviewImage";
 
 export const MEDIA_LIBRARY_ASSET_DRAG_TYPE = "application/x-wegra-media-library-asset+json";
 
@@ -51,6 +52,7 @@ export interface BrandKitPanelViewProps extends Omit<BrandKitPanelProps, "mediaL
   kit: MediaLibraryBrandKit | null;
   status: MediaLibraryStatus;
   error?: string | null;
+  fetchPreviewUrl?: MediaLibrary["fetchPreviewUrl"];
 }
 
 export const BrandKitPanelView: FC<BrandKitPanelViewProps> = ({
@@ -61,6 +63,7 @@ export const BrandKitPanelView: FC<BrandKitPanelViewProps> = ({
   onApplyBackgroundColor,
   onApplyFont,
   onAddAsset,
+  fetchPreviewUrl,
 }) => (
   <section className="ge-section" aria-labelledby="brand-kit-title">
     <h2 id="brand-kit-title">Brand kit</h2>
@@ -135,7 +138,12 @@ export const BrandKitPanelView: FC<BrandKitPanelViewProps> = ({
               onClick={() => void onAddAsset?.(asset)}
             >
               {asset.previewUrl ? (
-                <img src={asset.previewUrl} alt={asset.title} style={{ maxWidth: 72, maxHeight: 72 }} />
+                <MediaLibraryPreviewImage
+                  asset={asset}
+                  fetchPreviewUrl={fetchPreviewUrl}
+                  alt={asset.title}
+                  style={{ maxWidth: 72, maxHeight: 72 }}
+                />
               ) : null}
               <span>{asset.title}</span>
             </button>
@@ -190,6 +198,7 @@ export const BrandKitPanel: FC<BrandKitPanelProps> = props => {
       kit={kit}
       status={status}
       error={error}
+      fetchPreviewUrl={props.mediaLibrary.fetchPreviewUrl}
     />
   );
 };

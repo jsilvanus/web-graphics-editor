@@ -182,4 +182,50 @@ describe("media library client", () => {
     expect(() => parseMediaLibraryUrl("/api")).toThrow(TypeError);
     expect(() => parseMediaLibraryUrl("file:///tmp/library")).toThrow("http or https");
   });
+
+  it("fetches authenticated preview URLs and falls back to fileUrl when originalDownloadUrl is unreachable", async () => {
+    const createObjectUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview-1");
+    const fetcher = vi.fn(async (url: URL | RequestInfo, init?: RequestInit) => {
+      const href = String(url);
+      if (href.endsWith("/api/v1/assets/asset-1")) {
+        expect(init?.headers).toEqual({
+          Accept: "application/json",
+          Authorization: "Bearer person-token",
+        });
+        return json({
+          ...asset,
+          originalDownloadUrl: "http://s3.shared.local:7070/bucket/original.png",
+          fileUrl: "/api/v1/assets/asset-1/file",
+        });
+      }
+      if (href.startsWith("http://s3.shared.local:7070/")) {
+        throw new TypeError("Failed to fetch");
+      }
+      if (href === "https://library.example.test/api/v1/assets/asset-1/file") {
+        expect(init?.headers).toEqual({ Authorization: "Bearer person-token" });
+        return new Response(new Blob(["png-bytes"], { type: "image/png" }), { status: 200 });
+      }
+      if (href === "https://library.example.test/api/v1/assets/asset-1/preview") {
+        expect(init?.headers).toEqual({ Authorization: "Bearer person-token" });
+        return new Response(new Blob(["thumb-bytes"], { type: "image/webp" }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    try {
+      const client = createMediaLibraryClient({
+        baseUrl: "https://library.example.test",
+        getAccessToken: () => "person-token",
+        fetch: fetcher,
+      });
+
+      const previewObjectUrl = await client.fetchPreviewUrl?.(asset);
+      expect(previewObjectUrl).toBe("blob:preview-1");
+
+      const downloaded = await client.fetchAsset("asset-1");
+      expect(await downloaded.text()).toBe("png-bytes");
+    } finally {
+      createObjectUrlSpy.mockRestore();
+    }
+  });
 });

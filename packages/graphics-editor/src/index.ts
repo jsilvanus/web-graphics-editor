@@ -44,6 +44,8 @@ export type {
   DocumentPage,
   EventItem,
   EditorMode,
+  WorkspaceDimension,
+  WorkspaceMode,
   PersonalInfoCategory,
   PersonalInfoMarker,
   PhotoFramePreset,
@@ -114,6 +116,14 @@ export type { CompositionEvaluation, SceneEvaluation } from "./composition-evalu
 export { composeDocumentAtTime, composeOutput } from "./compositor";
 export type { CompositorFrame } from "./compositor";
 export { GraphicsEditor, defaultGraphicsDocument } from "./GraphicsEditor";
+export {
+  WORKSPACE_MODES,
+  workspaceModeFlags,
+  workspaceModeFromFlags,
+  hasDocument3DContent,
+  deriveInitialWorkspaceMode,
+} from "./workspace-mode";
+export type { WorkspaceModeDefinition } from "./workspace-mode";
 export {
   GRAPHICS_DOCUMENT_VERSION,
   serializeGraphicsDocument,

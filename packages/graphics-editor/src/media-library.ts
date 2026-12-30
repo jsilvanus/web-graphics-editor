@@ -19,7 +19,7 @@ export interface MediaLibraryAsset {
   uploaderId?: string;
   title: string;
   description?: string;
-  format: "svg" | "png" | "jpeg" | "webp";
+  format: "svg" | "png" | "jpeg" | "webp" | "wegra";
   kind: "logo" | "symbol" | "graphic" | "photo" | "badge";
   mimeType: string;
   fileName: string;
@@ -38,6 +38,7 @@ export interface MediaLibraryAsset {
   createdAt: string;
   updatedAt?: string;
   previewUrl?: string;
+  fileUrl?: string;
   originalDownloadUrl?: string;
   variants?: MediaLibraryAssetVariant[];
   variantUrls?: Array<{
@@ -120,6 +121,7 @@ export interface MediaLibrary {
   getAsset(id: string): Promise<MediaLibraryAsset>;
   getCollections(): Promise<MediaLibraryCollection[]>;
   fetchAsset(id: string): Promise<Blob>;
+  fetchPreviewUrl?(asset: MediaLibraryAsset): Promise<string | undefined>;
   uploadAsset?(file: Blob, metadata?: MediaLibraryAssetUploadMetadata): Promise<MediaLibraryAsset>;
   uploadAsset?(request: MediaLibraryAssetUploadRequest): Promise<MediaLibraryAsset>;
 }
@@ -256,23 +258,60 @@ export function createMediaLibraryClient(options: MediaLibraryClientOptions): Me
     getAsset,
     getCollections: () => request<MediaLibraryCollection[]>("api/v1/collections"),
     uploadAsset,
+    fetchPreviewUrl: async asset => {
+      if (!asset.previewUrl) return undefined;
+      const token = await accessToken();
+      const target = endpoint(asset.previewUrl);
+      const response = await doFetch(target, {
+        credentials: "omit",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) return undefined;
+      const blob = await response.blob();
+      return URL.createObjectURL(blob);
+    },
     fetchAsset: async id => {
       const asset = await getAsset(id);
-      if (!asset.originalDownloadUrl) {
-        throw new Error(`The media library did not provide a download URL for asset ${id}.`);
+      const fetchWithAuth = async (pathOrUrl: string) => {
+        const token = await accessToken();
+        return doFetch(endpoint(pathOrUrl), {
+          credentials: "omit",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      };
+
+      if (asset.originalDownloadUrl) {
+        try {
+          const response = await doFetch(asset.originalDownloadUrl, { credentials: "omit" });
+          if (response.ok) return response.blob();
+          if (!asset.fileUrl) {
+            throw new Error(`The media image could not be downloaded (status ${response.status}).`);
+          }
+        } catch (error) {
+          if (!asset.fileUrl) {
+            throw new Error(
+              `The media image could not be downloaded: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        }
       }
-      let response: Response;
-      try {
-        response = await doFetch(asset.originalDownloadUrl, { credentials: "omit" });
-      } catch (error) {
-        throw new Error(
-          `The media image could not be downloaded: ${error instanceof Error ? error.message : String(error)}`,
-        );
+
+      if (asset.fileUrl) {
+        let response: Response;
+        try {
+          response = await fetchWithAuth(asset.fileUrl);
+        } catch (error) {
+          throw new Error(
+            `The media image could not be downloaded: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+        if (!response.ok) {
+          throw new Error(`The media image could not be downloaded (status ${response.status}).`);
+        }
+        return response.blob();
       }
-      if (!response.ok) {
-        throw new Error(`The media image could not be downloaded (status ${response.status}).`);
-      }
-      return response.blob();
+
+      throw new Error(`The media library did not provide a download URL for asset ${id}.`);
     },
   };
 

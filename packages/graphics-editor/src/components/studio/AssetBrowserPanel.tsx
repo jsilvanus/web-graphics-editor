@@ -12,6 +12,7 @@ import {
   MEDIA_LIBRARY_ASSET_DRAG_TYPE,
   putBrandAssetOnTransfer,
 } from "./BrandKitPanel";
+import { MediaLibraryPreviewImage } from "./MediaLibraryPreviewImage";
 
 export type AssetKindFilter = MediaLibraryAsset["kind"] | "";
 
@@ -105,6 +106,7 @@ export interface AssetBrowserPanelViewProps {
   onPage: (value: number) => void;
   onSelectAsset: (asset: MediaLibraryAsset) => void;
   onUpload?: (event: ChangeEvent<HTMLInputElement>) => void;
+  fetchPreviewUrl?: MediaLibrary["fetchPreviewUrl"];
 }
 
 export const AssetBrowserPanelView: FC<AssetBrowserPanelViewProps> = ({
@@ -126,6 +128,7 @@ export const AssetBrowserPanelView: FC<AssetBrowserPanelViewProps> = ({
   onPage,
   onSelectAsset,
   onUpload,
+  fetchPreviewUrl,
 }) => (
   <section className="ge-section" aria-labelledby="asset-browser-title">
     <h2 id="asset-browser-title">Asset browser</h2>
@@ -208,8 +211,9 @@ export const AssetBrowserPanelView: FC<AssetBrowserPanelViewProps> = ({
               onClick={() => onSelectAsset(asset)}
             >
               {asset.previewUrl ? (
-                <img
-                  src={asset.previewUrl}
+                <MediaLibraryPreviewImage
+                  asset={asset}
+                  fetchPreviewUrl={fetchPreviewUrl}
                   alt=""
                   loading="lazy"
                   style={{ width: 120, height: 90, objectFit: "contain" }}
@@ -368,6 +372,7 @@ export const AssetBrowserPanel: FC<AssetBrowserPanelProps> = ({
       onPage={setPage}
       onSelectAsset={asset => void selectAsset(asset)}
       onUpload={event => void performUpload(event)}
+      fetchPreviewUrl={mediaLibrary.fetchPreviewUrl}
     />
   );
 };
