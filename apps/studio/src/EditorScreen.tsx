@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   GraphicsEditor,
   createMediaLibraryClient,
+  deriveInitialWorkspaceMode,
   hasDocumentAnimations,
   listSissiScreens,
   requestVideoExport,
+  workspaceModeFlags,
+  workspaceModeFromFlags,
 } from "@jsilvanus/graphics-editor";
 import type {
   ActorVocabulary,
@@ -13,6 +16,7 @@ import type {
   MediaLibrary,
   MediaLibraryCollection,
   SissiScreen,
+  WorkspaceMode,
 } from "@jsilvanus/graphics-editor";
 import { ApiError, studioApi } from "./api";
 import { AiChatPanel } from "./AiChatPanel";
@@ -793,7 +797,8 @@ export function EditorScreen({
   const [editorSyncNonce, setEditorSyncNonce] = useState(0);
   const [modal, setModal] = useState<EditorModal | undefined>();
   const [drawer, setDrawer] = useState<EditorDrawer | undefined>();
-  const [motionMode, setMotionMode] = useState(false);
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("2d");
+  const { hasTimeline: motionMode } = workspaceModeFlags(workspaceMode);
   const [exportingVideo, setExportingVideo] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const [folders, setFolders] = useState<FolderRecord[]>([]);
@@ -960,9 +965,13 @@ export function EditorScreen({
         projectRef.current = result;
         setDocument(nextDocument);
         documentRef.current = nextDocument;
-        if (hasDocumentAnimations(nextDocument)) {
-          setMotionMode(true);
-        }
+        setWorkspaceMode(
+          deriveInitialWorkspaceMode(nextDocument, {
+            mode: "design",
+            enable3D: false,
+            detectDocumentContent: true,
+          }),
+        );
         setSaveState("saved");
       })
       .catch(cause => setError(message(cause, "Could not load project")));
@@ -1271,7 +1280,7 @@ export function EditorScreen({
           className={`tool ${!drawer && !motionMode ? "active" : ""}`}
           onClick={() => {
             setDrawer(undefined);
-            setMotionMode(false);
+            setWorkspaceMode(current => workspaceModeFromFlags(workspaceModeFlags(current).is3D, false));
           }}
         >
           Design
@@ -1282,7 +1291,10 @@ export function EditorScreen({
           aria-pressed={motionMode}
           onClick={() => {
             setDrawer(undefined);
-            setMotionMode(current => !current);
+            setWorkspaceMode(current => {
+              const flags = workspaceModeFlags(current);
+              return workspaceModeFromFlags(flags.is3D, !flags.hasTimeline);
+            });
           }}
         >
           Motion
@@ -1656,7 +1668,9 @@ export function EditorScreen({
               initialHistory={project.history ?? undefined}
               mediaLibrary={mediaLibrary}
               mode={motionMode ? "motion" : isDeck ? "slides" : "design"}
-              enable3D={canEdit}
+              workspaceMode={workspaceMode}
+              onWorkspaceModeChange={setWorkspaceMode}
+              allow3DModes={canEdit}
               onChange={updateDocument}
               onHistoryChange={(nextHistory, nextActors) => {
                 historyRef.current = nextHistory;

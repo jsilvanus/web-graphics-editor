@@ -70,6 +70,7 @@ import { viewportOverride } from "./presentation";
 import { DOCUMENT_PRESETS } from "./presets";
 import { canDeleteLayer, canStyleLayer, canTransformLayer, isLayerTemplateLocked } from "./template-lock";
 import { reflowDocumentViewports } from "./viewport-reflow";
+import { deriveInitialWorkspaceMode, workspaceModeFlags, workspaceModeFromFlags } from "./workspace-mode";
 import type {
   GraphicsAsset,
   GraphicsEditorProps,
@@ -81,6 +82,7 @@ import type {
   PhotoFramePreset,
   TextRun,
   Viewport,
+  WorkspaceMode,
 } from "./types";
 import type { WorldHistory } from "./history/worldOperations";
 
@@ -256,6 +258,9 @@ function applyServiceFieldsToLayers(layers: Layer[], fields: EventServiceFields)
 export function GraphicsEditor({
   document: initialDocument,
   mode = "motion",
+  workspaceMode: controlledWorkspaceMode,
+  onWorkspaceModeChange,
+  allow3DModes = true,
   assets = [],
   mediaLibrary,
   sieveClient,
@@ -273,8 +278,33 @@ export function GraphicsEditor({
   sieveClient?: EventsPanelSieveClient;
   annoClient?: EventsPanelAnnoClient;
 }) {
-  const showMotionControls = mode === "motion";
-  const show3DControls = showMotionControls || enable3D;
+  const [internalWorkspaceMode, setInternalWorkspaceMode] = useState<WorkspaceMode>(() =>
+    deriveInitialWorkspaceMode(initialDocument, { mode, enable3D }),
+  );
+  useEffect(() => {
+    if (controlledWorkspaceMode !== undefined) return;
+    setInternalWorkspaceMode(current => {
+      const flags = workspaceModeFlags(current);
+      const nextTimeline = mode === "motion";
+      const next3D = enable3D ? true : flags.is3D;
+      const next = workspaceModeFromFlags(allow3DModes ? next3D : false, nextTimeline);
+      return next === current ? current : next;
+    });
+  }, [controlledWorkspaceMode, mode, enable3D, allow3DModes]);
+
+  const resolvedWorkspaceMode = controlledWorkspaceMode ?? internalWorkspaceMode;
+  const { is3D: rawIs3D, hasTimeline: showMotionControls } = workspaceModeFlags(resolvedWorkspaceMode);
+  const show3DControls = allow3DModes && rawIs3D;
+  const handleWorkspaceModeChange = useCallback(
+    (nextMode: WorkspaceMode) => {
+      if (!allow3DModes && workspaceModeFlags(nextMode).is3D) return;
+      if (controlledWorkspaceMode === undefined) {
+        setInternalWorkspaceMode(nextMode);
+      }
+      onWorkspaceModeChange?.(nextMode);
+    },
+    [allow3DModes, controlledWorkspaceMode, onWorkspaceModeChange],
+  );
   const [editingWorldId, setEditingWorldId] = useState<string | null>(null);
   const worldIdAliasRef = useRef(new Map<string, string>());
   const resolvedActor = useMemo(
@@ -443,6 +473,18 @@ export function GraphicsEditor({
   } = useGraphicsEditorTimeline(document, executeCommand, transientDocumentChange);
   const [playing, setPlaying] = useState(false);
   const [compositionPlaying, setCompositionPlaying] = useState(false);
+  useEffect(() => {
+    if (!showMotionControls) {
+      setPlaying(false);
+      setCompositionPlaying(false);
+    }
+  }, [showMotionControls]);
+  useEffect(() => {
+    if (!show3DControls) {
+      setEditingWorldId(null);
+      if (context.kind === "world") exitWorld();
+    }
+  }, [show3DControls, context.kind, exitWorld]);
   const [mediaAssets, setMediaAssets] = useState<GraphicsAsset[]>([]);
   const [mediaLibraryStatus, setMediaLibraryStatus] = useState<MediaLibraryStatus>(
     mediaLibrary ? "loading" : "available",
@@ -1412,6 +1454,14 @@ export function GraphicsEditor({
         onAddTextPairing={addTextPairing}
         onAdd3DView={add3DView}
         show3DControls={show3DControls}
+        workspaceMode={resolvedWorkspaceMode}
+        onWorkspaceModeChange={handleWorkspaceModeChange}
+        allow3DModes={allow3DModes}
+        selectionCount={selectedIds.size}
+        selectedLayerType={selectedLayer?.type}
+        onEditSelected3DWorld={
+          show3DControls && selected3DWorld ? () => setEditingWorldId(selected3DWorld.id) : undefined
+        }
         onDuplicate={() => {
           const copies = duplicateLayers(selectedIds);
           if (copies[0]) select(copies[0]);
@@ -2128,9 +2178,9 @@ export function GraphicsEditor({
           )}
         </aside>
       </div>
-      {show3DControls ? (
+      {showMotionControls ? (
         <>
-          {context.kind === "world" && world ? (
+          {show3DControls && context.kind === "world" && world ? (
             <WorldTimelinePanel
               world={world}
               timeline={worldTimeline}
@@ -2171,13 +2221,13 @@ export function GraphicsEditor({
             <SceneTimelinePanel
               timeline={timeline}
               layers={document.layers}
-              worlds3d={document.worlds3d ?? []}
-              views3d={document.views3d ?? []}
+              worlds3d={show3DControls ? (document.worlds3d ?? []) : []}
+              views3d={show3DControls ? (document.views3d ?? []) : []}
               playing={playing}
               onTogglePlay={() => setPlaying(v => !v)}
               onChange={changeTimeline}
               onSeek={seek}
-              onEditWorldAnimation={enterWorld}
+              onEditWorldAnimation={show3DControls ? enterWorld : undefined}
             />
           )}
           <div className="ge-playback">
