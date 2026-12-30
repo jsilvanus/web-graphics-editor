@@ -198,7 +198,13 @@ export function buildApp({
         },
       });
       reply.header("set-cookie", sessionCookie(sessionId, config.secureCookies, config.basePath || "/"));
-      return reply.redirect(`${config.publicUrl}${pending.returnTo}`);
+      const basePath = config.basePath || "";
+      const relativeReturnTo =
+        basePath && (pending.returnTo === basePath || pending.returnTo.startsWith(`${basePath}/`))
+          ? pending.returnTo.slice(basePath.length) || "/"
+          : pending.returnTo;
+      const normalizedReturnTo = relativeReturnTo.startsWith("/") ? relativeReturnTo : `/${relativeReturnTo}`;
+      return reply.redirect(`${config.publicUrl.replace(/\/$/, "")}${normalizedReturnTo}`);
     } catch (error) {
       request.log.error({ err: error }, "OIDC callback failed");
       return reply.code(502).send({ error: "OIDC sign-in failed" });

@@ -30,7 +30,7 @@ const dist = fileURLToPath(new URL("../dist", import.meta.url));
 if (existsSync(dist)) {
   await app.register(fastifyStatic, { root: dist });
   app.setNotFoundHandler((request, reply) => {
-    if (request.method === "GET" && !request.url.startsWith("/api")) {
+    if (request.method === "GET" && !request.url.startsWith("/api") && !request.url.startsWith("/assets/")) {
       return reply.sendFile("index.html");
     }
     return reply.code(404).send({ error: "Not found" });
