@@ -180,7 +180,7 @@ test("gallery covers all six categories and templates open as projects", async t
   const gallery = (await app.inject({ url: "/api/templates", headers })).json().templates;
   assert.deepEqual(new Set(gallery.map(template => template.category)), new Set(CATEGORY_NAMES));
   assert.ok(gallery.every(template => template.isShared));
-  assert.equal(gallery.length, 8);
+  assert.equal(gallery.length, 9);
   assert.ok(gallery.some(template => template.name === "Infoscreen 16:9"));
   assert.ok(gallery.some(template => template.name === "Infoscreen 9:16"));
   assert.ok(gallery.some(template => template.name === "A4 Poster"));

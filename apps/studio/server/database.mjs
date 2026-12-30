@@ -11,6 +11,7 @@ import { STARTER_TEMPLATES } from "./starter-templates.mjs";
 
 export const CATEGORY_NAMES = [
   "Social Media",
+  "YouTube Thumbnail",
   "Church Projector Slides",
   "Internal Presentation",
   "Infoscreen",

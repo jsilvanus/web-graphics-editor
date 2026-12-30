@@ -25,15 +25,25 @@ import type {
   TemplateInput,
 } from "./types";
 
-const basePrefix = (() => {
+export function getBasePrefix(): string {
   const raw = import.meta.env?.BASE_URL ?? "/";
   const trimmed = raw.replace(/\/+$/, "");
-  return trimmed === "" || trimmed === "/" ? "" : trimmed;
-})();
+  if (trimmed && trimmed !== "/" && trimmed !== ".") {
+    return trimmed;
+  }
+  if (typeof window !== "undefined") {
+    const pathname = window.location.pathname.replace(/\/+$/, "");
+    const routeMatch = /^(.*?)(?:\/(?:editor\/[^/]+|share\/[^/]+))?$/.exec(pathname);
+    const prefix = routeMatch?.[1] ?? "";
+    if (prefix && prefix !== "/") return prefix;
+  }
+  return "";
+}
 
 export function withBasePath(path: string): string {
-  if (!basePrefix) return path;
-  return `${basePrefix}${path.startsWith("/") ? path : `/${path}`}`;
+  const prefix = getBasePrefix();
+  if (!prefix) return path;
+  return `${prefix}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
 export class ApiError extends Error {

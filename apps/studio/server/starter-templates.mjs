@@ -268,6 +268,13 @@ export const STARTER_TEMPLATES = [
     document: socialDocument,
   },
   {
+    id: "starter-youtube-thumbnail",
+    name: "YouTube Thumbnail 16:9",
+    category: "YouTube Thumbnail",
+    description: "1280 × 720 high-contrast video thumbnail for parish streams.",
+    document: infoscreenDocument(1280, 720, "YouTube Thumbnail 16:9"),
+  },
+  {
     id: "starter-church-deck",
     name: "Church Service / Hymn Deck",
     category: "Church Projector Slides",

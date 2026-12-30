@@ -134,8 +134,10 @@ a {
 
 .section-heading {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: end;
+  gap: 16px;
   margin: 38px 0 18px;
 }
 
@@ -149,7 +151,12 @@ a {
   color: #61736b;
 }
 
-.category-grid,
+.category-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
 .design-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(150px, 1fr));
@@ -176,24 +183,25 @@ a {
 
 .category-card {
   display: flex;
-  min-height: 184px;
+  min-height: 108px;
   flex-direction: column;
   align-items: start;
   justify-content: end;
-  padding: 18px;
+  padding: 12px 14px;
+  border-radius: 14px;
   text-align: left;
 }
 
 .category-icon {
   display: grid;
-  width: 54px;
-  height: 54px;
-  margin-bottom: 30px;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 12px;
   place-items: center;
-  border-radius: 16px;
+  border-radius: 10px;
   color: #145849;
   background: #e1f1ea;
-  font-size: 1.7rem;
+  font-size: 1.05rem;
 }
 
 .category-card strong,
@@ -634,7 +642,7 @@ a {
   }
 
   .category-card {
-    min-height: 160px;
+    min-height: 96px;
   }
 
   .profile-button span {
@@ -714,9 +722,14 @@ a {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .folder-create-form input {
+  min-width: 0;
+  width: min(220px, 100%);
+  flex: 1 1 140px;
   border: 1px solid #cbd9cf;
   border-radius: 9px;
   padding: 7px 11px;
@@ -726,6 +739,8 @@ a {
 }
 
 .folder-create-form button {
+  flex-shrink: 0;
+  white-space: nowrap;
   border: 1px solid #175b4c;
   border-radius: 9px;
   padding: 7px 12px;

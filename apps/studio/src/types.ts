@@ -9,6 +9,7 @@ import type {
 
 export const DESIGN_CATEGORIES = [
   "Social Media",
+  "YouTube Thumbnail",
   "Church Projector Slides",
   "Internal Presentation",
   "Infoscreen",

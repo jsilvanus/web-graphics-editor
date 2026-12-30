@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { EditorScreen } from "./EditorScreen";
-import { studioApi, withBasePath } from "./api";
+import { getBasePrefix, studioApi, withBasePath } from "./api";
 import {
   DESIGN_CATEGORIES,
   type DesignCategory,
@@ -12,6 +12,7 @@ import {
 
 const icons: Record<DesignCategory, string> = {
   "Social Media": "▦",
+  "YouTube Thumbnail": "▶",
   "Church Projector Slides": "▤",
   "Internal Presentation": "▥",
   Infoscreen: "▧",
@@ -21,16 +22,17 @@ const icons: Record<DesignCategory, string> = {
 
 const dimensions: Record<DesignCategory, [number, number]> = {
   "Social Media": [1080, 1080],
-  "Church Projector Slides": [1920, 1080],
+  "YouTube Thumbnail": [1280, 720],
+  "Church Projector Slides": [1200, 1920],
   "Internal Presentation": [1920, 1080],
-  Infoscreen: [1080, 1920],
+  Infoscreen: [2160, 3840],
   "Poster / Leaflet": [2480, 3508],
   "Monthly Newspaper": [3000, 4311],
 };
 
 function stripBasePath(pathname: string) {
-  const base = (import.meta.env?.BASE_URL ?? "/").replace(/\/+$/, "");
-  if (base && base !== "/" && pathname.startsWith(base)) {
+  const base = getBasePrefix();
+  if (base && pathname.startsWith(base)) {
     const rest = pathname.slice(base.length);
     return rest.startsWith("/") ? rest : `/${rest}`;
   }
@@ -451,9 +453,40 @@ export default function App() {
           Parish Studio
         </a>
         <nav aria-label="Main navigation">
-          <a href={withBasePath("/")}>Home</a>
-          <a href={withBasePath("/#recent-heading")}>Projects</a>
-          <a href={withBasePath("/#templates-heading")}>Templates</a>
+          <a
+            href={withBasePath("/")}
+            onClick={event => {
+              event.preventDefault();
+              navigate("/");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          >
+            Home
+          </a>
+          <a
+            href={withBasePath("/#recent-heading")}
+            onClick={event => {
+              event.preventDefault();
+              if (path !== "/") navigate("/");
+              requestAnimationFrame(() =>
+                document.getElementById("recent-heading")?.scrollIntoView({ behavior: "smooth" }),
+              );
+            }}
+          >
+            Projects
+          </a>
+          <a
+            href={withBasePath("/#templates-heading")}
+            onClick={event => {
+              event.preventDefault();
+              if (path !== "/") navigate("/");
+              requestAnimationFrame(() =>
+                document.getElementById("templates-heading")?.scrollIntoView({ behavior: "smooth" }),
+              );
+            }}
+          >
+            Templates
+          </a>
         </nav>
         {me ? (
           <button className="profile-button" type="button" onClick={logout}>
