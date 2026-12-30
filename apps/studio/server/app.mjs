@@ -183,7 +183,7 @@ export function buildApp({
     }
     try {
       const tokens = await oidcClient.exchange(request.query.code, pending.verifier);
-      const profile = await oidcClient.profile(tokens.access_token);
+      const profile = await oidcClient.profile(tokens.access_token, tokens.id_token);
       const sessionId = await sessionStore.createSession({
         user: {
           id: profile.sub,

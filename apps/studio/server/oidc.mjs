@@ -3,6 +3,17 @@ import { requireOidcConfiguration } from "./config.mjs";
 
 const base64url = buffer => buffer.toString("base64url");
 
+function decodeJwtPayload(token) {
+  if (typeof token !== "string") return undefined;
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1]) return undefined;
+  try {
+    return JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
 export class OidcClient {
   constructor(config, fetchImpl = globalThis.fetch) {
     requireOidcConfiguration(config);
@@ -75,16 +86,27 @@ export class OidcClient {
     return response.json();
   }
 
-  async profile(accessToken) {
+  async profile(accessToken, idToken) {
     const metadata = await this.metadata();
-    const response = await this.fetchImpl(metadata.userinfo_endpoint, {
-      headers: { authorization: `Bearer ${accessToken}` },
-    });
-    if (!response.ok) {
+    if (metadata.userinfo_endpoint && accessToken) {
+      const response = await this.fetchImpl(metadata.userinfo_endpoint, {
+        headers: { authorization: `Bearer ${accessToken}` },
+      });
+      if (response.ok) {
+        return response.json();
+      }
+      const idClaims = decodeJwtPayload(idToken);
+      if (idClaims?.sub) {
+        return idClaims;
+      }
       const detail = await response.text().catch(() => "");
       throw new Error(`OIDC user profile failed (${response.status})${detail ? `: ${detail.slice(0, 300)}` : ""}`);
     }
-    return response.json();
+    const idClaims = decodeJwtPayload(idToken);
+    if (idClaims?.sub) {
+      return idClaims;
+    }
+    throw new Error("OIDC user profile unavailable");
   }
 
   async endSessionUrl(idToken, postLogoutRedirectUri) {
