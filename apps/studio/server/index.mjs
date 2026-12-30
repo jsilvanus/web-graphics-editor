@@ -23,6 +23,7 @@ const app = buildApp({
   thumbnailStore: createThumbnailStore(config),
   sessionStore,
   oidcClient,
+  logger: { level: process.env.LOG_LEVEL || "info" },
 });
 
 const dist = fileURLToPath(new URL("../dist", import.meta.url));

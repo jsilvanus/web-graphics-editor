@@ -69,7 +69,8 @@ export class OidcClient {
       body: parameters.toString(),
     });
     if (!response.ok) {
-      throw new Error(`OIDC token exchange failed (${response.status})`);
+      const detail = await response.text().catch(() => "");
+      throw new Error(`OIDC token exchange failed (${response.status})${detail ? `: ${detail.slice(0, 300)}` : ""}`);
     }
     return response.json();
   }
@@ -80,7 +81,8 @@ export class OidcClient {
       headers: { authorization: `Bearer ${accessToken}` },
     });
     if (!response.ok) {
-      throw new Error(`OIDC user profile failed (${response.status})`);
+      const detail = await response.text().catch(() => "");
+      throw new Error(`OIDC user profile failed (${response.status})${detail ? `: ${detail.slice(0, 300)}` : ""}`);
     }
     return response.json();
   }
