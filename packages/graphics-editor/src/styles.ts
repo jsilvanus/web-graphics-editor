@@ -226,7 +226,44 @@ export const EDITOR_STYLES = `
 
 .ge-canvas-wrap { background: var(--ge-bg-canvas); min-width: 0; }
 .ge-viewport { height: clamp(420px, 62vh, 900px); background: var(--ge-bg-canvas); isolation: isolate; }
-.ge-viewport-controls button { padding: 3px 8px; }
+.ge-viewport-controls {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid var(--ge-border);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(6px);
+}
+.ge-viewport-controls button {
+  padding: 3px 8px;
+  min-block-size: 24px;
+  font-size: 12px;
+  background: transparent;
+  border-color: transparent;
+}
+.ge-viewport-controls button:hover:not(:disabled) {
+  background: var(--ge-control);
+  border-color: var(--ge-accent);
+}
+.ge-zoom-readout {
+  min-width: 48px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.ge-context-hint {
+  font-size: 11px;
+  color: var(--ge-muted);
+  white-space: nowrap;
+  user-select: none;
+}
 .ge-workspace-grid { display: grid; grid-template-columns: 48px minmax(0, 1fr); min-width: 0; }
 .ge-left-rail { position: relative; border-right: 1px solid var(--ge-border); min-width: 0; background: var(--ge-bg); }
 .ge-left-nav { display: grid; grid-template-columns: 1fr; }
@@ -615,6 +652,40 @@ export const EDITOR_STYLES = `
   background: #263244;
   margin: 3px 4px;
 }
+.ge-context-heading {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ge-muted, #94a3b8);
+  padding: 4px 8px 2px;
+}
+.ge-context-submenu-wrap {
+  position: relative;
+}
+.ge-context-submenu-wrap > button[role="menuitem"].ge-context-subtrigger-open {
+  background: #1e293b;
+  border-color: var(--ge-accent, #38bdf8);
+}
+.ge-context-chevron {
+  font-size: 10px;
+  opacity: 0.75;
+}
+.ge-context-submenu {
+  position: absolute;
+  top: -5px;
+  left: calc(100% + 4px);
+  min-width: 215px;
+  max-height: 75vh;
+  overflow-y: auto;
+  z-index: 2010;
+}
+.ge-context-submenu.ge-context-submenu-left {
+  left: auto;
+  right: calc(100% + 4px);
+}
+.ge-context-submenu .ge-tb-menu-grid {
+  padding: 2px 4px 4px;
+}
 
 .ge-frame-grid {
   display: grid;
@@ -710,6 +781,7 @@ export const EDITOR_STYLES = `
     padding: 6px;
   }
   .ge-toolbar > *, .ge-context-bar > * { flex-shrink: 0; }
+  .ge-context-hint { display: none; }
   .ge-properties {
     display: none;
     position: fixed;

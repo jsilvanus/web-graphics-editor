@@ -50,6 +50,7 @@ export const CanvasLayer: FC<{
   onImageCropChange?: (id: string, crop: ImageCrop) => void;
   onImageCropCommit?: (id: string, crop: ImageCrop) => void;
   onLayerContextMenu?: (event: ReactMouseEvent, id: string) => void;
+  onResetRotation?: (id: string) => void;
 }> = ({
   layer,
   layers = [],
@@ -75,6 +76,7 @@ export const CanvasLayer: FC<{
   onImageCropChange,
   onImageCropCommit,
   onLayerContextMenu,
+  onResetRotation,
 }) => {
   // Incremented on double-click; text layers enter edit mode when it changes.
   const [editRequest, setEditRequest] = useState(0);
@@ -108,6 +110,7 @@ export const CanvasLayer: FC<{
       onImageCropChange={onImageCropChange}
       onImageCropCommit={onImageCropCommit}
       onLayerContextMenu={onLayerContextMenu}
+      onResetRotation={onResetRotation}
     />
   );
 
@@ -139,6 +142,7 @@ export const CanvasLayer: FC<{
           : undefined
       }
       onContextMenu={onLayerContextMenu ? event => onLayerContextMenu(event, layer.id) : undefined}
+      onResetRotation={onResetRotation ? () => onResetRotation(layer.id) : undefined}
     >
       {content}
       {isCropping ? (

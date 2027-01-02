@@ -1,5 +1,6 @@
 import type { FC, PointerEvent as ReactPointerEvent } from "react";
 import type { Layer } from "../../types";
+
 const handles = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 const cursor: Record<string, string> = {
   nw: "nwse-resize",
@@ -11,6 +12,7 @@ const cursor: Record<string, string> = {
   e: "ew-resize",
   w: "ew-resize",
 };
+
 export const SelectionOverlay: FC<{
   layers: Layer[];
   selectedIds: Set<string>;
@@ -35,7 +37,7 @@ export const SelectionOverlay: FC<{
           top: y,
           width: w,
           height: h,
-          border: "1px dashed rgba(56,189,248,.45)",
+          border: "calc(1px / var(--ge-zoom, 1)) dashed rgba(56,189,248,.45)",
           pointerEvents: "none",
           boxSizing: "border-box",
         }}
@@ -54,7 +56,7 @@ export const SelectionOverlay: FC<{
         top: y,
         width: w,
         height: h,
-        border: "2px solid #38bdf8",
+        border: "calc(1.5px / var(--ge-zoom, 1)) solid #38bdf8",
         boxSizing: "border-box",
         pointerEvents: "none",
         zIndex: 300,
@@ -65,16 +67,10 @@ export const SelectionOverlay: FC<{
         return (
           <span
             key={handle}
+            className="ge-handle"
             style={{
-              position: "absolute",
               left: p.left,
               top: p.top,
-              width: 10,
-              height: 10,
-              transform: "translate(-50%,-50%)",
-              border: "2px solid #38bdf8",
-              background: "#fff",
-              boxSizing: "border-box",
               cursor: cursor[handle],
               pointerEvents: "auto",
             }}
@@ -83,17 +79,11 @@ export const SelectionOverlay: FC<{
         );
       })}
       <span
+        className="ge-rotate"
+        title="Drag to rotate selection (Shift snaps 15°)"
         style={{
-          position: "absolute",
           left: w / 2,
-          top: -32,
-          width: 12,
-          height: 12,
-          transform: "translateX(-50%)",
-          border: "2px solid #38bdf8",
-          borderRadius: "50%",
-          background: "#fff",
-          cursor: "grab",
+          top: "calc(-28px / var(--ge-zoom, 1))",
           pointerEvents: "auto",
         }}
         onPointerDown={e => onPointerDown?.(e, "rotate")}

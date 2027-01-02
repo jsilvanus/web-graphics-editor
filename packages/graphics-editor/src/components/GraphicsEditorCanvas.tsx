@@ -47,10 +47,12 @@ export const GraphicsEditorCanvas: FC<{
   zoom?: number;
   panX?: number;
   panY?: number;
+  spacePressed?: boolean;
+  isPanning?: boolean;
   viewportRef?: RefObject<HTMLDivElement | null>;
   onViewportPointerDown?: (event: ReactPointerEvent) => void;
   onViewportPointerMove?: (event: ReactPointerEvent) => void;
-  onViewportPointerUp?: () => void;
+  onViewportPointerUp?: (event?: ReactPointerEvent) => void;
   onFit?: () => void;
   onZoomIn?: () => void;
   onZoomOut?: () => void;
@@ -58,6 +60,7 @@ export const GraphicsEditorCanvas: FC<{
   onPointerMove: (event: ReactPointerEvent) => void;
   onPointerUp: () => void;
   onCanvasPointerDown: (event: ReactPointerEvent) => void;
+  onCanvasContextMenu?: (event: ReactMouseEvent) => void;
   onLayerPointerDown: (
     event: ReactPointerEvent,
     id: string,
@@ -74,6 +77,7 @@ export const GraphicsEditorCanvas: FC<{
   onImageCropChange?: (id: string, crop: ImageCrop) => void;
   onImageCropCommit?: (id: string, crop: ImageCrop) => void;
   onLayerContextMenu?: (event: ReactMouseEvent, id: string) => void;
+  onResetRotation?: (id: string) => void;
   drawing?: DrawingPreview | null;
   onDrawingDoubleClick?: () => void;
   worlds3d?: Graphics3DWorld[];
@@ -97,6 +101,8 @@ export const GraphicsEditorCanvas: FC<{
   zoom = 1,
   panX = 0,
   panY = 0,
+  spacePressed = false,
+  isPanning = false,
   viewportRef,
   onViewportPointerDown,
   onViewportPointerMove,
@@ -108,6 +114,7 @@ export const GraphicsEditorCanvas: FC<{
   onPointerMove,
   onPointerUp,
   onCanvasPointerDown,
+  onCanvasContextMenu,
   onLayerPointerDown,
   onSelectLayer,
   onPathNodes,
@@ -119,6 +126,7 @@ export const GraphicsEditorCanvas: FC<{
   onImageCropChange,
   onImageCropCommit,
   onLayerContextMenu,
+  onResetRotation,
   drawing,
   onDrawingDoubleClick,
   worlds3d = [],
@@ -138,6 +146,8 @@ export const GraphicsEditorCanvas: FC<{
     if (rect) setCursor({ x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom });
     onPointerMove(event);
   };
+  const viewportCursor = isPanning ? "grabbing" : spacePressed ? "grab" : undefined;
+
   return (
     <div className="ge-canvas-wrap">
       <div
@@ -146,7 +156,8 @@ export const GraphicsEditorCanvas: FC<{
         onPointerDownCapture={onViewportPointerDown}
         onPointerMove={onViewportPointerMove}
         onPointerUp={onViewportPointerUp}
-        style={{ position: "relative", overflow: "hidden", touchAction: "none" }}
+        onPointerCancel={onViewportPointerUp}
+        style={{ position: "relative", overflow: "hidden", touchAction: "none", cursor: viewportCursor }}
       >
         <div
           aria-hidden="true"
@@ -154,8 +165,8 @@ export const GraphicsEditorCanvas: FC<{
             position: "absolute",
             left: 0,
             top: 0,
-            width: 28,
-            height: 22,
+            width: 20,
+            height: 16,
             zIndex: 900,
             background: "#171717",
             borderRight: "1px solid #444",
@@ -184,7 +195,7 @@ export const GraphicsEditorCanvas: FC<{
               key={x}
               style={{
                 position: "absolute",
-                left: 20 + panX + x * zoom,
+                left: panX + x * zoom,
                 top: 2,
                 transform: "translateX(-50%)",
                 whiteSpace: "nowrap",
@@ -217,7 +228,7 @@ export const GraphicsEditorCanvas: FC<{
               style={{
                 position: "absolute",
                 left: 2,
-                top: 16 + panY + y * zoom,
+                top: panY + y * zoom,
                 transform: "translateY(-50%)",
                 whiteSpace: "nowrap",
               }}
@@ -226,33 +237,41 @@ export const GraphicsEditorCanvas: FC<{
             </span>
           ))}
         </div>
-        <div
-          className="ge-viewport-controls"
-          style={{ position: "absolute", right: 6, top: 20, zIndex: 25, display: "flex", gap: 4 }}
-        >
-          <button onClick={onZoomOut} type="button" title="Zoom out">
+        <div className="ge-viewport-controls" role="group" aria-label="Zoom controls">
+          <button onClick={onZoomOut} type="button" aria-label="Zoom out" title="Zoom out (Ctrl+-)">
             −
           </button>
-          <button onClick={onZoomReset} type="button" title="100%">
-            100%
-          </button>
-          <span style={{ padding: "4px 7px", background: "#222", color: "#fff", fontSize: 12 }}>
+          <button
+            onClick={onZoomReset}
+            type="button"
+            className="ge-zoom-readout"
+            aria-label={`Zoom ${Math.round(zoom * 100)}%, reset to 100%`}
+            title="Reset zoom to 100% (Ctrl+1)"
+          >
             {Math.round(zoom * 100)}%
-          </span>
-          <button onClick={onZoomIn} type="button" title="Zoom in">
+          </button>
+          <button onClick={onZoomIn} type="button" aria-label="Zoom in" title="Zoom in (Ctrl++)">
             +
           </button>
-          <button onClick={onFit} type="button" title="Fit canvas">
+          <button onClick={onFit} type="button" title="Fit canvas to view (Ctrl+0)">
             Fit
           </button>
         </div>
         <div
           className="ge-canvas"
           style={{ position: "absolute", inset: "16px 0 0 20px" }}
+          onPointerDown={onCanvasPointerDown}
           onPointerMove={handleMove}
           onPointerUp={onPointerUp}
-          onDoubleClick={() => {
-            if (drawing) onDrawingDoubleClick?.();
+          onContextMenu={onCanvasContextMenu}
+          onDoubleClick={event => {
+            if (drawing) {
+              onDrawingDoubleClick?.();
+              return;
+            }
+            if (event.target === event.currentTarget) {
+              onFit?.();
+            }
           }}
           onPointerLeave={() => {
             setCursor(null);
@@ -262,7 +281,6 @@ export const GraphicsEditorCanvas: FC<{
           <div
             ref={artboardRef}
             className="ge-artboard"
-            onPointerDown={onCanvasPointerDown}
             style={
               {
                 background,
@@ -293,6 +311,7 @@ export const GraphicsEditorCanvas: FC<{
               onImageCropCommit={onImageCropCommit}
               onLayerContextMenu={onLayerContextMenu}
               onLayerPointerDown={onLayerPointerDown}
+              onResetRotation={onResetRotation}
               onSelectLayer={onSelectLayer}
               onPathNodes={onPathNodes}
               onTextCommit={onTextCommit}
@@ -345,7 +364,7 @@ export const GraphicsEditorCanvas: FC<{
                   top: marquee.y,
                   width: marquee.width,
                   height: marquee.height,
-                  border: "1px dashed #38bdf8",
+                  border: "calc(1px / var(--ge-zoom, 1)) dashed #38bdf8",
                   background: "rgba(56,189,248,.12)",
                   pointerEvents: "none",
                   zIndex: 400,

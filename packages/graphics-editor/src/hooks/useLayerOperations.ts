@@ -106,8 +106,15 @@ export function useLayerOperations(
   );
 
   const add = useCallback(
-    (type: LayerType) => {
-      const layer = createLayer(type);
+    (type: LayerType, position?: { x: number; y: number }) => {
+      const base = createLayer(type);
+      const layer = position
+        ? {
+            ...base,
+            x: Math.round(position.x - base.width / 2),
+            y: Math.round(position.y - base.height / 2),
+          }
+        : base;
       execute(addLayerCommand(current(), layer), `Add ${type}`);
       return layer.id;
     },
@@ -141,13 +148,13 @@ export function useLayerOperations(
   );
 
   const duplicate = useCallback(
-    (ids: Set<string>) => {
+    (ids: Set<string>, offset: { x: number; y: number } = { x: 30, y: 30 }) => {
       const selected = current().layers.filter(layer => ids.has(layer.id));
       const copies = selected.map(layer => ({
         ...layer,
         id: `${layer.type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        x: layer.x + 30,
-        y: layer.y + 30,
+        x: layer.x + offset.x,
+        y: layer.y + offset.y,
         style: layer.style ? { ...layer.style } : undefined,
         pathCommands: layer.pathCommands?.map(command => ({ ...command })),
         nodes: layer.nodes?.map(node => ({

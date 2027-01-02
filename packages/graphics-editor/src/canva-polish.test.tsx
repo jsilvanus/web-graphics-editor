@@ -113,6 +113,50 @@ describe("Canva-like UX polish & PII UI", () => {
     expect(html).toContain("Group");
     expect(html).toContain("Ungroup");
     expect(html).toContain("Delete");
+
+    const canvasMenuHtml = renderToStaticMarkup(
+      <CanvasContextMenu
+        menu={{ kind: "canvas", layerId: null, x: 240, y: 200, canvasX: 500, canvasY: 400 }}
+        locked={false}
+        canToggleLock={true}
+        personalInfoMarked={false}
+        canPasteStyle={false}
+        canGroup={false}
+        canUngroup={false}
+        canDelete={false}
+        onClose={vi.fn()}
+        onDuplicate={vi.fn()}
+        onCopyStyle={vi.fn()}
+        onPasteStyle={vi.fn()}
+        onToggleLock={vi.fn()}
+        onTogglePersonalInfo={vi.fn()}
+        onBringForward={vi.fn()}
+        onSendBackward={vi.fn()}
+        onBringToFront={vi.fn()}
+        onSendToBack={vi.fn()}
+        onGroup={vi.fn()}
+        onUngroup={vi.fn()}
+        onDelete={vi.fn()}
+        onAddLayer={vi.fn()}
+        onTool={vi.fn()}
+        onUndo={vi.fn()}
+        onRedo={vi.fn()}
+        onSelectAll={vi.fn()}
+        zoom={1.5}
+        onZoomIn={vi.fn()}
+        onZoomOut={vi.fn()}
+        onZoomReset={vi.fn()}
+        onFit={vi.fn()}
+        onToggleGrid={vi.fn()}
+        onToggleSafe={vi.fn()}
+      />,
+    );
+    expect(canvasMenuHtml).toContain('aria-label="Canvas actions"');
+    expect(canvasMenuHtml).toContain("Insert");
+    expect(canvasMenuHtml).toContain("Draw Tools");
+    expect(canvasMenuHtml).toContain("Undo");
+    expect(canvasMenuHtml).toContain("Select All");
+    expect(canvasMenuHtml).toContain("View &amp; Zoom (150%)");
   });
 
   it("supports drop-in Photo Frames and on-canvas Image Crop styles & overlay", () => {

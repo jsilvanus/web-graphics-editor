@@ -13,7 +13,8 @@ export const VectorLayer: FC<{
   onPointerDown: (event: ReactPointerEvent, kind: "move" | "resize" | "rotate", handle?: string) => void;
   onNodes?: (nodes: PathNode[]) => void;
   onContextMenu?: (event: ReactMouseEvent) => void;
-}> = ({ layer, selected, multiSelected, onPointerDown, onNodes, onContextMenu }) => {
+  onResetRotation?: () => void;
+}> = ({ layer, selected, multiSelected, onPointerDown, onNodes, onContextMenu, onResetRotation }) => {
   const stroke = String(layer.style?.stroke ?? "none"),
     fill = String(layer.style?.fill ?? "none"),
     strokeWidth = Number(layer.style?.["stroke-width"] ?? 1),
@@ -111,7 +112,11 @@ export const VectorLayer: FC<{
             layer={layer}
             onPointerDown={(event, handle) => onPointerDown(event, "resize", handle)}
           />
-          <RotateHandle layer={layer} onPointerDown={event => onPointerDown(event, "rotate")} />
+          <RotateHandle
+            layer={layer}
+            onPointerDown={event => onPointerDown(event, "rotate")}
+            onDoubleClick={onResetRotation}
+          />
         </>
       )}
       {selected && layer.type === "path" && layer.nodes?.length && onNodes && !multiSelected && (

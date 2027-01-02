@@ -41,8 +41,8 @@ export function useLayerCommands(
   } = useLayerOperations(executeCommand, getDocument ?? document);
 
   const addLayer = useCallback(
-    (type: Parameters<typeof add>[0]) => {
-      const id = add(type);
+    (type: Parameters<typeof add>[0], position?: { x: number; y: number }) => {
+      const id = add(type, position);
       if (id) select(id);
     },
     [add, select],

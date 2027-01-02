@@ -16,12 +16,7 @@ const DRAWING_TOOLS: ReadonlyArray<{ id: Exclude<DrawingTool, "select">; icon: s
   { id: "freehand", icon: "✎", label: "Freehand" },
 ];
 
-const VECTOR_CONTEXT_LAYER_TYPES: ReadonlySet<LayerType> = new Set([
-  "path",
-  "line",
-  "rectangle",
-  "ellipse",
-]);
+const VECTOR_CONTEXT_LAYER_TYPES: ReadonlySet<LayerType> = new Set(["path", "line", "rectangle", "ellipse"]);
 
 /**
  * Roving-tabindex keyboard navigation fallback for `focusgroup="toolbar wrap"`.
@@ -40,7 +35,8 @@ function useToolbarRovingFocus(toolbarRef: React.RefObject<HTMLDivElement | null
     const syncTabStops = (active?: HTMLElement) => {
       const items = getItems();
       if (!items.length) return;
-      const target = active && items.includes(active) ? active : items.find(el => el.tabIndex === 0) ?? items[0];
+      const target =
+        active && items.includes(active) ? active : (items.find(el => el.tabIndex === 0) ?? items[0]);
       items.forEach(item => {
         item.tabIndex = item === target ? 0 : -1;
       });
@@ -226,12 +222,10 @@ export interface GraphicsEditorToolbarProps {
 export const GraphicsEditorToolbar: FC<GraphicsEditorToolbarProps> = p => {
   const uid = useId();
   const primaryBarRef = useRef<HTMLDivElement>(null);
-  const contextBarRef = useRef<HTMLDivElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const wegraInputRef = useRef<HTMLInputElement>(null);
 
   useToolbarRovingFocus(primaryBarRef);
-  useToolbarRovingFocus(contextBarRef);
 
   const resolvedMode: WorkspaceMode = p.workspaceMode ?? (p.show3DControls !== false ? "3d-timeline" : "2d");
   const { is3D } = workspaceModeFlags(resolvedMode);
@@ -246,16 +240,8 @@ export const GraphicsEditorToolbar: FC<GraphicsEditorToolbarProps> = p => {
     p.canJoinPaths ||
     p.canFlatten ||
     Boolean(p.selectedLayerType && VECTOR_CONTEXT_LAYER_TYPES.has(p.selectedLayerType));
-  const show3DSelectionAction = show3DTools && p.selectedLayerType === "3d-view" && Boolean(p.onEditSelected3DWorld);
-
-  const selectionSummary =
-    selectionCount > 1
-      ? `${selectionCount} selected`
-      : p.selectedLayerType === "3d-view"
-        ? "3D View"
-        : p.selectedLayerType
-          ? p.selectedLayerType.charAt(0).toUpperCase() + p.selectedLayerType.slice(1)
-          : "Selected";
+  const show3DSelectionAction =
+    show3DTools && p.selectedLayerType === "3d-view" && Boolean(p.onEditSelected3DWorld);
 
   return (
     <div className="ge-toolbar-shell" data-workspace-mode={resolvedMode}>
@@ -387,361 +373,464 @@ export const GraphicsEditorToolbar: FC<GraphicsEditorToolbarProps> = p => {
 
         <span role="separator" aria-orientation="vertical" className="ge-toolbar-sep" />
 
-        <div role="group" aria-label="Drawing tools" className="ge-tb-group">
-          <button
-            type="button"
-            className={p.activeTool === "select" ? "ge-active" : ""}
-            aria-pressed={p.activeTool === "select"}
-            title="Select tool"
-            onClick={() => p.onTool("select")}
-          >
-            ↖ Select
-          </button>
+        <div role="group" aria-label="Tools menu" className="ge-tb-group">
           <ToolbarPopover
-            id={`${uid}-draw`}
-            label={activeDrawTool ? `${activeDrawTool.icon} ${activeDrawTool.label}` : "✎ Draw"}
-            ariaLabel="Drawing tools"
-            active={Boolean(activeDrawTool)}
-            title="Vector drawing tools"
+            id={`${uid}-tools`}
+            label="Tools"
+            ariaLabel="Tools menu"
+            title="Insert, drawing, view, and selection tools (also available via right-click)"
+            className="ge-tb-popover-wide"
           >
             {close => (
-              <div className="ge-tb-menu-list">
-                {DRAWING_TOOLS.map(tool => (
+              <div className="ge-tb-menu-sections">
+                <div className="ge-tb-menu-heading">Insert</div>
+                <div className="ge-tb-menu-grid ge-tb-menu-grid-2">
                   <button
-                    key={tool.id}
                     type="button"
-                    className={p.activeTool === tool.id ? "ge-active" : ""}
-                    aria-pressed={p.activeTool === tool.id}
                     onClick={() => {
-                      p.onTool(tool.id);
+                      p.onAdd("text");
                       close();
                     }}
                   >
-                    {tool.icon} {tool.label}
+                    ＋ Text
                   </button>
-                ))}
-              </div>
-            )}
-          </ToolbarPopover>
-        </div>
-
-        <span role="separator" aria-orientation="vertical" className="ge-toolbar-sep" />
-
-        <div role="group" aria-label="Insert layers" className="ge-tb-group">
-          <button type="button" onClick={() => p.onAdd("text")} title="Add text layer">
-            ＋ Text
-          </button>
-          <ToolbarPopover id={`${uid}-insert`} label="＋ Insert" ariaLabel="Insert shape or element" title="Insert shapes, images, and text pairings">
-            {close => (
-              <div className="ge-tb-menu-list">
-                <button
-                  type="button"
-                  onClick={() => {
-                    p.onAdd("rectangle");
-                    close();
-                  }}
-                >
-                  ＋ Rectangle
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    p.onAdd("ellipse");
-                    close();
-                  }}
-                >
-                  ＋ Ellipse
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    p.onAdd("image");
-                    close();
-                  }}
-                >
-                  ＋ Image
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      p.onAdd("rectangle");
+                      close();
+                    }}
+                  >
+                    ＋ Rectangle
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      p.onAdd("ellipse");
+                      close();
+                    }}
+                  >
+                    ＋ Ellipse
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      p.onAdd("image");
+                      close();
+                    }}
+                  >
+                    ＋ Image
+                  </button>
+                  {show3DTools ? (
+                    <button
+                      type="button"
+                      className="ge-tb-3d-btn"
+                      onClick={() => {
+                        p.onAdd3DView();
+                        close();
+                      }}
+                    >
+                      ＋ 3D View
+                    </button>
+                  ) : null}
+                </div>
                 {p.onAddTextPairing ? (
+                  <label className="ge-tb-menu-field">
+                    <span>Text pairing</span>
+                    <select
+                      aria-label="Add text pairing"
+                      value=""
+                      onChange={event => {
+                        const val = event.currentTarget.value as TextPairingId | "";
+                        if (val) {
+                          p.onAddTextPairing?.(val);
+                          close();
+                        }
+                      }}
+                    >
+                      <option value="">＋ Text pairing…</option>
+                      {TEXT_PAIRINGS.map(pairing => (
+                        <option key={pairing.id} value={pairing.id}>
+                          {pairing.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+
+                <div className="ge-tb-menu-divider" />
+                <div className="ge-tb-menu-heading">Draw Tools</div>
+                <div className="ge-tb-menu-grid ge-tb-menu-grid-2">
+                  <button
+                    type="button"
+                    className={p.activeTool === "select" ? "ge-active" : ""}
+                    aria-pressed={p.activeTool === "select"}
+                    onClick={() => {
+                      p.onTool("select");
+                      close();
+                    }}
+                  >
+                    ↖ Select
+                  </button>
+                  {DRAWING_TOOLS.map(tool => (
+                    <button
+                      key={tool.id}
+                      type="button"
+                      className={p.activeTool === tool.id ? "ge-active" : ""}
+                      aria-pressed={p.activeTool === tool.id}
+                      onClick={() => {
+                        p.onTool(tool.id);
+                        close();
+                      }}
+                    >
+                      {tool.icon} {tool.label}
+                    </button>
+                  ))}
+                </div>
+
+                {hasSelection ? (
                   <>
                     <div className="ge-tb-menu-divider" />
-                    <label className="ge-tb-menu-field">
-                      <span>Text pairing</span>
-                      <select
-                        aria-label="Add text pairing"
-                        value=""
-                        onChange={event => {
-                          const val = event.currentTarget.value as TextPairingId | "";
-                          if (val) {
-                            p.onAddTextPairing?.(val);
+                    <div className="ge-tb-menu-heading">Selection</div>
+                    <div className="ge-tb-menu-grid ge-tb-menu-grid-2">
+                      {show3DSelectionAction ? (
+                        <button
+                          type="button"
+                          className="ge-tb-3d-btn"
+                          onClick={() => {
+                            p.onEditSelected3DWorld?.();
                             close();
-                          }
+                          }}
+                        >
+                          Edit 3D World
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          p.onDuplicate();
+                          close();
                         }}
                       >
-                        <option value="">＋ Text pairing…</option>
-                        {TEXT_PAIRINGS.map(pairing => (
-                          <option key={pairing.id} value={pairing.id}>
-                            {pairing.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        Duplicate
+                      </button>
+                      <button
+                        type="button"
+                        className="ge-tb-danger"
+                        onClick={() => {
+                          p.onDelete();
+                          close();
+                        }}
+                      >
+                        Delete
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!p.canGroup}
+                        onClick={() => {
+                          p.onGroup();
+                          close();
+                        }}
+                      >
+                        Group
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!p.canUngroup}
+                        onClick={() => {
+                          p.onUngroup();
+                          close();
+                        }}
+                      >
+                        Ungroup
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          p.onForward();
+                          close();
+                        }}
+                      >
+                        ↑ Forward
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          p.onBackward();
+                          close();
+                        }}
+                      >
+                        ↓ Back
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          p.onFront();
+                          close();
+                        }}
+                      >
+                        ⇈ Frontmost
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          p.onBack();
+                          close();
+                        }}
+                      >
+                        ⇊ Backmost
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!p.canAlign}
+                        onClick={() => {
+                          p.onCopyStyle();
+                          close();
+                        }}
+                      >
+                        Copy style
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!p.canPasteStyle}
+                        onClick={() => {
+                          p.onPasteStyle();
+                          close();
+                        }}
+                      >
+                        Paste style
+                      </button>
+                    </div>
+
+                    <div className="ge-tb-menu-heading">Align to Canvas</div>
+                    <div className="ge-tb-menu-grid">
+                      <button
+                        type="button"
+                        disabled={!p.canAlign}
+                        onClick={() => {
+                          p.onAlign("left", "canvas");
+                          close();
+                        }}
+                      >
+                        Left
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!p.canAlign}
+                        onClick={() => {
+                          p.onAlign("center-x", "canvas");
+                          close();
+                        }}
+                      >
+                        Center X
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!p.canAlign}
+                        onClick={() => {
+                          p.onAlign("right", "canvas");
+                          close();
+                        }}
+                      >
+                        Right
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!p.canAlign}
+                        onClick={() => {
+                          p.onAlign("top", "canvas");
+                          close();
+                        }}
+                      >
+                        Top
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!p.canAlign}
+                        onClick={() => {
+                          p.onAlign("center-y", "canvas");
+                          close();
+                        }}
+                      >
+                        Center Y
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!p.canAlign}
+                        onClick={() => {
+                          p.onAlign("bottom", "canvas");
+                          close();
+                        }}
+                      >
+                        Bottom
+                      </button>
+                    </div>
+                    <div className="ge-tb-menu-grid ge-tb-menu-grid-2">
+                      <button
+                        type="button"
+                        disabled={!p.canDistribute}
+                        onClick={() => {
+                          p.onDistribute("horizontal");
+                          close();
+                        }}
+                      >
+                        Distribute H
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!p.canDistribute}
+                        onClick={() => {
+                          p.onDistribute("vertical");
+                          close();
+                        }}
+                      >
+                        Distribute V
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!p.canAlign}
+                        onClick={() => {
+                          setReferenceFromSelection();
+                          close();
+                        }}
+                      >
+                        Set reference
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearReference();
+                          close();
+                        }}
+                      >
+                        Clear reference
+                      </button>
+                    </div>
+
+                    {showVectorContext ? (
+                      <>
+                        <div className="ge-tb-menu-heading">Path &amp; Vector</div>
+                        <div className="ge-tb-menu-grid ge-tb-menu-grid-2">
+                          <button
+                            type="button"
+                            disabled={!p.canGroup}
+                            onClick={() => {
+                              p.onBoolean("union");
+                              close();
+                            }}
+                          >
+                            Union
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!p.canGroup}
+                            onClick={() => {
+                              p.onBoolean("intersect");
+                              close();
+                            }}
+                          >
+                            Intersect
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!p.canGroup}
+                            onClick={() => {
+                              p.onBoolean("subtract");
+                              close();
+                            }}
+                          >
+                            Subtract
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!p.canJoinPaths}
+                            onClick={() => {
+                              p.onJoinPaths();
+                              close();
+                            }}
+                          >
+                            Join paths
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!p.canFlatten}
+                            onClick={() => {
+                              p.onFlattenPath();
+                              close();
+                            }}
+                          >
+                            Flatten path
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              p.onConvertToPath();
+                              close();
+                            }}
+                          >
+                            Shape → Path
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              p.onConvertToShape();
+                              close();
+                            }}
+                          >
+                            Path → Shape
+                          </button>
+                        </div>
+                      </>
+                    ) : null}
                   </>
                 ) : null}
+
+                <div className="ge-tb-menu-divider" />
+                <div className="ge-tb-menu-heading">Canvas Guides</div>
+                <div className="ge-tb-menu-grid ge-tb-menu-grid-2">
+                  <button
+                    type="button"
+                    className={p.grid ? "ge-active" : ""}
+                    aria-pressed={p.grid}
+                    onClick={() => {
+                      p.onToggleGrid();
+                      close();
+                    }}
+                  >
+                    {p.grid ? "✓ Grid" : "Grid"}
+                  </button>
+                  <button
+                    type="button"
+                    className={p.safe ? "ge-active" : ""}
+                    aria-pressed={p.safe}
+                    onClick={() => {
+                      p.onToggleSafe();
+                      close();
+                    }}
+                  >
+                    {p.safe ? "✓ Safe area" : "Safe area"}
+                  </button>
+                </div>
               </div>
             )}
           </ToolbarPopover>
-          {show3DTools ? (
+
+          {activeDrawTool ? (
             <button
               type="button"
-              className="ge-tb-3d-btn"
-              onClick={p.onAdd3DView}
-              title="Add a 3D viewport layer"
+              className="ge-active"
+              title="Click to return to Select tool (V / Esc)"
+              onClick={() => p.onTool("select")}
             >
-              ＋ 3D View
+              {activeDrawTool.icon} {activeDrawTool.label} ×
             </button>
           ) : null}
         </div>
 
         <span className="ge-spacer" />
 
-        <div role="group" aria-label="Canvas guides" className="ge-tb-group">
-          <button
-            type="button"
-            className={p.grid ? "ge-active" : ""}
-            aria-pressed={p.grid}
-            title="Toggle snap grid"
-            onClick={p.onToggleGrid}
-          >
-            Grid
-          </button>
-          <button
-            type="button"
-            className={p.safe ? "ge-active" : ""}
-            aria-pressed={p.safe}
-            title="Toggle safe area guides"
-            onClick={p.onToggleSafe}
-          >
-            Safe area
-          </button>
-        </div>
+        <span className="ge-context-hint">Right-click for tools · Scroll to zoom · Space+drag to pan</span>
       </div>
-
-      {hasSelection ? (
-        <div
-          ref={contextBarRef}
-          className="ge-context-bar"
-          role="toolbar"
-          aria-label="Selection tools"
-          {...({ focusgroup: "toolbar wrap" } as Record<string, string>)}
-        >
-          <span className="ge-context-pill">{selectionSummary}</span>
-
-          {show3DSelectionAction ? (
-            <>
-              <button
-                type="button"
-                className="ge-tb-3d-btn"
-                onClick={p.onEditSelected3DWorld}
-              >
-                Edit 3D World
-              </button>
-              <span role="separator" aria-orientation="vertical" className="ge-toolbar-sep" />
-            </>
-          ) : null}
-
-          <div role="group" aria-label="Arrange" className="ge-tb-group">
-            <ToolbarPopover id={`${uid}-arrange`} label="Arrange" ariaLabel="Arrange and group">
-              {close => (
-                <div className="ge-tb-menu-list">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      p.onForward();
-                      close();
-                    }}
-                  >
-                    ↑ Forward
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      p.onBackward();
-                      close();
-                    }}
-                  >
-                    ↓ Back
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      p.onFront();
-                      close();
-                    }}
-                  >
-                    ⇈ Frontmost
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      p.onBack();
-                      close();
-                    }}
-                  >
-                    ⇊ Backmost
-                  </button>
-                  <div className="ge-tb-menu-divider" />
-                  <button
-                    type="button"
-                    disabled={!p.canGroup}
-                    onClick={() => {
-                      p.onGroup();
-                      close();
-                    }}
-                  >
-                    Group
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!p.canUngroup}
-                    onClick={() => {
-                      p.onUngroup();
-                      close();
-                    }}
-                  >
-                    Ungroup
-                  </button>
-                </div>
-              )}
-            </ToolbarPopover>
-          </div>
-
-          <div role="group" aria-label="Align and distribute" className="ge-tb-group">
-            <ToolbarPopover
-              id={`${uid}-align`}
-              label="Align"
-              ariaLabel="Align and distribute"
-              className="ge-tb-popover-wide"
-            >
-              {close => (
-                <div className="ge-tb-menu-sections">
-                  <div className="ge-tb-menu-heading">Align to selection</div>
-                  <div className="ge-tb-menu-grid">
-                    <button type="button" disabled={!p.canAlign} onClick={() => { p.onAlign("left", "selection"); close(); }}>
-                      Left
-                    </button>
-                    <button type="button" disabled={!p.canAlign} onClick={() => { p.onAlign("center-x", "selection"); close(); }}>
-                      Center X
-                    </button>
-                    <button type="button" disabled={!p.canAlign} onClick={() => { p.onAlign("right", "selection"); close(); }}>
-                      Right
-                    </button>
-                    <button type="button" disabled={!p.canAlign} onClick={() => { p.onAlign("top", "selection"); close(); }}>
-                      Top
-                    </button>
-                    <button type="button" disabled={!p.canAlign} onClick={() => { p.onAlign("center-y", "selection"); close(); }}>
-                      Center Y
-                    </button>
-                    <button type="button" disabled={!p.canAlign} onClick={() => { p.onAlign("bottom", "selection"); close(); }}>
-                      Bottom
-                    </button>
-                  </div>
-                  <div className="ge-tb-menu-heading">Align to canvas</div>
-                  <div className="ge-tb-menu-grid">
-                    <button type="button" disabled={!p.canAlign} onClick={() => { p.onAlign("left", "canvas"); close(); }}>
-                      Canvas L
-                    </button>
-                    <button type="button" disabled={!p.canAlign} onClick={() => { p.onAlign("center-x", "canvas"); close(); }}>
-                      Canvas X
-                    </button>
-                    <button type="button" disabled={!p.canAlign} onClick={() => { p.onAlign("right", "canvas"); close(); }}>
-                      Canvas R
-                    </button>
-                    <button type="button" disabled={!p.canAlign} onClick={() => { p.onAlign("top", "canvas"); close(); }}>
-                      Canvas T
-                    </button>
-                    <button type="button" disabled={!p.canAlign} onClick={() => { p.onAlign("center-y", "canvas"); close(); }}>
-                      Canvas Y
-                    </button>
-                    <button type="button" disabled={!p.canAlign} onClick={() => { p.onAlign("bottom", "canvas"); close(); }}>
-                      Canvas B
-                    </button>
-                  </div>
-                  <div className="ge-tb-menu-heading">Distribute &amp; Reference</div>
-                  <div className="ge-tb-menu-grid ge-tb-menu-grid-2">
-                    <button type="button" disabled={!p.canDistribute} onClick={() => { p.onDistribute("horizontal"); close(); }}>
-                      Distribute H
-                    </button>
-                    <button type="button" disabled={!p.canDistribute} onClick={() => { p.onDistribute("vertical"); close(); }}>
-                      Distribute V
-                    </button>
-                    <button type="button" disabled={!p.canAlign} onClick={() => { setReferenceFromSelection(); close(); }}>
-                      Set reference
-                    </button>
-                    <button type="button" onClick={() => { clearReference(); close(); }}>
-                      Clear reference
-                    </button>
-                  </div>
-                </div>
-              )}
-            </ToolbarPopover>
-          </div>
-
-          {showVectorContext ? (
-            <div role="group" aria-label="Vector and path operations" className="ge-tb-group">
-              <ToolbarPopover id={`${uid}-path`} label="Path" ariaLabel="Vector and path operations">
-                {close => (
-                  <div className="ge-tb-menu-list">
-                    <button type="button" disabled={!p.canGroup} onClick={() => { p.onBoolean("union"); close(); }}>
-                      Union
-                    </button>
-                    <button type="button" disabled={!p.canGroup} onClick={() => { p.onBoolean("intersect"); close(); }}>
-                      Intersect
-                    </button>
-                    <button type="button" disabled={!p.canGroup} onClick={() => { p.onBoolean("subtract"); close(); }}>
-                      Subtract
-                    </button>
-                    <div className="ge-tb-menu-divider" />
-                    <button type="button" disabled={!p.canJoinPaths} onClick={() => { p.onJoinPaths(); close(); }}>
-                      Join paths
-                    </button>
-                    <button type="button" disabled={!p.canFlatten} onClick={() => { p.onFlattenPath(); close(); }}>
-                      Flatten path
-                    </button>
-                    <button type="button" onClick={() => { p.onConvertToPath(); close(); }}>
-                      Shape → Path
-                    </button>
-                    <button type="button" onClick={() => { p.onConvertToShape(); close(); }}>
-                      Path → Shape
-                    </button>
-                  </div>
-                )}
-              </ToolbarPopover>
-            </div>
-          ) : null}
-
-          <span role="separator" aria-orientation="vertical" className="ge-toolbar-sep" />
-
-          <div role="group" aria-label="Style" className="ge-tb-group">
-            <button type="button" onClick={p.onCopyStyle} disabled={!p.canAlign}>
-              Copy style
-            </button>
-            <button type="button" onClick={p.onPasteStyle} disabled={!p.canPasteStyle}>
-              Paste style
-            </button>
-          </div>
-
-          <span className="ge-spacer" />
-
-          <div role="group" aria-label="Selection actions" className="ge-tb-group">
-            <button type="button" onClick={p.onDuplicate}>
-              Duplicate
-            </button>
-            <button type="button" className="ge-tb-danger" onClick={p.onDelete}>
-              Delete
-            </button>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 };

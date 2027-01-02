@@ -115,9 +115,9 @@ describe("Workspace modes and context-driven toolbar", () => {
         },
       ],
     };
-    expect(deriveInitialWorkspaceMode(docWithAnimAnd3D, { mode: "design", detectDocumentContent: true })).toBe(
-      "3d-timeline",
-    );
+    expect(
+      deriveInitialWorkspaceMode(docWithAnimAnd3D, { mode: "design", detectDocumentContent: true }),
+    ).toBe("3d-timeline");
   });
 
   it("hides 3D and timeline controls in 2d mode, and reveals them independently by mode", () => {
@@ -154,31 +154,32 @@ describe("Workspace modes and context-driven toolbar", () => {
     expect(html3dTimeline).toContain('class="ge-timeline"');
   });
 
-  it("renders grouped primary toolbar and context-driven selection bar only when selection exists", () => {
+  it("renders slim single-row toolbar with Tools menu and keeps selection tools out of a second toolbar row", () => {
     const noSelectionHtml = renderToStaticMarkup(
       <GraphicsEditorToolbar {...toolbarProps({ selectionCount: 0, canAlign: false })} />,
     );
     expect(noSelectionHtml).toContain('role="toolbar"');
     expect(noSelectionHtml).toContain('aria-label="Workspace mode"');
-    expect(noSelectionHtml).toContain('aria-label="Drawing tools"');
+    expect(noSelectionHtml).toContain('aria-label="Tools menu"');
+    expect(noSelectionHtml).toContain("Right-click for tools");
     expect(noSelectionHtml).not.toContain("ge-context-bar");
+    expect(noSelectionHtml).not.toContain("Align to Canvas");
 
     const textSelectionHtml = renderToStaticMarkup(
       <GraphicsEditorToolbar
         {...toolbarProps({ selectionCount: 1, canAlign: true, selectedLayerType: "text" })}
       />,
     );
-    expect(textSelectionHtml).toContain("ge-context-bar");
-    expect(textSelectionHtml).toContain("Arrange");
-    expect(textSelectionHtml).toContain("Align");
-    expect(textSelectionHtml).not.toContain('aria-label="Vector and path operations"');
+    expect(textSelectionHtml).not.toContain("ge-context-bar");
+    expect(textSelectionHtml).toContain("Align to Canvas");
+    expect(textSelectionHtml).not.toContain("Path &amp; Vector");
 
     const pathSelectionHtml = renderToStaticMarkup(
       <GraphicsEditorToolbar
         {...toolbarProps({ selectionCount: 1, canAlign: true, selectedLayerType: "path" })}
       />,
     );
-    expect(pathSelectionHtml).toContain('aria-label="Vector and path operations"');
+    expect(pathSelectionHtml).toContain("Path &amp; Vector");
 
     const view3DSelectionHtml = renderToStaticMarkup(
       <GraphicsEditorToolbar

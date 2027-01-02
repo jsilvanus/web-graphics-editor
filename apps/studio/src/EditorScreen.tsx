@@ -872,9 +872,9 @@ export function EditorScreen({
         });
         setProject(updated);
         projectRef.current = updated;
-        setStatus(`Renamed to ${updated.name}`);
+        setSyncNotice(`Renamed to ${updated.name}`);
       } catch (cause) {
-        setStatus(message(cause, "Could not rename project"));
+        setError(message(cause, "Could not rename project"));
       }
     },
     [project, canEdit],
@@ -893,9 +893,9 @@ export function EditorScreen({
         setProject(updated);
         projectRef.current = updated;
         const folderName = folders.find(item => item.id === folderId)?.name ?? "Unfiled";
-        setStatus(`Moved to ${folderName}`);
+        setSyncNotice(`Moved to ${folderName}`);
       } catch (cause) {
-        setStatus(message(cause, "Could not change folder"));
+        setError(message(cause, "Could not change folder"));
       }
     },
     [project, canEdit, folders],
@@ -1057,14 +1057,12 @@ export function EditorScreen({
                   updatedAt: data.updatedAt ?? new Date().toISOString(),
                   document: data.document,
                 }
-              : await studioApi.getProject(projectId);
+              : await studioApi.project(projectId);
 
             if (saveStateRef.current === "saved") {
               applyServerProject(
                 latestProject,
-                data.updatedBy?.name
-                  ? `Synced changes from ${data.updatedBy.name}`
-                  : "Synced latest changes",
+                data.updatedBy?.name ? `Synced changes from ${data.updatedBy.name}` : "Synced latest changes",
               );
             } else {
               setConflict({ latest: latestProject, updatedBy: data.updatedBy?.name });

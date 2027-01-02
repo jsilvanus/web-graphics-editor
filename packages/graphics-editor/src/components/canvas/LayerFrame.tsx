@@ -16,6 +16,7 @@ export const LayerFrame: FC<{
   /** The frame captures the pointer while dragging, so double-clicks land here rather than on the content. */
   onDoubleClick?: () => void;
   onContextMenu?: (event: ReactMouseEvent) => void;
+  onResetRotation?: () => void;
 }> = ({
   layer,
   frameLayer = layer,
@@ -26,6 +27,7 @@ export const LayerFrame: FC<{
   onPointerDown,
   onDoubleClick,
   onContextMenu,
+  onResetRotation,
 }) => {
   const piiMarked = isPersonalInfoLayer(layer);
   return (
@@ -55,7 +57,11 @@ export const LayerFrame: FC<{
             layer={frameLayer}
             onPointerDown={(event, handle) => onPointerDown(event, "resize", handle)}
           />
-          <RotateHandle layer={frameLayer} onPointerDown={event => onPointerDown(event, "rotate")} />
+          <RotateHandle
+            layer={frameLayer}
+            onPointerDown={event => onPointerDown(event, "rotate")}
+            onDoubleClick={onResetRotation}
+          />
         </>
       )}
     </div>

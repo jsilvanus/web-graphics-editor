@@ -28,6 +28,7 @@ export interface CanvasLayerStackProps {
   onImageCropChange?: (id: string, crop: ImageCrop) => void;
   onImageCropCommit?: (id: string, crop: ImageCrop) => void;
   onLayerContextMenu?: (event: ReactMouseEvent, id: string) => void;
+  onResetRotation?: (id: string) => void;
   onLayerPointerDown: (
     event: ReactPointerEvent,
     id: string,
@@ -55,6 +56,7 @@ export const CanvasLayerStack: FC<CanvasLayerStackProps> = ({
   onImageCropChange,
   onImageCropCommit,
   onLayerContextMenu,
+  onResetRotation,
   onLayerPointerDown,
   onSelectLayer,
   onPathNodes,
@@ -83,6 +85,7 @@ export const CanvasLayerStack: FC<CanvasLayerStackProps> = ({
         onImageCropChange={onImageCropChange}
         onImageCropCommit={onImageCropCommit}
         onLayerContextMenu={onLayerContextMenu}
+        onResetRotation={onResetRotation}
         onSelectLayer={onSelectLayer}
         onPointerDown={(event, kind, handle) => onLayerPointerDown(event, layer.id, kind, handle)}
         onLayerPointerDown={onLayerPointerDown}

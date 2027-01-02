@@ -107,17 +107,25 @@ export function useCanvasInteraction(
 ) {
   const dragRef = useRef<CanvasDrag | null>(null);
   const pointerDown = useCallback(
-    (event: ReactPointerEvent, id: string, kind: string, handle?: string) => {
+    (
+      event: ReactPointerEvent,
+      id: string,
+      kind: string,
+      handle?: string,
+      override?: { document?: GraphicsDocument; selectedIds?: Set<string> },
+    ) => {
       event.stopPropagation();
-      const layer = document.layers.find(x => x.id === id),
+      const activeDoc = override?.document ?? document;
+      const activeSelectedIds = override?.selectedIds ?? selectedIds;
+      const layer = activeDoc.layers.find(x => x.id === id),
         rect = artboardRef.current?.getBoundingClientRect();
       if (!layer || layer.locked || layer.visible === false || !rect?.width) return;
-      const selected = document.layers.filter(x => selectedIds.has(x.id)),
-        layers = selected.length > 1 && selectedIds.has(id) ? selected : [layer],
-        b = selectionBounds(document, layers);
+      const selected = activeDoc.layers.filter(x => activeSelectedIds.has(x.id)),
+        layers = selected.length > 1 && activeSelectedIds.has(id) ? selected : [layer],
+        b = selectionBounds(activeDoc, layers);
       const dragIds = new Set<string>();
-      layers.forEach(l => getLayerTreeIds(document, l.id).forEach(childId => dragIds.add(childId)));
-      const dragLayers = document.layers.filter(l => dragIds.has(l.id));
+      layers.forEach(l => getLayerTreeIds(activeDoc, l.id).forEach(childId => dragIds.add(childId)));
+      const dragLayers = activeDoc.layers.filter(l => dragIds.has(l.id));
       dragRef.current = {
         kind,
         layerId: id,
@@ -126,14 +134,18 @@ export function useCanvasInteraction(
         startX: event.clientX,
         startY: event.clientY,
         layers: dragLayers.map(x => ({ ...x })),
-        scale: rect.width / (document.width || WIDTH),
+        scale: rect.width / (activeDoc.width || WIDTH),
         left: rect.left,
         top: rect.top,
         centerX: b.x + b.width / 2,
         centerY: b.y + b.height / 2,
         startBounds: b,
       };
-      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+      try {
+        (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore if pointer capture is unavailable in synthetic test events.
+      }
     },
     [artboardRef, document, selectedIds],
   );
@@ -147,6 +159,17 @@ export function useCanvasInteraction(
       if (d.kind === "move") {
         let mx = dx,
           my = dy;
+        if (event.shiftKey) {
+          const absX = Math.abs(mx);
+          const absY = Math.abs(my);
+          if (absX > absY * 2) my = 0;
+          else if (absY > absX * 2) mx = 0;
+          else {
+            const diag = Math.max(absX, absY);
+            mx = Math.sign(mx) * diag;
+            my = Math.sign(my) * diag;
+          }
+        }
         if (grid && !event.altKey) {
           mx = snap(d.layers[0].x + mx) - d.layers[0].x;
           my = snap(d.layers[0].y + my) - d.layers[0].y;
@@ -168,7 +191,8 @@ export function useCanvasInteraction(
       } else if (d.kind === "resize") {
         const h = d.handle ?? "se",
           start = d.startBounds,
-          alt = event.altKey;
+          alt = event.altKey,
+          isCorner = h.length === 2;
         let sx = 1,
           sy = 1,
           ax = d.centerX,
@@ -189,7 +213,8 @@ export function useCanvasInteraction(
           if (h.includes("s")) ay = start.y;
           if (h.includes("n")) ay = start.y + start.height;
         }
-        if (event.shiftKey || aspectLock) {
+        const uniform = (isCorner && (event.shiftKey || aspectLock)) || (!isCorner && event.shiftKey);
+        if (uniform) {
           const s = Math.max(0.05, Math.abs(Math.abs(sx - 1) > Math.abs(sy - 1) ? sx : sy));
           sx = (sx < 0 ? -1 : 1) * s;
           sy = (sy < 0 ? -1 : 1) * s;

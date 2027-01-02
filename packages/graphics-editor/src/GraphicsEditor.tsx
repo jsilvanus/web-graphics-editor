@@ -628,7 +628,7 @@ export function GraphicsEditor({
     getDocument,
   );
   const duplicateLayers = useCallback(
-    (ids: Set<string>) => {
+    (ids: Set<string>, offset: { x: number; y: number } = { x: 30, y: 30 }) => {
       const current = getDocument();
       const allowedIds = new Set(
         [...ids].filter(id => {
@@ -637,14 +637,14 @@ export function GraphicsEditor({
         }),
       );
       if (!allowedIds.size) return [];
-      if (!activeCompositionId) return commands.duplicate(allowedIds);
+      if (!activeCompositionId) return commands.duplicate(allowedIds, offset);
       const copies = current.layers
         .filter(layer => allowedIds.has(layer.id))
         .map(layer => ({
           ...layer,
           id: `${layer.type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          x: layer.x + 30,
-          y: layer.y + 30,
+          x: layer.x + offset.x,
+          y: layer.y + offset.y,
           style: layer.style ? { ...layer.style } : undefined,
           pathCommands: layer.pathCommands?.map(command => ({ ...command })),
           nodes: layer.nodes?.map(node => ({
@@ -735,15 +735,46 @@ export function GraphicsEditor({
         if (copies[0]) select(copies[0]);
         return;
       }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        const selectable = editorLayers.filter(layer => !layer.locked && layer.visible !== false);
+        selectable.forEach((layer, idx) => select(layer.id, idx > 0));
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "g") {
+        event.preventDefault();
+        if (event.shiftKey) {
+          if (primaryId) ungroupActiveLayer(primaryId);
+        } else if (selectedIds.size >= 2) {
+          const id = groupActiveLayers();
+          if (id) select(id);
+        }
+        return;
+      }
       if (event.key === "Enter" && drawing.drawingRef.current) {
         event.preventDefault();
         drawing.finishDrawing();
         return;
       }
       if (event.key === "Escape") {
+        if (contextMenu) {
+          setContextMenu(null);
+          return;
+        }
+        if (drawing.activeTool !== "select" || drawing.drawingRef.current) {
+          drawing.resetTool("select");
+          return;
+        }
+        if (marqueeRef.current) {
+          setMarquee(null);
+          marqueeRef.current = null;
+          return;
+        }
+        if (selectedIds.size) clear();
+        return;
+      }
+      if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "v") {
         drawing.resetTool("select");
-        setMarquee(null);
-        marqueeRef.current = null;
         return;
       }
       if (event.key === "0") {
@@ -769,7 +800,20 @@ export function GraphicsEditor({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [clear, drawing, duplicateLayers, removeLayers, select, selectedIds, viewport]);
+  }, [
+    clear,
+    contextMenu,
+    drawing,
+    duplicateLayers,
+    editorLayers,
+    groupActiveLayers,
+    primaryId,
+    removeLayers,
+    select,
+    selectedIds,
+    ungroupActiveLayer,
+    viewport,
+  ]);
   const { add3DView, update3DView } = use3DViews(document, commit, select);
   const [worldHistories, setWorldHistories] = useState<WorldHistory[]>(
     document.worldHistories ?? (document.worlds3d ?? []).map(world => ({ worldId: world.id, entries: [] })),
@@ -1007,12 +1051,19 @@ export function GraphicsEditor({
     [activeCompositionId, mediaLibrary, select, setDocument],
   );
   const addElementLayer = useCallback(
-    (type: LayerType) => {
+    (type: LayerType, position?: { x: number; y: number }) => {
       if (!activeCompositionId) {
-        commands.addLayer(type);
+        commands.addLayer(type, position);
         return;
       }
-      const layer = elementLayer(type);
+      const base = elementLayer(type);
+      const layer = position
+        ? {
+            ...base,
+            x: Math.round(position.x - base.width / 2),
+            y: Math.round(position.y - base.height / 2),
+          }
+        : base;
       setDocument(
         current => ({
           ...current,
@@ -1227,18 +1278,35 @@ export function GraphicsEditor({
       if (!selectedIds.has(layerId)) {
         select(layerId);
       }
-      setContextMenu({ layerId, x: event.clientX, y: event.clientY });
+      setContextMenu({ kind: "layer", layerId, x: event.clientX, y: event.clientY });
     },
     [select, selectedIds],
   );
+  const openCanvasContextMenu = useCallback(
+    (event: React.MouseEvent) => {
+      event.preventDefault();
+      const pt = canvasPoint(event);
+      setContextMenu({
+        kind: "canvas",
+        layerId: null,
+        x: event.clientX,
+        y: event.clientY,
+        canvasX: pt ? Math.round(pt.x) : undefined,
+        canvasY: pt ? Math.round(pt.y) : undefined,
+      });
+    },
+    [canvasPoint],
+  );
   const onCanvasPointerDown = useCallback(
     (event: React.PointerEvent) => {
+      if (event.button === 2) return;
       if (contextMenu) setContextMenu(null);
       if (croppingLayerId) {
         commitImageCrop(croppingLayerId);
       }
       if (drawing.activeTool === "select") {
-        if (event.target !== event.currentTarget) return;
+        const target = event.target as HTMLElement | null;
+        if (target !== event.currentTarget && target !== artboardRef.current) return;
         const point = canvasPoint(event);
         if (!point) return;
         marqueeRef.current = {
@@ -1249,7 +1317,11 @@ export function GraphicsEditor({
           additive: event.shiftKey,
         };
         setMarquee({ x: point.x, y: point.y, width: 0, height: 0 });
-        (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+        try {
+          (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+        } catch {
+          // Ignore if pointer capture is unavailable in synthetic test events.
+        }
         return;
       }
       drawing.onPointerDown(event, artboardRef);
@@ -1313,15 +1385,34 @@ export function GraphicsEditor({
   }, [drawing, interaction, transaction, document, select, clear]);
   const onLayerPointerDown = useCallback(
     (event: React.PointerEvent, id: string, kind: "move" | "resize" | "rotate", handle?: string) => {
+      if (event.button === 2) return;
       if (contextMenu) setContextMenu(null);
       if (croppingLayerId && croppingLayerId !== id) {
         commitImageCrop(croppingLayerId);
       }
       if (croppingLayerId === id) return;
       if (drawing.activeTool !== "select") return;
-      if (kind === "move") select(id, event.shiftKey);
       const targetLayer = document.layers.find(item => item.id === id);
       if (targetLayer && !canTransformLayer(targetLayer, mode)) return;
+
+      // Alt + drag on a layer duplicates it in-place and drags the copy.
+      if (kind === "move" && event.altKey) {
+        const toDuplicate = selectedIds.has(id) && selectedIds.size > 1 ? selectedIds : new Set([id]);
+        const copyIds = duplicateLayers(toDuplicate, { x: 0, y: 0 });
+        if (copyIds.length) {
+          copyIds.forEach((copyId, idx) => select(copyId, idx > 0));
+          const updatedDoc = getDocument();
+          const copySet = new Set(copyIds);
+          transaction.begin();
+          interaction.pointerDown(event, copyIds[0], kind, handle, {
+            document: updatedDoc,
+            selectedIds: copySet,
+          });
+          return;
+        }
+      }
+
+      if (kind === "move") select(id, event.shiftKey);
       transaction.begin();
       interaction.pointerDown(event, id, kind, handle);
     },
@@ -1330,8 +1421,11 @@ export function GraphicsEditor({
       contextMenu,
       croppingLayerId,
       drawing.activeTool,
+      duplicateLayers,
+      getDocument,
       mode,
       select,
+      selectedIds,
       transaction,
       document,
       interaction,
@@ -1550,10 +1644,7 @@ export function GraphicsEditor({
                 </button>
               ))}
             </nav>
-            <div
-              className="ge-left-drawer"
-              hidden={!leftRailOpen}
-            >
+            <div className="ge-left-drawer" hidden={!leftRailOpen}>
               <div className="ge-mobile-drawer-head">
                 <strong>
                   {leftRailTab === "brand"
@@ -1862,6 +1953,8 @@ export function GraphicsEditor({
               zoom={viewport.viewport.zoom}
               panX={viewport.viewport.panX}
               panY={viewport.viewport.panY}
+              spacePressed={viewport.spacePressed}
+              isPanning={viewport.isPanning}
               onViewportPointerDown={viewport.onPointerDown}
               onViewportPointerMove={viewport.onPointerMove}
               onViewportPointerUp={viewport.onPointerUp}
@@ -1886,7 +1979,9 @@ export function GraphicsEditor({
               onPointerMove={onCanvasPointerMove}
               onPointerUp={onCanvasPointerUp}
               onCanvasPointerDown={onCanvasPointerDown}
+              onCanvasContextMenu={openCanvasContextMenu}
               onLayerPointerDown={onLayerPointerDown}
+              onResetRotation={id => changeLayer(id, { rotation: 0 })}
               onTextCommit={commitText}
               onTextRunsCommit={commitTextRuns}
               brandColors={brandKit?.primaryColors}
@@ -2342,29 +2437,126 @@ export function GraphicsEditor({
       ) : null}
       <CanvasContextMenu
         menu={contextMenu}
-        locked={Boolean(contextMenu && document.layers.find(item => item.id === contextMenu.layerId)?.locked)}
+        locked={Boolean(
+          contextMenu?.layerId && document.layers.find(item => item.id === contextMenu.layerId)?.locked,
+        )}
         canToggleLock={mode !== "template-fill"}
         personalInfoMarked={Boolean(
-          contextMenu && isPersonalInfoLayer(document.layers.find(item => item.id === contextMenu.layerId)),
+          contextMenu?.layerId &&
+          isPersonalInfoLayer(document.layers.find(item => item.id === contextMenu.layerId)),
         )}
         canPasteStyle={Boolean(styleClipboard) && selectedIds.size > 0}
         canGroup={selectedIds.size >= 2}
         canUngroup={Boolean(
-          contextMenu &&
+          contextMenu?.layerId &&
           document.layers.some(layer => layer.id === contextMenu.layerId && layer.type === "group"),
         )}
         canDelete={Boolean(
-          contextMenu &&
+          contextMenu?.layerId &&
           [...selectedIds].some(id => {
             const target = document.layers.find(item => item.id === id);
             return target ? canDeleteLayer(target, mode) : false;
           }),
         )}
+        selectedLayerType={
+          contextMenu?.layerId
+            ? document.layers.find(item => item.id === contextMenu.layerId)?.type
+            : selectedLayer?.type
+        }
+        selectionCount={selectedIds.size}
+        canAlign={selectedIds.size >= 1}
+        canDistribute={selectedIds.size >= 3}
+        canJoinPaths={
+          selectedIds.size === 2 &&
+          [...selectedIds].every(id => {
+            const l = document.layers.find(x => x.id === id);
+            return l?.type === "path" && !l.closed;
+          })
+        }
+        canFlatten={
+          Boolean(contextMenu?.layerId ?? primaryId) &&
+          document.layers.some(
+            layer =>
+              layer.id === (contextMenu?.layerId ?? primaryId) &&
+              layer.type === "path" &&
+              Boolean(layer.nodes?.length),
+          )
+        }
+        canStartCrop={Boolean(
+          contextMenu?.layerId &&
+          document.layers.some(
+            layer =>
+              layer.id === contextMenu.layerId &&
+              layer.type === "image" &&
+              Boolean(layer.src) &&
+              canTransformLayer(layer, mode),
+          ),
+        )}
+        canResetRotation={Boolean(
+          contextMenu?.layerId &&
+          document.layers.some(
+            layer =>
+              layer.id === contextMenu.layerId && Boolean(layer.rotation) && canTransformLayer(layer, mode),
+          ),
+        )}
+        onStartCrop={() => {
+          if (contextMenu?.layerId) startImageCrop(contextMenu.layerId);
+        }}
+        onResetRotation={() => {
+          if (contextMenu?.layerId) changeLayer(contextMenu.layerId, { rotation: 0 });
+        }}
+        onEdit3DWorld={
+          show3DControls && selected3DWorld && selectedLayer?.type === "3d-view"
+            ? () => setEditingWorldId(selected3DWorld.id)
+            : undefined
+        }
+        onAlign={commands.applyAlign}
+        onDistribute={commands.applyDistribute}
+        onBoolean={commands.applyBoolean}
+        onJoinPaths={commands.applyJoinPaths}
+        onFlattenPath={() => {
+          const id = contextMenu?.layerId ?? primaryId;
+          if (id) commands.flattenPath(id);
+        }}
+        onConvertToPath={() => {
+          const id = contextMenu?.layerId ?? primaryId;
+          if (id) commands.convertToPath(id);
+        }}
+        onConvertToShape={() => {
+          const id = contextMenu?.layerId ?? primaryId;
+          if (id) commands.convertToShape(id);
+        }}
+        activeTool={drawing.activeTool}
+        onTool={drawing.resetTool}
+        onAddLayer={(type, point) =>
+          activeCompositionId ? addElementLayer(type, point) : commands.addLayer(type, point)
+        }
+        onAddTextPairing={addTextPairing}
+        onAdd3DView={add3DView}
+        show3DTools={show3DControls}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={undo}
+        onRedo={redo}
+        onSelectAll={() => {
+          const selectable = editorLayers.filter(layer => !layer.locked && layer.visible !== false);
+          selectable.forEach((layer, idx) => select(layer.id, idx > 0));
+        }}
+        onDeselect={clear}
+        grid={grid}
+        safe={safe}
+        zoom={viewport.viewport.zoom}
+        onToggleGrid={() => setGrid(v => !v)}
+        onToggleSafe={() => setSafe(v => !v)}
+        onZoomIn={viewport.zoomIn}
+        onZoomOut={viewport.zoomOut}
+        onZoomReset={() => viewport.setZoom(1)}
+        onFit={viewport.fit}
         onClose={() => setContextMenu(null)}
         onDuplicate={() => {
           const ids = selectedIds.size
             ? selectedIds
-            : contextMenu
+            : contextMenu?.layerId
               ? new Set([contextMenu.layerId])
               : new Set<string>();
           const copies = duplicateLayers(ids);
@@ -2373,7 +2565,7 @@ export function GraphicsEditor({
         onCopyStyle={copyStyle}
         onPasteStyle={pasteStyle}
         onToggleLock={() => {
-          if (!contextMenu || mode === "template-fill") return;
+          if (!contextMenu?.layerId || mode === "template-fill") return;
           const targetId = contextMenu.layerId;
           setDocument(
             d => ({
@@ -2386,22 +2578,22 @@ export function GraphicsEditor({
           );
         }}
         onTogglePersonalInfo={() => {
-          if (contextMenu) toggleLayerPersonalInfo(contextMenu.layerId);
+          if (contextMenu?.layerId) toggleLayerPersonalInfo(contextMenu.layerId);
         }}
         onBringForward={() => {
-          const ids = selectedIds.size ? [...selectedIds] : contextMenu ? [contextMenu.layerId] : [];
+          const ids = selectedIds.size ? [...selectedIds] : contextMenu?.layerId ? [contextMenu.layerId] : [];
           ids.forEach(commands.bringForward);
         }}
         onSendBackward={() => {
-          const ids = selectedIds.size ? [...selectedIds] : contextMenu ? [contextMenu.layerId] : [];
+          const ids = selectedIds.size ? [...selectedIds] : contextMenu?.layerId ? [contextMenu.layerId] : [];
           ids.forEach(commands.sendBackward);
         }}
         onBringToFront={() => {
-          const ids = selectedIds.size ? [...selectedIds] : contextMenu ? [contextMenu.layerId] : [];
+          const ids = selectedIds.size ? [...selectedIds] : contextMenu?.layerId ? [contextMenu.layerId] : [];
           ids.forEach(commands.bringToFront);
         }}
         onSendToBack={() => {
-          const ids = selectedIds.size ? [...selectedIds] : contextMenu ? [contextMenu.layerId] : [];
+          const ids = selectedIds.size ? [...selectedIds] : contextMenu?.layerId ? [contextMenu.layerId] : [];
           ids.forEach(commands.sendToBack);
         }}
         onGroup={() => {
@@ -2409,12 +2601,12 @@ export function GraphicsEditor({
           if (id) select(id);
         }}
         onUngroup={() => {
-          if (contextMenu) ungroupActiveLayer(contextMenu.layerId);
+          if (contextMenu?.layerId) ungroupActiveLayer(contextMenu.layerId);
         }}
         onDelete={() => {
           const ids = selectedIds.size
             ? selectedIds
-            : contextMenu
+            : contextMenu?.layerId
               ? new Set([contextMenu.layerId])
               : new Set<string>();
           removeLayers(ids);

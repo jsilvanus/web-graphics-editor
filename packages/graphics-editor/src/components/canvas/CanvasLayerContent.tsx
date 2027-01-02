@@ -52,6 +52,7 @@ export interface CanvasLayerContentProps {
   onImageCropChange?: (id: string, crop: ImageCrop) => void;
   onImageCropCommit?: (id: string, crop: ImageCrop) => void;
   onLayerContextMenu?: (event: ReactMouseEvent, id: string) => void;
+  onResetRotation?: (id: string) => void;
   /** Changes when the host asks a text layer to start editing (double-click on its frame). */
   editRequest?: number;
 }
@@ -82,6 +83,7 @@ export function CanvasLayerContent({
   onImageCropChange,
   onImageCropCommit,
   onLayerContextMenu,
+  onResetRotation,
   editRequest = 0,
 }: CanvasLayerContentProps): ReactNode {
   const fillInPreview = useContext(FillInPreviewContext);
@@ -151,6 +153,7 @@ export function CanvasLayerContent({
         onPointerDown={onPointerDown}
         onNodes={onNodes}
         onContextMenu={onLayerContextMenu ? event => onLayerContextMenu(event, layer.id) : undefined}
+        onResetRotation={onResetRotation ? () => onResetRotation(layer.id) : undefined}
       />
     );
   if (layer.type === "text") {

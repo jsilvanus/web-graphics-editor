@@ -24,11 +24,23 @@ test("2D editor loads and edits a layer", async ({ page }) => {
   await expect(artboard).toBeVisible();
   await expect(artboard.getByText("Hello graphics editor")).toBeVisible();
 
-  // Add a rectangle, then drag the title layer and undo the drag.
-  await page.locator(".ge-toolbar button", { hasText: "Rectangle" }).first().click();
+  // Open Tools menu and add a rectangle, then drag the title layer and undo the drag.
+  await page.getByRole("button", { name: "Tools menu" }).click();
+  await page.getByRole("button", { name: "＋ Rectangle", exact: true }).click();
   await expect.poll(async () => (await documentJson(page)).layers.length).toBe(2);
 
+  // Verify zoom controls work on the viewport.
+  const zoomBefore = await page.locator(".ge-zoom-readout").textContent();
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect(page.locator(".ge-zoom-readout")).not.toHaveText(zoomBefore ?? "");
+  await page.getByRole("button", { name: "Fit", exact: true }).click();
+
+  // Verify right-click on the canvas opens the Canvas actions context menu.
   const box = (await artboard.boundingBox())!;
+  await page.mouse.click(box.x + 20, box.y + 20, { button: "right" });
+  await expect(page.getByRole("menu", { name: "Canvas actions" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
   const scale = box.width / 1920;
   const start = { x: box.x + 400 * scale, y: box.y + 340 * scale };
   await page.mouse.move(start.x, start.y);
@@ -54,6 +66,7 @@ test("2D editor loads and edits a layer", async ({ page }) => {
 test("2D editor opens and closes the embedded 3D workspace", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/?editor=2d");
+  await page.getByRole("button", { name: "Tools menu" }).click();
   await page.getByRole("button", { name: "＋ 3D View", exact: true }).click();
   await page.getByRole("button", { name: "Edit 3D World", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "3D world editor" });
@@ -228,7 +241,8 @@ test("3D workspace modeling and unified history work", async ({ page }) => {
 test("image panel picks and uploads assets from mocked hosts", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/?editor=2d");
-  await page.locator(".ge-toolbar button", { hasText: "Image" }).first().click();
+  await page.getByRole("button", { name: "Tools menu" }).click();
+  await page.getByRole("button", { name: "＋ Image", exact: true }).click();
   await page.getByRole("button", { name: "Choose image" }).click();
   await page.getByRole("button", { name: "Demo landscape" }).click();
   await expect
@@ -268,6 +282,7 @@ test("image panel picks and uploads assets from mocked hosts", async ({ page }) 
 test("2D 3D-view rendering reuses one shared offscreen WebGL context", async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto("/?editor=2d&mode=motion");
+  await page.getByRole("button", { name: "Tools menu" }).click();
   await page.getByRole("button", { name: "＋ 3D View", exact: true }).click();
   await expect(page.locator("img[alt='']")).toHaveCount(1);
   const offscreen = page.locator("body > div:not(#root) canvas");
@@ -290,7 +305,8 @@ test("image panel uses the render host for background removal", async ({ page })
     route.fulfill({ status: 200, contentType: "image/png", body: transparentPng }),
   );
   await page.goto("/?editor=2d");
-  await page.locator(".ge-toolbar button", { hasText: "Image" }).first().click();
+  await page.getByRole("button", { name: "Tools menu" }).click();
+  await page.getByRole("button", { name: "＋ Image", exact: true }).click();
   await page.getByRole("button", { name: "Choose image" }).click();
   await page.getByRole("button", { name: "Demo landscape" }).click();
   await page.getByRole("button", { name: "Remove background" }).click();
@@ -309,7 +325,8 @@ test("editor remains usable when the mocked media library is offline", async ({ 
   const errors = trackErrors(page);
   await page.goto("/?editor=2d&media-library=offline");
   await expect(page.getByRole("alert")).toContainText("media library is unavailable");
-  await page.locator(".ge-toolbar button", { hasText: "Rectangle" }).first().click();
+  await page.getByRole("button", { name: "Tools menu" }).click();
+  await page.getByRole("button", { name: "＋ Rectangle", exact: true }).click();
   await expect.poll(async () => (await documentJson(page)).layers.length).toBe(2);
   expect(errors).toEqual([]);
 });
